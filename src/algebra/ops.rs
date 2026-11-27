@@ -28,6 +28,10 @@ use crate::types::MATSUBARA;
 impl ContourGreen {
     /// Copy all components `self <- src` (grids must match).
     pub fn memcpy_from(&mut self, src: &ContourGreen) {
+        assert!(
+            self.is_compatible(src),
+            "ContourGreen::memcpy_from: incompatible greens"
+        );
         self.mat.memcpy_from(&src.mat);
         self.ret.memcpy_from(&src.ret);
         self.lmix.memcpy_from(&src.lmix);
@@ -49,6 +53,10 @@ impl ContourGreen {
 
     /// `self += src` component-wise.
     pub fn incr_by(&mut self, src: &ContourGreen) {
+        assert!(
+            self.is_compatible(src),
+            "ContourGreen::incr_by: incompatible greens"
+        );
         self.mat.incr_by(&src.mat);
         self.ret.incr_by(&src.ret);
         self.lmix.incr_by(&src.lmix);
@@ -57,6 +65,10 @@ impl ContourGreen {
 
     /// `self += alpha * src` component-wise.
     pub fn incr_scaled(&mut self, src: &ContourGreen, alpha: Complex) {
+        assert!(
+            self.is_compatible(src),
+            "ContourGreen::incr_scaled: incompatible greens"
+        );
         self.mat.incr_scaled(&src.mat, alpha);
         self.ret.incr_scaled(&src.ret, alpha);
         self.lmix.incr_scaled(&src.lmix, alpha);
@@ -185,6 +197,10 @@ impl ContourGreen {
 impl GreenTimeStep {
     /// Copy all components `self <- src` (grids must match).
     pub fn memcpy_from(&mut self, src: &GreenTimeStep) {
+        assert!(
+            self.is_compatible(src),
+            "GreenTimeStep::memcpy_from: incompatible time steps"
+        );
         self.mat.memcpy_from(&src.mat);
         self.ret.memcpy_from(&src.ret);
         self.lmix.memcpy_from(&src.lmix);
@@ -206,6 +222,10 @@ impl GreenTimeStep {
 
     /// `self += src` component-wise.
     pub fn incr_by(&mut self, src: &GreenTimeStep) {
+        assert!(
+            self.is_compatible(src),
+            "GreenTimeStep::incr_by: incompatible time steps"
+        );
         self.mat.incr_by(&src.mat);
         self.ret.incr_by(&src.ret);
         self.lmix.incr_by(&src.lmix);
@@ -214,6 +234,10 @@ impl GreenTimeStep {
 
     /// `self += alpha * src` component-wise.
     pub fn incr_scaled(&mut self, src: &GreenTimeStep, alpha: Complex) {
+        assert!(
+            self.is_compatible(src),
+            "GreenTimeStep::incr_scaled: incompatible time steps"
+        );
         self.mat.incr_scaled(&src.mat, alpha);
         self.ret.incr_scaled(&src.ret, alpha);
         self.lmix.incr_scaled(&src.lmix, alpha);
@@ -232,6 +256,10 @@ impl GreenTimeStep {
 impl TimeFunction {
     /// Copy `self <- src`.
     pub fn memcpy_from(&mut self, src: &TimeFunction) {
+        assert!(
+            self.is_compatible(src),
+            "TimeFunction::memcpy_from: incompatible time functions"
+        );
         slice_memcpy(self.raw_mut(), src.raw());
     }
 
@@ -247,6 +275,10 @@ impl TimeFunction {
 
     /// `self += src`.
     pub fn incr_by(&mut self, src: &TimeFunction) {
+        assert!(
+            self.is_compatible(src),
+            "TimeFunction::incr_by: incompatible time functions"
+        );
         slice_incr_by(self.raw_mut(), src.raw());
     }
 
@@ -263,6 +295,10 @@ impl TimeFunction {
 impl MatComp {
     /// Whole-component copy `self <- src`.
     pub fn memcpy_from(&mut self, src: &MatComp) {
+        assert!(
+            self.is_compatible(src),
+            "MatComp::memcpy_from: incompatible shapes"
+        );
         slice_memcpy(self.raw_mut(), src.raw());
     }
 
@@ -278,11 +314,19 @@ impl MatComp {
 
     /// Whole-component accumulation `self += src`.
     pub fn incr_by(&mut self, src: &MatComp) {
+        assert!(
+            self.is_compatible(src),
+            "MatComp::incr_by: incompatible shapes"
+        );
         slice_incr_by(self.raw_mut(), src.raw());
     }
 
     /// Scaled accumulation `self += alpha * src`.
     pub fn incr_scaled(&mut self, src: &MatComp, alpha: Complex) {
+        assert!(
+            self.is_compatible(src),
+            "MatComp::incr_scaled: incompatible shapes"
+        );
         slice_incr_scaled(self.raw_mut(), src.raw(), alpha);
     }
 
@@ -314,6 +358,10 @@ impl MatComp {
 impl RetComp {
     /// Whole-component copy `self <- src`.
     pub fn memcpy_from(&mut self, src: &RetComp) {
+        assert!(
+            self.is_compatible(src),
+            "RetComp::memcpy_from: incompatible shapes"
+        );
         slice_memcpy(self.raw_mut(), src.raw());
     }
 
@@ -329,11 +377,19 @@ impl RetComp {
 
     /// Whole-component accumulation `self += src`.
     pub fn incr_by(&mut self, src: &RetComp) {
+        assert!(
+            self.is_compatible(src),
+            "RetComp::incr_by: incompatible shapes"
+        );
         slice_incr_by(self.raw_mut(), src.raw());
     }
 
     /// Scaled accumulation `self += alpha * src`.
     pub fn incr_scaled(&mut self, src: &RetComp, alpha: Complex) {
+        assert!(
+            self.is_compatible(src),
+            "RetComp::incr_scaled: incompatible shapes"
+        );
         slice_incr_scaled(self.raw_mut(), src.raw(), alpha);
     }
 
@@ -346,6 +402,10 @@ impl RetComp {
 impl LmixComp {
     /// Whole-component copy `self <- src`.
     pub fn memcpy_from(&mut self, src: &LmixComp) {
+        assert!(
+            self.is_compatible(src),
+            "LmixComp::memcpy_from: incompatible shapes"
+        );
         slice_memcpy(self.raw_mut(), src.raw());
     }
 
@@ -361,11 +421,19 @@ impl LmixComp {
 
     /// Whole-component accumulation `self += src`.
     pub fn incr_by(&mut self, src: &LmixComp) {
+        assert!(
+            self.is_compatible(src),
+            "LmixComp::incr_by: incompatible shapes"
+        );
         slice_incr_by(self.raw_mut(), src.raw());
     }
 
     /// Scaled accumulation `self += alpha * src`.
     pub fn incr_scaled(&mut self, src: &LmixComp, alpha: Complex) {
+        assert!(
+            self.is_compatible(src),
+            "LmixComp::incr_scaled: incompatible shapes"
+        );
         slice_incr_scaled(self.raw_mut(), src.raw(), alpha);
     }
 
@@ -378,6 +446,10 @@ impl LmixComp {
 impl LessComp {
     /// Whole-component copy `self <- src`.
     pub fn memcpy_from(&mut self, src: &LessComp) {
+        assert!(
+            self.is_compatible(src),
+            "LessComp::memcpy_from: incompatible shapes"
+        );
         slice_memcpy(self.raw_mut(), src.raw());
     }
 
@@ -393,11 +465,19 @@ impl LessComp {
 
     /// Whole-component accumulation `self += src`.
     pub fn incr_by(&mut self, src: &LessComp) {
+        assert!(
+            self.is_compatible(src),
+            "LessComp::incr_by: incompatible shapes"
+        );
         slice_incr_by(self.raw_mut(), src.raw());
     }
 
     /// Scaled accumulation `self += alpha * src`.
     pub fn incr_scaled(&mut self, src: &LessComp, alpha: Complex) {
+        assert!(
+            self.is_compatible(src),
+            "LessComp::incr_scaled: incompatible shapes"
+        );
         slice_incr_scaled(self.raw_mut(), src.raw(), alpha);
     }
 
