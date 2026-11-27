@@ -195,7 +195,8 @@ pub fn convolution_ab(
 ) {
     assert!(
         a.size1 == a.size2 && b.size1 == b.size2,
-        "convolution_ab: the Acc = A, Bcc = B shorthand needs square objects (A {}x{}, B {}x{}); pass the partner objects to convolution()",
+        "convolution_ab: the Acc = A, Bcc = B shorthand needs square objects \
+         (A {}x{}, B {}x{}); pass the partner objects to convolution()",
         a.size1,
         a.size2,
         b.size1,
