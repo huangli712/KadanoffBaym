@@ -398,7 +398,19 @@ pub fn from_ham_cf(
     assert!(cf_order == 2 || cf_order == 4, "cf_order must be 2 or 4");
     assert!(beta > 0.0, "beta must be positive");
     assert!(hstep > 0.0, "h must be positive");
+    assert!(
+        g.size1 == g.size2,
+        "from_ham_cf: G must be square, got {}x{}",
+        g.size1,
+        g.size2
+    );
     let d = g.size1;
+    assert!(
+        h.size1 == d && h.size2 == d,
+        "from_ham_cf: H must be {d} x {d}, got {} x {}",
+        h.size1,
+        h.size2
+    );
     let kt = solve_order;
     let nt = g.nt as i64;
     let h0 = DenseMat::from_slice(d, d, h.block(MATSUBARA));
