@@ -294,24 +294,53 @@ impl GreenTimeStep {
 // to them)
 // ------------------------------------------------------------------
 
+/// `ret(tstp, j)` with `tstp < j` is reconstructed through
+/// `ret[t,t'] = -(ret[t',t])^dagger`, which takes the object as its own
+/// hermitian conjugate partner: only square blocks can do that.
+fn check_ret_outer(r: &RetComp, tstp: i64, j: i64) {
+    assert!(
+        r.size1 == r.size2,
+        "ret({tstp}, {j}) is outside the stored triangle: non-square {}x{} blocks \
+         are only stored for tstp >= j, and the value lives in the hermitian \
+         conjugate partner object",
+        r.size1,
+        r.size2
+    );
+}
+
+/// `less(i, tstp)` with `i > tstp`: the lesser analogue of
+/// [`check_ret_outer`].
+fn check_less_outer(l: &LessComp, i: i64, tstp: i64) {
+    assert!(
+        l.size1 == l.size2,
+        "less({i}, {tstp}) is outside the stored triangle: non-square {}x{} blocks \
+         are only stored for i <= tstp, and the value lives in the hermitian \
+         conjugate partner object",
+        l.size1,
+        l.size2
+    );
+}
+
 /// Element of the retarded component: `ret[t,t']` inside the stored
-/// triangle, else `-(ret[t',t])^dagger`.
+/// triangle, else `-(ret[t',t])^dagger` (square blocks only).
 #[inline]
 fn ret_get(r: &RetComp, tstp: i64, j: i64, a: usize, b: usize) -> Complex {
     if tstp >= j {
         r.get(r.idx(tstp, j), a, b)
     } else {
+        check_ret_outer(r, tstp, j);
         -(r.get(r.idx(j, tstp), b, a)).conj()
     }
 }
 
 /// Element of the lesser component: `less[t,t']` inside the stored
-/// triangle, else `-(less[t',t])^dagger`.
+/// triangle, else `-(less[t',t])^dagger` (square blocks only).
 #[inline]
 fn less_get(l: &LessComp, i: i64, tstp: i64, a: usize, b: usize) -> Complex {
     if i <= tstp {
         l.get(l.idx(i, tstp), a, b)
     } else {
+        check_less_outer(l, i, tstp);
         -(l.get(l.idx(tstp, i), b, a)).conj()
     }
 }
@@ -336,26 +365,28 @@ fn adjoint_block(src: &[Complex], s1: usize, s2: usize) -> DenseMat {
 }
 
 /// Block of the retarded component: inside the stored triangle the
-/// stored block, else `-(ret[t',t])^dagger`.
+/// stored block, else `-(ret[t',t])^dagger` (square blocks only).
 fn ret_block(r: &RetComp, tstp: i64, j: i64) -> DenseMat {
     let (s1, s2) = (r.size1, r.size2);
     if tstp >= j {
         let k = r.idx(tstp, j);
         DenseMat::from_slice(s1, s2, r.block(k))
     } else {
+        check_ret_outer(r, tstp, j);
         let k = r.idx(j, tstp);
         adjoint_block(r.block(k), s1, s2)
     }
 }
 
 /// Block of the lesser component: inside the stored triangle the stored
-/// block, else `-(less[t',t])^dagger`.
+/// block, else `-(less[t',t])^dagger` (square blocks only).
 fn less_block(l: &LessComp, i: i64, tstp: i64) -> DenseMat {
     let (s1, s2) = (l.size1, l.size2);
     if i <= tstp {
         let k = l.idx(i, tstp);
         DenseMat::from_slice(s1, s2, l.block(k))
     } else {
+        check_less_outer(l, i, tstp);
         let k = l.idx(tstp, i);
         adjoint_block(l.block(k), s1, s2)
     }
