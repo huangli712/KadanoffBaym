@@ -157,7 +157,9 @@ fn extrapolation_weights_order(k: i64) -> Vec<f64> {
 /// row combines the rows `n - k, ⋯, n` with the weights
 /// `p[l] = (-1)^l C(k + 1, l + 1)`, along the lines of fixed relative
 /// time for ret and of fixed right time for less; the hermitian conjugate
-/// relations supply the innermost blocks.
+/// relations supply the innermost blocks, so `g` must have square blocks
+/// (a non-square `g` is rejected; the order-0 copy of
+/// [`extrapolate_timestep_of_order`] has no such restriction).
 ///
 /// The call reads the stored rows as they are. Repeating it on rows that
 /// were themselves extrapolated recurses, and the round-off of such a
@@ -168,6 +170,13 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
     let n1 = n + 1;
     assert!(n >= k, "extrapolate_timestep: n {n} >= k {k}");
     assert!(n1 <= g.nt as i64, "extrapolate_timestep: n + 1 <= nt");
+    assert!(
+        g.size1 == g.size2,
+        "extrapolate_timestep: the innermost blocks are reconstructed through \
+         the hermitian conjugate relations, which need square blocks (got {} x {})",
+        g.size1,
+        g.size2
+    );
     let p = extrapolation_weights_order(k);
     let (s1, s2) = (g.size1, g.size2);
     let b = s1 * s2;
