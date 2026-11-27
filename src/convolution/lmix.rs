@@ -125,6 +125,37 @@ pub fn conv_ret_lmix_kernel(
     ws: &mut ConvWorkspace,
     ms: (i64, i64),
 ) {
+    // the shape contract of the public drivers: `acc` is the partner of
+    // `a` with the transposed shape, the columns of `A * f` are the rows
+    // of `B`, and the target holds blocks of the product `A * f * B`
+    assert!(
+        acc.size1 == a.size2 && acc.size2 == a.size1,
+        "conv_ret_lmix_kernel: Acc must be the partner of A with the transposed shape {}x{}, got {}x{}",
+        a.size2,
+        a.size1,
+        acc.size1,
+        acc.size2
+    );
+    assert!(
+        match &f {
+            FOp::None => a.size2 == b.size1,
+            FOp::Cf(cf) => a.size2 == cf.size1 && cf.size2 == b.size1,
+            FOp::T(v) => v.iter().all(|blk| blk.len() == a.size2 * b.size1),
+        },
+        "conv_ret_lmix_kernel: the columns of A ({}) and the rows of B ({}) do not match through f",
+        a.size2,
+        b.size1
+    );
+    assert!(
+        tgt.size1 == a.size1 && tgt.size2 == b.size2 && tgt.ntau == b.ntau,
+        "conv_ret_lmix_kernel: the target must hold {}x{} blocks on {} imaginary time points, got {}x{} on {}",
+        a.size1,
+        b.size2,
+        b.ntau,
+        tgt.size1,
+        tgt.size2,
+        tgt.ntau
+    );
     // n1 = max(n_j - 1, k) + 1 gives the 0-based
     // inclusive j bound max(n_r, k)
     let n1r = n.max(integ.k);
