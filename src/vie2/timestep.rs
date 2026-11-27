@@ -21,6 +21,8 @@ use crate::types::{adjoint_block_into, triangular_row_offset};
 
 use crate::vie2::workspace::Vie2Workspace;
 
+use crate::vie2::check::check_vie2;
+
 /// Time stepping of the retarded component: the right action equation
 /// `G^R + G^R * K^R = Q^R` with the kernel `K = Fcc` and its partner
 /// `Kcc = F`.
@@ -50,6 +52,7 @@ pub(crate) fn vie2_timestep_ret_ws(
     integ: &Integrator,
     ws: &mut Vie2Workspace,
 ) {
+    check_vie2(g, kk, kcc, q);
     let k = integ.k;
     let n = tstp;
     assert!(n > k);
@@ -337,6 +340,7 @@ pub(crate) fn vie2_timestep_lmix_ws(
     integ: &Integrator,
     ws: &mut Vie2Workspace,
 ) {
+    check_vie2(g, f, fcc, q);
     let k = integ.k;
     let n = tstp;
     assert!(n > k);
@@ -436,6 +440,7 @@ pub(crate) fn vie2_timestep_less_ws(
     integ: &Integrator,
     ws: &mut Vie2Workspace,
 ) {
+    check_vie2(g, f, fcc, q);
     let n = tstp;
     assert!(n > integ.k);
     let d = g.size1;
