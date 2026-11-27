@@ -75,6 +75,7 @@ use crate::linalg::{solve_block_left, solve_block_left_single};
 use crate::linalg::{solve_block_right, solve_block_right_single};
 use crate::types::{adjoint_block_into, triangular_row_offset};
 
+use crate::dyson::check::check_dyson;
 use crate::dyson::workspace::DysonWorkspace;
 
 /// Time stepping of the retarded component `G^R(n, j)` for `0 <= j <= n`
@@ -488,6 +489,7 @@ pub fn dyson_less_core(
     integ: &Integrator,
     ws: Option<&mut DysonWorkspace>,
 ) {
+    check_dyson(g, sigma, h, integ.k);
     let mut local;
     let ws = match ws {
         Some(ws) => ws,
