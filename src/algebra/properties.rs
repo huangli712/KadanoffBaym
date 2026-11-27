@@ -185,6 +185,10 @@ impl TimeFunction {
 
     /// Legacy distance (per-block abs of the element-sum difference).
     pub fn distance(&self, other: &TimeFunction) -> f64 {
+        assert!(
+            self.is_compatible(other),
+            "TimeFunction::distance: incompatible time functions"
+        );
         block_sum_distance(self.raw(), other.raw(), self.size1 * self.size2)
     }
 }
