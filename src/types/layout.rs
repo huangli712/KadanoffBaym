@@ -43,8 +43,10 @@ pub(crate) fn triangular_row_offset(n: usize) -> usize {
     n * (n + 1) / 2
 }
 
-/// Adjoint (conjugate transpose) of a row-major block `src` (`s1 x s2`)
-/// into `out` (`s2 x s1`): `out[a][b] = src[b][a]^*`.
+/// Adjoint (conjugate transpose) of a row-major block `src` with `s2`
+/// rows and `s1` columns into `out` with `s1` rows and `s2` columns:
+/// `out[a][b] = src[b][a]^*`. The first dimension is the column count
+/// of the source: a block of an object `x` is passed as `(x.size2, x.size1)`.
 #[inline]
 pub(crate) fn adjoint_block_into(src: &[Complex], out: &mut [Complex], s1: usize, s2: usize) {
     for a in 0..s1 {
