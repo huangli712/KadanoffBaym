@@ -54,6 +54,7 @@ pub fn dyson_start_ret(
     hstep: f64,
     integ: &Integrator,
 ) {
+    check_dyson_rt(g, sigma, h, integ.k, integ.k);
     let k = integ.k;
     let d = g.size1;
     let id = DenseMat::identity(d);
@@ -139,6 +140,7 @@ pub fn dyson_start_lmix(
     hstep: f64,
     integ: &Integrator,
 ) {
+    check_dyson_rt(g, sigma, h, integ.k, integ.k);
     let k = integ.k;
     let d = g.size1;
     let ntau = g.ntau; // intervals; points = ntau + 1
