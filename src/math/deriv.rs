@@ -123,7 +123,7 @@ pub fn deriv1_matsubara(da: &mut ContourGreen, a: &ContourGreen, integ: &Integra
 /// the time steps `0, ..., k`.
 ///
 /// `acc` is the Hermitian conjugate partner of `a` (`a` itself if
-/// `None`).
+/// `None`, which requires square blocks).
 pub fn deriv1_element(
     i: i64,
     j: i64,
@@ -139,6 +139,12 @@ pub fn deriv1_element(
     assert!(h > 0.0);
     assert!((0..=nt).contains(&i) && (0..=nt).contains(&j));
     assert!(nt >= k1);
+    assert!(
+        acc.is_some() || a.size1 == a.size2,
+        "deriv1_element: without `acc`, `a` must be square (got {} x {}); pass the Hermitian conjugate partner of `a`",
+        a.size1,
+        a.size2
+    );
     assert!(!ptr::eq(da, a), "output must differ from input A");
     if let Some(x) = acc {
         assert!(!ptr::eq(da, x), "output must differ from input Acc");
@@ -231,7 +237,7 @@ pub fn deriv1_element(
 /// known at the time steps `0, ..., k`.
 ///
 /// `acc` is the Hermitian conjugate partner of `a` (`a` itself if
-/// `None`).
+/// `None`, which requires square blocks).
 pub fn deriv2_element(
     i: i64,
     j: i64,
@@ -246,6 +252,12 @@ pub fn deriv2_element(
     let nt = a.nt as i64;
     assert!(h > 0.0);
     assert!((0..=nt).contains(&i) && (0..=nt).contains(&j));
+    assert!(
+        acc.is_some() || a.size1 == a.size2,
+        "deriv2_element: without `acc`, `a` must be square (got {} x {}); pass the Hermitian conjugate partner of `a`",
+        a.size1,
+        a.size2
+    );
     let b = a.size1 * a.size2;
     let mut c = vec![Complex::ZERO; b];
     let mut adj = vec![Complex::ZERO; b];
