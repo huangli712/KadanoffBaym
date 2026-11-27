@@ -84,12 +84,24 @@ impl TimeFunction {
     /// Matsubara slot).
     #[inline]
     pub fn get(&self, tstp: i64, a: usize, b: usize) -> Complex {
+        assert!(
+            a < self.size1 && b < self.size2,
+            "TimeFunction: element ({a}, {b}) is out of bounds for the {} x {} block",
+            self.size1,
+            self.size2
+        );
         self.data[self.idx(tstp) * self.block + a * self.size2 + b]
     }
 
     /// Element write at `(tstp, a, b)`.
     #[inline]
     pub fn set(&mut self, tstp: i64, a: usize, b: usize, v: Complex) {
+        assert!(
+            a < self.size1 && b < self.size2,
+            "TimeFunction: element ({a}, {b}) is out of bounds for the {} x {} block",
+            self.size1,
+            self.size2
+        );
         let i = self.idx(tstp) * self.block + a * self.size2 + b;
         self.data[i] = v;
     }
