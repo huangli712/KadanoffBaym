@@ -256,7 +256,8 @@ $85.7~\mathrm{MiB}$。作为对比，如果每个分量都按完整方阵存储�
 块不要求是方阵。\code{size1} 与 \code{size2} 可以不同，例如在
 $GW$ 计算中极化函数与自能的块尺寸并不一致。伴随重构
 \code{adjoint_block_into} 因此必须显式接收两个维数，并把
-$s_1\times s_2$ 的源块转置成 $s_2\times s_1$ 的目标块。
+$s_2$ 行 $s_1$ 列的源块转置成 $s_1$ 行 $s_2$ 列的目标块
+（两个维数按先列数、后行数的顺序传入）。
 
 \section{块布局规则}
 \label{sec:block-layout}
