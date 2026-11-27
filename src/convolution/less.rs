@@ -1095,16 +1095,15 @@ pub fn incr_lmix_rmix_buf(
         "incr_lmix_rmix_buf: the buffer needs the rows 0..={tstp}, got {}",
         buf.len()
     );
-    assert!(
-        buf.iter().all(|row| row.len() == a.size1 * bcc.size1),
-        "incr_lmix_rmix_buf: each buffer row must hold a {} x {} block, got rows of {} elements",
-        a.size1,
-        bcc.size1,
-        buf.iter()
-            .map(Vec::len)
-            .find(|n| *n != a.size1 * bcc.size1)
-            .unwrap_or(0)
-    );
+    for row in buf.iter() {
+        assert!(
+            row.len() == a.size1 * bcc.size1,
+            "incr_lmix_rmix_buf: each buffer row must hold a {} x {} block, got a row of {} elements",
+            a.size1,
+            bcc.size1,
+            row.len()
+        );
+    }
     // s = alpha * (-i * delta_tau), as in the public green-target version
     let dtau = beta / a.ntau as f64;
     let s = alpha * Complex::new(0.0, -dtau);
@@ -1394,16 +1393,15 @@ pub fn incr_less_adv_buf(
         "incr_less_adv_buf: the buffer needs the rows 0..={tstp}, got {}",
         buf.len()
     );
-    assert!(
-        buf.iter().all(|row| row.len() == a.size1 * b.size2),
-        "incr_less_adv_buf: each buffer row must hold a {} x {} block, got rows of {} elements",
-        a.size1,
-        b.size2,
-        buf.iter()
-            .map(Vec::len)
-            .find(|n| *n != a.size1 * b.size2)
-            .unwrap_or(0)
-    );
+    for row in buf.iter() {
+        assert!(
+            row.len() == a.size1 * b.size2,
+            "incr_less_adv_buf: each buffer row must hold a {} x {} block, got a row of {} elements",
+            a.size1,
+            b.size2,
+            row.len()
+        );
+    }
     // s = alpha * h, as in the public green-target version
     let s = alpha * Complex::new(h, 0.0);
     let n1r = tstp.max(integ.k);
