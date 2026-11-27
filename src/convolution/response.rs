@@ -58,10 +58,33 @@ fn check_response(
     integ: &Integrator,
 ) {
     assert!(w.size1 == w.size2, "response: W must be square");
-    assert!((1..=(w.size1 as i64)).contains(&a1) && (1..=(w.size1 as i64)).contains(&a2));
-    assert!((1..=(f.size1 as i64)).contains(&b1) && (1..=(f.size1 as i64)).contains(&b2));
-    assert!(f.size1 == f.size2);
-    assert!(integ.k < w.ntau as i64);
+    assert!(
+        (1..=(w.size1 as i64)).contains(&a1) && (1..=(w.size1 as i64)).contains(&a2),
+        "response: the orbital indices of W must be in 0..={}, got ({}, {})",
+        w.size1 - 1,
+        a1 - 1,
+        a2 - 1
+    );
+    assert!(
+        (1..=(f.size1 as i64)).contains(&b1) && (1..=(f.size1 as i64)).contains(&b2),
+        "response: the orbital indices of f must be in 0..={}, got ({}, {})",
+        f.size1 - 1,
+        b1 - 1,
+        b2 - 1
+    );
+    assert!(
+        f.size1 == f.size2,
+        "response: f must be square, got {} x {}",
+        f.size1,
+        f.size2
+    );
+    assert!(
+        integ.k < w.ntau as i64,
+        "response: the integration order {} needs at least {} imaginary time intervals, got {}",
+        integ.k,
+        integ.k + 1,
+        w.ntau
+    );
 }
 
 /// Evaluate `sum_i Omega_{n0, i} g(i)`, the integral of `g` from 0 to
