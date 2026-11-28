@@ -139,22 +139,6 @@ impl Contour {
         }
     }
 
-    /// Square-block constructor with the defaults
-    /// (`ntime = 201, ntau = 1001` -> `nt = 200, ntau = 1000`).
-    #[cfg(test)]
-    fn with_defaults(size1: i64, size2: i64, tmax: f64, beta: f64) -> Contour {
-        Contour::new(200, 1000, size1, size2, tmax, beta)
-    }
-
-    /// Recompute `dt` and `dtau` after the grid was changed.
-    #[cfg(test)]
-    fn refresh(&mut self) {
-        assert!(self.nt >= 1, "refresh: nt >= 1");
-        assert!(self.ntau >= 1, "refresh: ntau >= 1");
-        self.dt = self.tmax / self.nt as f64;
-        self.dtau = self.beta / self.ntau as f64;
-    }
-
     /// Maximum real time `tmax`.
     #[inline]
     pub fn tmax(&self) -> f64 {
@@ -185,20 +169,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn constructor_and_refresh() {
+    fn constructor_steps() {
         let c = Contour::new(10, 20, 2, 3, 1.0, 5.0);
-        assert_eq!(c.dt, 0.1);
-        assert_eq!(c.dtau, 0.25);
-        c.clone().refresh();
-        let mut c2 = c.clone();
-        c2.nt = 4;
-        c2.tmax = 2.0;
-        c2.refresh();
-        assert_eq!(c2.dt, 0.5);
-        let d = Contour::with_defaults(1, 1, 10.0, 20.0);
-        assert_eq!((d.nt, d.ntau), (200, 1000));
-        assert_eq!(d.time(3), 3.0 * d.dt);
-        assert_eq!(d.tau(7), 7.0 * d.dtau);
+        assert_eq!((c.dt, c.dtau), (0.1, 0.25));
+        assert_eq!(c.tmax(), 1.0);
+        assert!((c.time(3) - 0.3).abs() < 1e-15);
+        assert!((c.tau(7) - 1.75).abs() < 1e-15);
     }
 
     #[test]
