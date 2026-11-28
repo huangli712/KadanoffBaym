@@ -179,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn cf_basic_algebra() {
+    fn time_function_basic_algebra() {
         let (v1, v2, v3) = (
             Complex::new(1.0, 0.0),
             Complex::new(2.0, 0.0),
@@ -331,15 +331,9 @@ mod tests {
         b.ret_raw_block_mut(2, 0).copy_from_slice(&br);
         a.less_raw_block_mut(0, 2).copy_from_slice(&al);
         b.less_raw_block_mut(0, 2).copy_from_slice(&bl);
-        // non-hermitian sanity: ret(2,0) differs from its transpose and the
-        // products do not commute
+        // ret(2, 0) is not Hermitian: the fallback check below is not vacuous
         let arm = DenseMat::from_vec(2, 2, ar.to_vec());
-        let brm = DenseMat::from_vec(2, 2, br.to_vec());
-        let t = arm.adjoint();
-        assert_ne!(arm, t);
-        let ab = arm.mat_mul(&brm);
-        let ba = brm.mat_mul(&arm);
-        assert_ne!(ab, ba);
+        assert_ne!(arm, arm.adjoint());
 
         let a_original = a.clone();
         let b_original = b.clone();
@@ -353,7 +347,10 @@ mod tests {
 
         // references built through the in-place ops (incr_by/smul_c)
         let mut sum_reference = a.clone();
-        sum_reference.incr_by(&b);
+        for tstp in -1..=c.nt {
+            let t_row = if tstp == MATSUBARA { 0 } else { tstp };
+            sum_reference.incr_by_step(tstp, &timestep_at(&b, t_row), Complex::ONE);
+        }
         let mut difference_reference = a.clone();
         difference_reference.incr_by(&smul_f64(&b, -1.0));
         let mut complex_reference = a.clone();
@@ -441,32 +438,22 @@ mod tests {
                 }
             }
         }
-        // scalar multiplication commutes
+        // non-in-place scalar multiplication of a component against the
+        // element-wise product
         let m1 = smul_c(&a.mat, alpha);
-        let m2 = {
-            let mut mm = a.mat.clone();
-            mm.smul(alpha);
-            mm
-        };
-        assert!(m1.equal(&m2));
+        for q in 0..=ntau as usize {
+            for (x, y) in m1.block(q).iter().zip(a.mat.block(q)) {
+                assert_eq!(*x, alpha * *y);
+            }
+        }
         // originals untouched
         assert!(a.equal(&a_original));
         assert!(b.equal(&b_original));
     }
 
-    #[test]
-    fn time_function_algebra() {
-        let mut a = TimeFunction::new(1, 1, 1, Complex::ZERO);
-        a.set(0, 0, 0, Complex::new(2.0, 0.0));
-        let b = add(&a, &a);
-        assert_eq!(b.get(0, 0, 0), Complex::new(4.0, 0.0));
-        let d = sub(&a, &a);
-        assert_eq!(d.get(0, 0, 0), Complex::ZERO);
-    }
-
     /// Element-wise algebra and scalar multiplication over the whole object.
     #[test]
-    fn herm_matrix_algebra() {
+    fn green_incr_smul_cf_multiply() {
         let (nt, ntau) = (50i64, 50i64);
         let (dt, beta) = (0.01f64, 10.0f64);
         let wz = Complex::new(0.5, -0.3);
@@ -489,14 +476,7 @@ mod tests {
         // reference G3 = G1 + wz * G2
         let g3 = add(&g1, &smul_c(&g2, wz));
 
-        // incr_timestep: whole, via slices, and per-step
-        let mut g4 = g1.clone();
-        g4.incr_by(&smul_c(&g2, wz));
-        let mut err = 0.0;
-        for t in -1..=nt {
-            err += g3.distance_at(&g4, t);
-        }
-        assert!(err < 1e-6, "incr whole err {err}");
+        // incr_by_step through time-step slices reproduces the reference
         let mut g4 = g1.clone();
         let mut err = 0.0;
         for tstp in -1..=nt {
