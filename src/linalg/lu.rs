@@ -134,7 +134,7 @@ fn apply_piv(b: &mut [Complex], piv: &[usize]) {
 mod tests {
     use super::*;
 
-    fn randomish_hilbert(n: usize) -> DenseMat {
+    fn complex_hilbert_like(n: usize) -> DenseMat {
         // Deterministic moderately-conditioned complex matrix:
         // H[i][j] = 1/(i+j+1) + i/(i+j+2)
         let mut m = DenseMat::zeros(n);
@@ -148,10 +148,9 @@ mod tests {
         m
     }
 
-    /// Well-conditioned variant `I + 0.1 * H` for tight residual tests.
-    fn well_conditioned(n: usize) -> DenseMat {
-        let mut m = randomish_hilbert(n);
-        m.axpy(0.1, &DenseMat::zeros(n));
+    /// Well-conditioned variant `I + H` for tight residual tests.
+    fn hilbert_plus_identity(n: usize) -> DenseMat {
+        let mut m = complex_hilbert_like(n);
         for i in 0..n {
             *m.get_mut(i, i) += Complex::ONE;
         }
@@ -159,9 +158,26 @@ mod tests {
     }
 
     #[test]
+    fn inverse_roundtrip() {
+        let a = hilbert_plus_identity(5);
+        let inv = mat_inv(&a);
+        let id = a.mat_mul(&inv);
+        for i in 0..5 {
+            for j in 0..5 {
+                let want = if i == j { Complex::ONE } else { Complex::ZERO };
+                assert!(
+                    (id.get(i, j) - want).abs() < 1e-12,
+                    "A*A^-1[{i}][{j}] = {:?}",
+                    id.get(i, j)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn solve_residual_small_dimensions() {
         for n in 1..=8 {
-            let a = well_conditioned(n);
+            let a = hilbert_plus_identity(n);
             let b: Vec<Complex> = (0..n).map(|i| Complex::new(i as f64 + 1.0, 0.5)).collect();
             let mut lu = a.clone();
             let piv = lu_factor(&mut lu);
@@ -185,25 +201,8 @@ mod tests {
     }
 
     #[test]
-    fn inverse_roundtrip() {
-        let a = well_conditioned(5);
-        let inv = mat_inv(&a);
-        let id = a.mat_mul(&inv);
-        for i in 0..5 {
-            for j in 0..5 {
-                let want = if i == j { Complex::ONE } else { Complex::ZERO };
-                assert!(
-                    (id.get(i, j) - want).abs() < 1e-12,
-                    "A*A^-1[{i}][{j}] = {:?}",
-                    id.get(i, j)
-                );
-            }
-        }
-    }
-
-    #[test]
     fn solve_mat_matches_solve() {
-        let a = randomish_hilbert(4);
+        let a = complex_hilbert_like(4);
         let mut lu = a.clone();
         let piv = lu_factor(&mut lu);
         let mut b = DenseMat::zeros(4);
@@ -238,7 +237,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "singular")]
-    fn singular_matrix_panics() {
+    fn rejects_singular_matrix() {
         let mut s = DenseMat::zeros(2);
         s.set(0, 0, Complex::new(1.0, 0.0));
         // row 1 left zero -> singular

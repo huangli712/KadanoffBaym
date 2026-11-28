@@ -404,17 +404,27 @@ mod tests {
         let rhs = b.adjoint().mat_mul(&a.adjoint());
         assert!((lhs.get(1, 0) - rhs.get(1, 0)).abs() < 1e-15);
         assert!((lhs.fro_norm() - rhs.fro_norm()).abs() < 1e-15);
-        // mat_mul_adjoint / adjoint_mul consistency
-        let ba = a.mat_mul_adjoint(&b);
-        let ba2 = a.mat_mul(&b.adjoint());
-        assert!((ba.get(0, 0) - ba2.get(0, 0)).abs() < 1e-15);
-        let aa = a.adjoint_mul(&b);
-        let aa2 = a.adjoint().mat_mul(&b);
-        assert!((aa.get(1, 1) - aa2.get(1, 1)).abs() < 1e-15);
+        // a * b^dagger and a^dagger * b (hand computed)
+        for (i, j, want) in [
+            (0, 0, Complex::new(3.0, -1.0)),
+            (0, 1, Complex::new(2.0, 0.0)),
+            (1, 0, Complex::new(2.0, 2.0)),
+            (1, 1, Complex::new(-5.0, -4.0)),
+        ] {
+            assert!((a.mat_mul_adjoint(&b).get(i, j) - want).abs() < 1e-15);
+        }
+        for (i, j, want) in [
+            (0, 0, Complex::new(-1.0, 3.0)),
+            (0, 1, Complex::new(1.0, -2.0)),
+            (1, 0, Complex::new(10.0, 4.0)),
+            (1, 1, Complex::new(-1.0, 2.0)),
+        ] {
+            assert!((a.adjoint_mul(&b).get(i, j) - want).abs() < 1e-15);
+        }
     }
 
     #[test]
-    fn scale_axpy_norm() {
+    fn scale_axpy_norm_hermitian() {
         let mut a = m2();
         let b = a.clone();
         a.scale(2.0);
