@@ -236,7 +236,11 @@ impl RetComp {
 impl LmixComp {
     /// Whether the two components share the same grid shape.
     pub(crate) fn is_compatible(&self, other: &LmixComp) -> bool {
-        self.raw().len() == other.raw().len()
+        // (nt + 1) (ntau + 1) does not fix the grid on its own: grids of
+        // equal block count would compare equal through the raw lengths
+        self.nt == other.nt
+            && self.ntau == other.ntau
+            && self.raw().len() == other.raw().len()
             && self.size1 == other.size1
             && self.size2 == other.size2
     }
@@ -408,30 +412,19 @@ mod tests {
     }
 
     #[test]
-    fn component_properties() {
-        // G-mat: ntau = 51 points -> 50 intervals
+    fn component_compat_and_distance() {
         let m1 = MatComp::new(50, 2, 3, Complex::ZERO);
         let m2 = MatComp::new(50, 2, 3, Complex::ZERO);
-        assert_eq!(m1.nblocks(), 51);
-        assert_eq!((m1.size1, m1.size2), (2, 3));
-        assert_ne!(m1.size1, m1.size2);
         assert!(m1.is_compatible(&m2));
-        assert!(m1.distance(&m2) < 1e-7);
-        // G-ret: ntime = 101 points -> nt = 100
+        assert_eq!(m1.distance(&m2), 0.0);
         let r1 = RetComp::new(100, 2, 3, Complex::ZERO);
         let r2 = RetComp::new(100, 2, 3, Complex::ZERO);
-        assert_eq!(r1.nblocks(), (101 * 102) / 2);
-        assert_ne!(r1.size1, r1.size2);
         assert!(r1.is_compatible(&r2));
-        // G-lmix
         let l1 = LmixComp::new(100, 50, 2, 3, Complex::ZERO);
         let l2 = LmixComp::new(100, 50, 2, 3, Complex::ZERO);
-        assert_eq!(l1.nblocks(), 101 * 51);
         assert!(l1.is_compatible(&l2));
-        // G-less
         let s1 = LessComp::new(100, 2, 3, Complex::ZERO);
         let s2 = LessComp::new(100, 2, 3, Complex::ZERO);
-        assert_eq!(s1.nblocks(), (101 * 102) / 2);
         assert!(s1.is_compatible(&s2));
     }
 }

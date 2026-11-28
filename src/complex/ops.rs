@@ -218,6 +218,12 @@ mod tests {
     fn exp_and_polar() {
         let z = Complex::new(0.3, 0.7);
         assert_close(z.exp().conj(), z.conj().exp(), 1e-15, "conj exp");
+        // |exp(z)| = exp(x) and arg(exp(z)) = y, for growing and decaying z
+        for z in [Complex::new(0.3, 0.7), Complex::new(-2.0, 1.1)] {
+            let e = z.exp();
+            assert!((e.abs() - z.re.exp()).abs() < 1e-15, "exp modulus of {z}");
+            assert!((e.arg() - z.im).abs() < 1e-15, "exp argument of {z}");
+        }
         let r = 2.0;
         let th = 0.9;
         let p = Complex::from_polar(r, th);
