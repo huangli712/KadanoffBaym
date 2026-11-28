@@ -236,11 +236,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gret_struct_constructors() {
+    fn ret_comp_constructors() {
         // ntime = 201 points -> nt = 200, triangle 201*202/2
         let r1 = RetComp::new(200, 2, 2, Complex::ZERO);
         let r2 = RetComp::new(200, 2, 2, Complex::ZERO);
         assert!(r1.equal(&r2));
         assert_eq!(r1.nblocks(), 201 * 202 / 2);
+    }
+
+    #[test]
+    fn triangle_index_matches_offsets() {
+        let r = RetComp::new(4, 1, 1, Complex::ZERO);
+        assert_eq!(r.idx(0, 0), 0);
+        assert_eq!(r.idx(1, 0), 1);
+        assert_eq!(r.idx(1, 1), 2);
+        assert_eq!(r.idx(4, 4), 14);
+    }
+
+    #[test]
+    fn row_slices_span_the_row() {
+        let mut r = RetComp::new(3, 1, 2, Complex::ZERO);
+        assert_eq!(r.row(0).len(), 2);
+        assert_eq!(r.row(3).len(), 8);
+        r.row_mut(2)[0] = Complex::ONE;
+        assert_eq!(r.get(r.idx(2, 0), 0, 0), Complex::ONE);
+    }
+
+    #[test]
+    #[should_panic(expected = "out of range")]
+    fn ret_rejects_upper_triangle() {
+        let r = RetComp::new(2, 1, 1, Complex::ZERO);
+        let _ = r.idx(0, 1);
     }
 }

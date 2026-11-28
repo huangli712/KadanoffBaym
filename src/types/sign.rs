@@ -40,4 +40,10 @@ mod tests {
         assert_eq!(Sign::from_i64(-1), Sign::Fermi);
         assert_eq!(Sign::from_i64(1), Sign::Bose);
     }
+
+    #[test]
+    #[should_panic(expected = "Sign::from_i64: expected -1 or 1, got 0")]
+    fn rejects_from_i64_other_codes() {
+        let _ = Sign::from_i64(0);
+    }
 }

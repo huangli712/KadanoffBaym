@@ -78,7 +78,7 @@ mod tests {
     }
 
     #[test]
-    fn timestep_struct_constructors() {
+    fn timestep_constructors() {
         // v1..v3 equal at tstp = 200, e5/e6 equal at 0, and the two
         // groups differ
         let c = Contour::new(200, 1000, 2, 2, 5.0, 4.0);
