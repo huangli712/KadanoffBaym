@@ -181,7 +181,7 @@ mod tests {
         assert_close(a + b, Complex::new(4.0, 2.0), 1e-15, "add");
         assert_close(a - b, Complex::new(2.0, 6.0), 1e-15, "sub");
         assert_close(a * b, Complex::new(11.0, -2.0), 1e-15, "mul");
-        assert_close(a / b, a * b.inv(), 1e-15, "div");
+        assert_close(a / b, Complex::new(-1.0, 2.0), 1e-15, "div");
         assert_close((a / b) * b, a, 1e-14, "div-mul roundtrip");
         assert_close(-a, Complex::new(-3.0, -4.0), 0.0, "neg");
     }
