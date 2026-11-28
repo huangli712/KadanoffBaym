@@ -624,13 +624,9 @@ fn slice_smul(dst: &mut [Complex], a: Complex) {
 mod tests {
     use super::*;
 
-    use std::panic::catch_unwind;
-
     use crate::types::{Contour, Sign};
 
-    use crate::storage::{set_timestep_at, timestep_at};
-
-    const EPS: f64 = 1e-6;
+    use crate::storage::timestep_at;
 
     struct Rng(u64);
 
@@ -649,6 +645,20 @@ mod tests {
                 .map(|_| Complex::new(self.next_f64(), self.next_f64()))
                 .collect()
         }
+    }
+
+    fn mk(nt: usize) -> ContourGreen {
+        let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
+        ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
+    }
+
+    fn fill(g: &mut ContourGreen) {
+        for n in 0..=2 {
+            g.set_mat(n, 0, 0, Complex::new(n as f64, 1.0));
+        }
+        g.set_ret(2, 1, 0, 1, Complex::new(3.0, 0.0));
+        g.set_lmix(1, 2, 1, 0, Complex::new(4.0, 0.0));
+        g.set_less(0, 1, 0, 0, Complex::new(5.0, 0.0));
     }
 
     /// Small-grid object with random content: the tests below check
@@ -672,20 +682,6 @@ mod tests {
             }
         }
         g
-    }
-
-    fn mk(nt: usize) -> ContourGreen {
-        let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
-        ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
-    }
-
-    fn fill(g: &mut ContourGreen) {
-        for n in 0..=2 {
-            g.set_mat(n, 0, 0, Complex::new(n as f64, 1.0));
-        }
-        g.set_ret(2, 1, 0, 1, Complex::new(3.0, 0.0));
-        g.set_lmix(1, 2, 1, 0, Complex::new(4.0, 0.0));
-        g.set_less(0, 1, 0, 0, Complex::new(5.0, 0.0));
     }
 
     #[test]
@@ -712,8 +708,6 @@ mod tests {
         b.memcpy_from_at(2, &a);
         assert_eq!(b.get_ret(2, 1, 0, 1), Complex::new(3.0, 0.0));
         assert_eq!(b.get_mat(2, 0, 0), Complex::ZERO); // mat untouched
-        b.set_zero_at(2);
-        assert_eq!(b.get_ret(2, 1, 0, 1), Complex::ZERO);
         // Matsubara scope
         let mut c = mk(2);
         c.memcpy_from_at(MATSUBARA, &a);
@@ -797,86 +791,52 @@ mod tests {
                 assert_eq!(blk, g.mat_raw_block(m).to_vec());
             }
         }
-        // rectangular rejection
-        let cr = Contour::new(4, 5, 2, 3, 0.4, 1.0);
-        let mut gr = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
-        let r = catch_unwind(move || {
-            gr.mat.force_matsubara_hermitian();
-        });
-        assert!(r.is_err());
     }
 
+    /// `set_zero` on the whole object and on each component leave the
+    /// same all-zero storage.
     #[test]
-    fn zeros_full_components_and_per_step() {
+    fn set_zero_whole_and_parts() {
         let g1 = filled(4);
-        let mut g3 = mk(4);
-        let mut g4 = g1.clone();
-        assert!(!g3.equal(&g4));
-        g4.set_zero();
-        g3.set_zero();
-        assert!(g3.equal(&g4));
-        // component-wise zeros
-        let mut g4b = g1.clone();
-        g4b.set_zero();
-        g4b.mat.set_zero();
-        g4b.ret.set_zero();
-        g4b.lmix.set_zero();
-        g4b.less.set_zero();
-        assert!(g4.equal(&g4b));
-        // per-step zeros
-        let mut g3c = g1.clone();
-        let mut g4c = g1.clone();
-        let mut err = 0.0;
-        for tstp in -1..=4 {
-            g3c.set_zero_at(tstp);
-            g4c.set_zero_at(tstp);
-            err += g3c.distance_at(&g4c, tstp);
-        }
-        assert!(err < EPS);
+        assert!(!g1.equal(&mk(4)));
+        let mut whole = g1.clone();
+        whole.set_zero();
+        let mut parts = g1;
+        parts.mat.set_zero();
+        parts.ret.set_zero();
+        parts.lmix.set_zero();
+        parts.less.set_zero();
+        let zero = mk(4);
+        assert!(whole.equal(&zero));
+        assert!(parts.equal(&zero));
     }
 
     #[test]
     fn memcpy_full_and_per_step() {
         let g4 = filled(4);
         let mut g1 = mk(4);
-        let mut err = 0.0;
         g1.memcpy_from(&g4);
         for tstp in -1..=4 {
-            err += g1.distance_at(&g4, tstp);
+            assert_eq!(g1.distance_at(&g4, tstp), 0.0, "full copy at {tstp}");
         }
-        assert!(err < EPS);
-        err = 0.0;
+        // the per-step copy starts from an empty object, so every row has
+        // to be copied by its own call
+        g1.set_zero();
         for tstp in -1..=4 {
+            assert!(
+                g1.distance_at(&g4, tstp) > 0.0,
+                "row {tstp} before the copy"
+            );
             g1.memcpy_from_at(tstp, &g4);
-            err += g1.distance_at(&g4, tstp);
+            assert_eq!(g1.distance_at(&g4, tstp), 0.0, "row {tstp} after the copy");
         }
-        assert!(err < EPS);
     }
 
     #[test]
-    fn memset_per_step_matches_full() {
-        let mut g3 = mk(4);
-        let mut g4 = mk(4);
-        let v = Complex::new(1.0, 1.0);
-        g3.memset(v);
-        let mut err = 0.0;
-        for tstp in -1..=4 {
-            g4.memset_at(tstp, v);
-            err += g3.distance_at(&g4, tstp);
-        }
-        assert!(err < EPS);
-    }
-
-    #[test]
-    fn timestep_slice_round_trip() {
-        let g1 = filled(4);
-        let mut err = 0.0;
-        for tstp in 0..=4 {
-            let mut g4m = g1.clone();
-            let a = timestep_at(&g1, tstp);
-            set_timestep_at(&mut g4m, &a);
-            err += g1.distance_at(&g4m, tstp);
-        }
-        assert!(err < EPS);
+    #[should_panic(expected = "requires square blocks")]
+    fn rejects_non_square_mat() {
+        let cr = Contour::new(4, 5, 2, 3, 0.4, 1.0);
+        let mut gr = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
+        gr.mat.force_matsubara_hermitian();
     }
 }

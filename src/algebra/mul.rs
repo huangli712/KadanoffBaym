@@ -602,8 +602,6 @@ fn slice_rmul(
 mod tests {
     use super::*;
 
-    use std::panic::catch_unwind;
-
     use crate::types::{Contour, Sign};
 
     use crate::equilibrium::from_ham;
@@ -618,9 +616,11 @@ mod tests {
             z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
             z ^= z >> 31;
-            let f = || ((z >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0;
-            let re = f();
-            let im = f();
+            let unit = |v: u64| (v >> 11) as f64 / (1u64 << 53) as f64;
+            let re = unit(z) * 2.0 - 1.0;
+            // a second mixing step gives an independent imaginary part
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            let im = unit(z) * 2.0 - 1.0;
             Complex::new(re, im)
         }
 
@@ -729,7 +729,7 @@ mod tests {
     }
 
     #[test]
-    fn cf_multiply_matches_manual_and_timestep_slice() {
+    fn lmul_cf_at_matches_manual_and_timestep() {
         // grid: 7 x 6 points
         let c = Contour::new(6, 5, 2, 2, 0.6, 1.0);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -869,7 +869,7 @@ mod tests {
                 }
             }
         }
-        // default weight is one: smul with and without weight agree
+        // scaling f by w scales the result by w (checked on one element)
         let mut a = g.clone();
         a.lmul_cf_at(3, &f, Adjoint::Yes);
         let mut b = g.clone();
@@ -877,24 +877,23 @@ mod tests {
         // not equal (w = 0.7); check scaling relation instead on one block
         let q = (a.get_ret(3, 1, 0, 0) - b.get_ret(3, 1, 0, 0) / Complex::new(w, 0.0)).abs();
         assert!(q < 1e-13);
-        // rectangular functions are rejected
+    }
+
+    #[test]
+    #[should_panic(expected = "requires square blocks")]
+    fn rejects_lmul_cf_rectangular() {
         let cr = Contour::new(6, 5, 2, 3, 0.6, 1.0);
-        let cfr = TimeFunction::new(6, 2, 3, Complex::ZERO);
-        let _gr = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
-        let r1 = {
-            let mut gr2 = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
-            let cfl = cfr.clone();
-            catch_unwind(move || {
-                gr2.lmul_cf_at(2, &cfl, Adjoint::Yes);
-            })
-        };
-        assert!(r1.is_err());
-        let r2 = {
-            let mut gr3 = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
-            catch_unwind(move || {
-                gr3.rmul_cf_at(2, &cfr, Adjoint::Yes);
-            })
-        };
-        assert!(r2.is_err());
+        let mut g = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
+        let f = TimeFunction::new(6, 2, 3, Complex::ZERO);
+        g.lmul_cf_at(2, &f, Adjoint::Yes);
+    }
+
+    #[test]
+    #[should_panic(expected = "requires square blocks")]
+    fn rejects_rmul_cf_rectangular() {
+        let cr = Contour::new(6, 5, 2, 3, 0.6, 1.0);
+        let mut g = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
+        let f = TimeFunction::new(6, 2, 3, Complex::ZERO);
+        g.rmul_cf_at(2, &f, Adjoint::Yes);
     }
 }
