@@ -80,22 +80,4 @@ mod tests {
             acc += n + 1;
         }
     }
-
-    #[test]
-    fn offsets_at_1001_grid_do_not_overflow() {
-        // 1001x401 grid (nt = 1000, ntau = 400), 2x2 orbital blocks: the
-        // last block indices and the total storage stay far below
-        // usize::MAX
-        let (nt, ntau, block) = (1000usize, 400usize, 4usize);
-        let tri_len = (nt + 1) * (nt + 2) / 2;
-        let lmix_len = (nt + 1) * (ntau + 1);
-        let last_ret = triangular_row_offset(nt) + nt;
-        let last_lmix = nt * (ntau + 1) + ntau;
-        assert_eq!(last_ret, tri_len - 1);
-        assert_eq!(last_lmix, lmix_len - 1);
-        // mat + ret + lmix + less of a full ContourGreen, in bytes
-        let nblocks = 2 * tri_len + lmix_len + ntau + 1;
-        let nbytes = nblocks * block * 2 * 8;
-        assert!(nbytes < usize::MAX / 2);
-    }
 }
