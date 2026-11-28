@@ -108,7 +108,7 @@ fn algorithms_dos_types() {
     assert!(panics(|| BetheDos::new(2.0, -2.0)));
     let g = GaussianDos::new(0.0, 2.0);
     assert_eq!((g.lo, g.hi), (-12.0, 12.0));
-    assert_eq!(g.at(0.0), 1.0 / (2.0 * 2.506623299999997));
+    assert_eq!(g.at(0.0), 1.0 / (2.0 * (2.0 * PI).sqrt()));
     assert!(g.at(20.0) > 0.0);
     assert!(panics(|| GaussianDos::new(0.0, 0.0)));
     let o = OhmicSymDos::new(1.0);
@@ -341,7 +341,7 @@ fn algorithms_from_dos_steady_trapez_adaptive() {
         }
         // spectral normalization and diagonal structure
         if sign == Sign::Fermi {
-            let want = c(0.0, -(2.0 * PI).sqrt() / 2.506623299999997);
+            let want = c(0.0, -1.0);
             assert!((a.ret.time[0] - want).abs() < 1e-10);
         } else {
             assert!(a.ret.time[0].abs() < 1e-10);
