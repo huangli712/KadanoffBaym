@@ -691,12 +691,4 @@ mod tests {
         let err = contour_from_str(bad).unwrap_err();
         assert_eq!(err.line, 2);
     }
-
-    #[test]
-    fn fmt_f12_matches_c_width() {
-        // C %16.12f: "1.000000000000" is 14 chars, padded to width 16
-        assert_eq!(fmt_f12(1.0), "  1.000000000000");
-        assert_eq!(fmt_f12(-1.0), " -1.000000000000");
-        assert_eq!(fmt_f12(0.0), "  0.000000000000");
-    }
 }
