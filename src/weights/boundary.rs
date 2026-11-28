@@ -823,16 +823,25 @@ mod tests {
 
     #[test]
     fn ratio_to_f64_rounds_once_beyond_2_53() {
-        let mut missed_by_division = 0;
-        for &(n, d, want) in RATIO_RANDOM_CASES.iter().chain(RATIO_K10_MISROUNDED_CASES) {
-            let got = ratio_to_f64(n, d);
-            assert_eq!(got.to_bits(), want, "{n}/{d}: got {got:?}");
-            if (n as f64 / d as f64).to_bits() != want {
-                missed_by_division += 1;
+        // returns how many cases the division of the converted operands
+        // gets wrong
+        let check = |cases: &[(i128, i128, u64)]| {
+            let mut missed = 0;
+            for &(n, d, want) in cases {
+                let got = ratio_to_f64(n, d);
+                assert_eq!(got.to_bits(), want, "{n}/{d}: got {got:?}");
+                if (n as f64 / d as f64).to_bits() != want {
+                    missed += 1;
+                }
             }
-        }
-        // the cases separate the two conversions
-        assert_eq!(missed_by_division, 47);
+            missed
+        };
+        // every table separates the single rounding from that division
+        assert!(check(RATIO_RANDOM_CASES) > 0, "RATIO_RANDOM_CASES");
+        assert!(
+            check(RATIO_K10_MISROUNDED_CASES) > 0,
+            "RATIO_K10_MISROUNDED_CASES"
+        );
     }
 
     #[test]
