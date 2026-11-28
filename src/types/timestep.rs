@@ -95,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn timestep_properties() {
+    fn timestep_fields_and_views() {
         // 1-based tstp = 101 is the 0-based row tstp = 100
         let c = Contour::new(100, 50, 2, 3, 5.0, 4.0);
         let f1 = GreenTimeStep::new(&c, 100, Sign::Fermi, Complex::ZERO);
@@ -104,7 +104,6 @@ mod tests {
         assert_eq!(f1.tstp, 100);
         assert_eq!(f1.ntau + 1, 51);
         assert_eq!((f1.size1, f1.size2), (2, 3));
-        assert_ne!(f1.size1, f1.size2);
         assert!(f1.is_compatible(&f2));
         // timestep of a zero green agrees with a zero timestep object
         let g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
