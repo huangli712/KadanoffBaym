@@ -37,7 +37,8 @@ impl Display for PseudoGreen {
 impl FromStr for PseudoGreen {
     type Err = IoError;
     /// Factory parse: the shared sections carry the dimensions, so the
-    /// object is allocated from the text itself. The fill-style
+    /// object is allocated from the text itself; square blocks are
+    /// required as in [`PseudoGreen::new`]. The fill-style
     /// [`pseudo_green_from_str`] remains the validating read-into API.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let first = text.lines().next().unwrap_or("");
@@ -48,6 +49,15 @@ impl FromStr for PseudoGreen {
             });
         }
         let src = green_from_str(text)?;
+        if src.size1 != src.size2 {
+            return Err(IoError {
+                line: 1,
+                msg: format!(
+                    "a pseudo-particle Green's function has square blocks: the file has {}x{}",
+                    src.size1, src.size2
+                ),
+            });
+        }
         Ok(PseudoGreen {
             sign: src.sign,
             nt: src.nt,
@@ -207,16 +217,37 @@ mod tests {
         // a standard file can not be read into a pseudo-particle object
         let f = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
         let std_text = green_to_string(&f);
-        assert!(pseudo_green_from_str(&std_text, &mut b).is_err());
+        assert_eq!(
+            pseudo_green_from_str(&std_text, &mut b).err().unwrap(),
+            IoError {
+                line: 1,
+                msg: "not a pseudo-particle Green's function file".into(),
+            }
+        );
         // the sizes of the preallocated object are never changed
         let small = Contour::new(4, 6, 2, 2, 0.5, 2.0);
         let mut d = PseudoGreen::new(&small, Sign::Fermi, Complex::ZERO);
-        assert!(pseudo_green_from_str(&text, &mut d).is_err());
+        assert_eq!(
+            pseudo_green_from_str(&text, &mut d).err().unwrap(),
+            IoError {
+                line: 1,
+                msg: "dimension mismatch: file 2x2 nt=5 ntau=6, target 2x2 nt=4 ntau=6".into(),
+            }
+        );
         assert_eq!(d.nt, 4);
         // a missing file
         let dir = env::temp_dir();
         let missing = dir.join(format!("kadanoffbaym-missing-pseudo-{}.dat", process::id()));
-        assert!(read_pseudo_green(missing.to_str().unwrap(), &mut b).is_err());
+        let err = read_pseudo_green(missing.to_str().unwrap(), &mut b)
+            .err()
+            .unwrap();
+        assert_eq!(err.line, 0);
+        assert!(
+            err.msg
+                .starts_with(&format!("{}: ", missing.to_str().unwrap())),
+            "{}",
+            err.msg
+        );
         // the file wrappers round trip
         let path = dir.join(format!(
             "kadanoffbaym-pseudo-structs-io-{}.dat",
