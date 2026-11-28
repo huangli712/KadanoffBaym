@@ -64,7 +64,7 @@ impl GaussianDos {
     /// Spectral weight at `x` (not truncated at the window).
     pub fn at(&self, x: f64) -> f64 {
         let y = (x - self.mu) / self.sigma;
-        (-0.5 * y * y).exp() / (self.sigma * 2.506623299999997)
+        (-0.5 * y * y).exp() / (self.sigma * (2.0 * PI).sqrt())
     }
 }
 
@@ -138,8 +138,8 @@ mod tests {
     #[test]
     fn gaussian_peak_and_window() {
         let d = GaussianDos::default();
-        // the normalizer is the literal 2.506623299999997
-        assert!((d.at(0.0) - 1.0 / 2.506623299999997).abs() < 1e-15);
+        // peak value 1 / sqrt(2 pi), an independently rounded literal
+        assert!((d.at(0.0) - 0.3989422804014327).abs() < 1e-15);
         assert_eq!((d.lo, d.hi), (-6.0, 6.0));
         // symmetry
         assert!((d.at(0.7) - d.at(-0.7)).abs() < 1e-15);

@@ -157,9 +157,10 @@ fn extrapolation_weights_order(k: i64) -> Vec<f64> {
 /// row combines the rows `n - k, ⋯, n` with the weights
 /// `p[l] = (-1)^l C(k + 1, l + 1)`, along the lines of fixed relative
 /// time for ret and of fixed right time for less; the hermitian conjugate
-/// relations supply the innermost blocks, so `g` must have square blocks
-/// (a non-square `g` is rejected; the order-0 copy of
-/// [`extrapolate_timestep_of_order`] has no such restriction).
+/// relations supply the innermost blocks of the ret and less rows, which
+/// needs square blocks whenever `n <= 2 k` (a non-square `g` is rejected
+/// there; for `n > 2 k` no such block is needed). The order-0 copy of
+/// [`extrapolate_timestep_of_order`] has no such restriction.
 ///
 /// The call reads the stored rows as they are. Repeating it on rows that
 /// were themselves extrapolated recurses, and the round-off of such a
@@ -170,12 +171,17 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
     let n1 = n + 1;
     assert!(n >= k, "extrapolate_timestep: n {n} >= k {k}");
     assert!(n1 <= g.nt as i64, "extrapolate_timestep: n + 1 <= nt");
+    // the first k + 1 columns of the ret row and the first k + 1 rows of
+    // the less row take the adjoints of stored blocks as long as the rows
+    // n - k, .., n reach the diagonal, i.e. for n <= 2 k
     assert!(
-        g.size1 == g.size2,
-        "extrapolate_timestep: the innermost blocks are reconstructed through \
-         the hermitian conjugate relations, which need square blocks (got {} x {})",
+        g.size1 == g.size2 || n > 2 * k,
+        "extrapolate_timestep: the innermost blocks of the new row are \
+         reconstructed through the hermitian conjugate relations, which need \
+         square blocks (got {} x {}; this needs n > {}, got n = {n})",
         g.size1,
-        g.size2
+        g.size2,
+        2 * k
     );
     let p = extrapolation_weights_order(k);
     let (s1, s2) = (g.size1, g.size2);
@@ -428,10 +434,6 @@ pub fn extrapolate_timestep_of_order(n: i64, g: &mut ContourGreen, order: i64) {
 mod tests {
     use super::*;
 
-    use std::panic::AssertUnwindSafe;
-
-    use std::panic::catch_unwind;
-
     use crate::types::{Contour, Sign};
 
     use crate::types::MATSUBARA;
@@ -470,12 +472,6 @@ mod tests {
     fn mk(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 3, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
-    }
-
-    /// Assert that `f` panics (the `std::panic` paths are wrapped once
-    /// here instead of at every call site).
-    fn assert_panics(f: impl FnOnce()) {
-        assert!(catch_unwind(AssertUnwindSafe(f)).is_err());
     }
 
     /// Deterministic fill of a `2`-component window with pseudo-random
@@ -633,21 +629,6 @@ mod tests {
                     assert!((*a - *b).abs() < 1e-13, "k={k} nel={nel}");
                 }
                 assert_eq!(g.block(MATSUBARA), f.block(MATSUBARA));
-                if k >= 1 {
-                    g.block_mut(n + 1).fill(Complex::ZERO);
-                    // Integrator overload (order from the Integrator)
-                    let p = extrapolation_weights_order(k);
-                    let mut acc = vec![Complex::ZERO; nel];
-                    for (l, pl) in p.iter().enumerate().take(k as usize + 1) {
-                        for (a, s) in acc.iter_mut().zip(g.block(n - l as i64)) {
-                            *a += *s * *pl;
-                        }
-                    }
-                    g.block_mut(n + 1).copy_from_slice(&acc);
-                    for (a, b) in g.block(n + 1).iter().zip(f.block(n + 1)) {
-                        assert!((*a - *b).abs() < 1e-13);
-                    }
-                }
             }
         }
     }
@@ -762,82 +743,180 @@ mod tests {
     }
 
     #[test]
-    fn extrapolate_preconditions() {
+    #[should_panic(expected = "extrapolate_timestep: n 2 >= k 3")]
+    fn rejects_extrapolate_n_below_k() {
         let c = Contour::new(7, 4, 1, 1, 0.7, 1.0);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        assert_panics(|| extrapolate_timestep(2, &mut g, &Integrator::new(3)));
-        assert_panics(|| extrapolate_timestep(7, &mut g, &Integrator::new(1)));
+        extrapolate_timestep(2, &mut g, &Integrator::new(3));
+    }
+
+    #[test]
+    #[should_panic(expected = "extrapolate_timestep: n + 1 <= nt")]
+    fn rejects_extrapolate_beyond_nt() {
+        let c = Contour::new(7, 4, 1, 1, 0.7, 1.0);
+        let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        extrapolate_timestep(7, &mut g, &Integrator::new(1));
+    }
+
+    #[test]
+    #[should_panic(expected = "extrapolate_timestep_cf: n >= k")]
+    fn rejects_extrapolate_cf_n_below_k() {
         let mut f = TimeFunction::new(7, 1, 1, Complex::ZERO);
-        assert_panics(|| extrapolate_timestep_cf(1, &mut f, 2));
-        assert_panics(|| extrapolate_timestep_cf(7, &mut f, 0));
-        assert_panics(|| extrapolate_timestep_cf(4, &mut f, 6));
+        extrapolate_timestep_cf(1, &mut f, 2);
     }
 
     #[test]
-    fn workspace_reuse_matches_fresh_workspace() {
+    #[should_panic(expected = "extrapolate_timestep_cf: n <= nt-1")]
+    fn rejects_extrapolate_cf_beyond_nt() {
+        let mut f = TimeFunction::new(7, 1, 1, Complex::ZERO);
+        extrapolate_timestep_cf(7, &mut f, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "extrapolation order 0 <= k <= 5, got 6")]
+    fn rejects_extrapolate_cf_order_above_5() {
+        let mut f = TimeFunction::new(7, 1, 1, Complex::ZERO);
+        extrapolate_timestep_cf(4, &mut f, 6);
+    }
+
+    /// One workspace serves two calls on different data without leaking
+    /// state: the second result equals the one of a fresh workspace.
+    #[test]
+    fn moving_workspace_reuse() {
         let (k, tc, d) = (3i64, 9i64, 2usize);
-        let base = seeded(tc, d);
-
-        // one workspace serves two independent calls: no state leaks
-        // from the first call into the second
-        let mut reused = base.clone();
         let mut sws = MovingStageWorkspace::new(k, tc, d);
+        let mut first = seeded(tc, d);
+        extrapolate_timestep_moving(&mut first, k, &mut sws);
+        // different data of the same shape
+        let mut second = seeded(tc, d);
+        for i in 0..=tc {
+            for j in 0..=tc {
+                for z in second
+                    .ret
+                    .mblock_mut(i, j)
+                    .iter_mut()
+                    .chain(second.less.mblock_mut(i, j))
+                {
+                    *z = *z * Complex::new(0.0, 2.0) + Complex::new(1.0, -0.5);
+                }
+            }
+        }
+        let mut reused = second.clone();
         extrapolate_timestep_moving(&mut reused, k, &mut sws);
-        let mut again = base.clone();
-        extrapolate_timestep_moving(&mut again, k, &mut sws);
-        assert_eq!(reused.ret.raw(), again.ret.raw());
-        assert_eq!(reused.less.raw(), again.less.raw());
-
-        // order-0 row copy with its own workspace
-        let mut zero_ws = base.clone();
-        let mut sws0 = MovingStageWorkspace::new(1, tc, d);
-        extrapolate_timestep_moving(&mut zero_ws, 0, &mut sws0);
-        assert_eq!(zero_ws.ret.raw().len(), base.ret.raw().len());
+        let mut fresh = second;
+        extrapolate_timestep_moving(&mut fresh, k, &mut MovingStageWorkspace::new(k, tc, d));
+        assert_eq!(reused.ret.raw(), fresh.ret.raw());
+        assert_eq!(reused.less.raw(), fresh.less.raw());
     }
 
     #[test]
-    fn workspace_mismatch_panics() {
-        let (tc, d) = (9i64, 2usize);
-        let integ = 3i64;
+    #[should_panic(expected = "built for (k, tc, d) = (2, 9, 2)")]
+    fn rejects_moving_ws_order_mismatch() {
+        let mut g = seeded(9, 2);
+        let mut sws = MovingStageWorkspace::new(2, 9, 2);
+        extrapolate_timestep_moving(&mut g, 3, &mut sws);
+    }
 
-        let mut g = seeded(tc, d);
-        let mut sws = MovingStageWorkspace::new(2, tc, d);
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| extrapolate_timestep_moving(
-                &mut g, integ, &mut sws
-            )))
-            .is_err()
-        );
+    #[test]
+    #[should_panic(expected = "built for (k, tc, d) = (3, 9, 1)")]
+    fn rejects_moving_ws_dim_mismatch() {
+        let mut g = seeded(9, 2);
+        let mut sws = MovingStageWorkspace::new(3, 9, 1);
+        extrapolate_timestep_moving(&mut g, 3, &mut sws);
+    }
 
-        let mut g = seeded(tc, d);
-        let mut sws = MovingStageWorkspace::new(3, tc, 1);
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| extrapolate_timestep_moving(
-                &mut g, integ, &mut sws
-            )))
-            .is_err()
-        );
+    #[test]
+    #[should_panic(expected = "built for (k, tc, d) = (3, 8, 2)")]
+    fn rejects_moving_ws_tc_mismatch() {
+        let mut g = seeded(9, 2);
+        let mut sws = MovingStageWorkspace::new(3, 8, 2);
+        extrapolate_timestep_moving(&mut g, 3, &mut sws);
+    }
 
-        let mut g = seeded(tc, d);
-        let mut sws = MovingStageWorkspace::new(3, tc - 1, d);
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| extrapolate_timestep_moving(
-                &mut g, integ, &mut sws
-            )))
-            .is_err()
-        );
-
+    #[test]
+    #[should_panic(expected = "built for (tc, d) = (9, 1), the call uses (9, 2)")]
+    fn rejects_moving_copy_dim_mismatch() {
         // order 0 ignores the workspace order but not tc/d
-        let mut g = seeded(tc, d);
-        let mut sws = MovingStageWorkspace::new(1, tc, d);
+        let mut g = seeded(9, 2);
+        let mut sws = MovingStageWorkspace::new(1, 9, 1);
         extrapolate_timestep_moving(&mut g, 0, &mut sws);
-        let mut g = seeded(tc, d);
-        let mut sws = MovingStageWorkspace::new(1, tc, 1);
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| extrapolate_timestep_moving(
-                &mut g, 0, &mut sws
-            )))
-            .is_err()
-        );
+    }
+
+    /// Two-time polynomial data in the window is extrapolated exactly: the
+    /// new leading row carries `Q(t + h, t + h - delta_j)` for every block
+    /// `j`, where `t` is the time of row 1, and the history rows stay as
+    /// they were. Order 0 copies row 1 verbatim.
+    #[test]
+    fn extrapolate_moving_polynomial_exactness() {
+        let (tc, d, h) = (9i64, 2usize, 0.1f64);
+        let b = d * d;
+        let t_row1 = 0.7;
+        let t_new = t_row1 + h;
+        for order in 0..=4i64 {
+            let mut rng = Rng(0xBEEF + order as u64);
+            // polynomial of total degree <= max(order, 1) in both arguments
+            let deg = order.max(1) as usize;
+            let mut coef: Vec<Vec<Vec<Complex>>> = Vec::new();
+            for a in 0..=deg {
+                let mut ca: Vec<Vec<Complex>> = Vec::new();
+                for bb in 0..=deg {
+                    ca.push(if a + bb <= deg {
+                        rng.block(b)
+                    } else {
+                        vec![Complex::ZERO; b]
+                    });
+                }
+                coef.push(ca);
+            }
+            let q = |t: f64, s: f64| -> Vec<Complex> {
+                let mut out = vec![Complex::ZERO; b];
+                for (a, ca) in coef.iter().enumerate() {
+                    for (bb, cab) in ca.iter().enumerate() {
+                        let w = t.powi(a as i32) * s.powi(bb as i32);
+                        for (o, cz) in out.iter_mut().zip(cab) {
+                            *o += *cz * w;
+                        }
+                    }
+                }
+                out
+            };
+            // every row i (time t_i) stores Q(t_i, t_i - j h): block j is
+            // the fixed relative time j h
+            let mut g = seeded(tc, d);
+            for i in 1..=tc {
+                let t_i = t_row1 - (i - 1) as f64 * h;
+                let row: Vec<Complex> = (0..=tc).flat_map(|j| q(t_i, t_i - j as f64 * h)).collect();
+                g.ret.mrow_mut(i).copy_from_slice(&row);
+                g.less.mrow_mut(i).copy_from_slice(&row);
+            }
+            let sentinel = vec![Complex::new(7.0, -7.0); (tc + 1) as usize * b];
+            g.ret.mrow_mut(0).copy_from_slice(&sentinel);
+            g.less.mrow_mut(0).copy_from_slice(&sentinel);
+            let before = g.clone();
+
+            let mut sws = MovingStageWorkspace::new(order.max(1), tc, d);
+            extrapolate_timestep_moving(&mut g, order, &mut sws);
+
+            for (lead, old) in [
+                (g.ret.mrow(0), before.ret.mrow(1)),
+                (g.less.mrow(0), before.less.mrow(1)),
+            ] {
+                for j in 0..=tc {
+                    let got = &lead[j as usize * b..(j as usize + 1) * b];
+                    if order == 0 {
+                        assert_eq!(got, &old[j as usize * b..(j as usize + 1) * b]);
+                    } else {
+                        let want = q(t_new, t_new - j as f64 * h);
+                        for (x, y) in got.iter().zip(&want) {
+                            assert!((*x - *y).abs() < 1e-10, "order {order} j {j}");
+                        }
+                    }
+                }
+            }
+            for i in 1..=tc {
+                assert_eq!(g.ret.mrow(i), before.ret.mrow(i));
+                assert_eq!(g.less.mrow(i), before.less.mrow(i));
+            }
+        }
     }
 }

@@ -115,6 +115,20 @@ pub fn deriv1_matsubara(da: &mut ContourGreen, a: &ContourGreen, integ: &Integra
     }
 }
 
+/// Whether [`deriv1_element`] takes a block of the Hermitian conjugate
+/// partner for the element `(i, j)`.
+fn deriv1_reads_partner(i: i64, j: i64, k: i64) -> bool {
+    let k1 = k + 1;
+    (j <= i && ((i < k1 && j > 0) || (i >= k1 && i - k1 < j))) || (j >= i && i < k1 && j < k)
+}
+
+/// Whether [`deriv2_element`] takes a block of the Hermitian conjugate
+/// partner for the element `(i, j)`.
+fn deriv2_reads_partner(i: i64, j: i64, k: i64) -> bool {
+    let k1 = k + 1;
+    (j <= i && j < k1 && i < k) || (j >= i && ((j < k1 && i > 0) || (j >= k1 && i > j - k1)))
+}
+
 /// Left derivative `i d/dt_1 A(t_i, t_j)` of one element.
 ///
 /// Calculate the left derivative ``i \\partial_t A(t_i,t_j)``. If `j ≤ i`,
@@ -122,8 +136,10 @@ pub fn deriv1_matsubara(da: &mut ContourGreen, a: &ContourGreen, integ: &Integra
 /// component of `da` at `(i,j)` is set. If `i ≤ k`, `a` must be known at
 /// the time steps `0, ..., k`.
 ///
-/// `acc` is the Hermitian conjugate partner of `a` (`a` itself if
-/// `None`, which requires square blocks).
+/// `acc` is the Hermitian conjugate partner of `a`, with the transposed
+/// blocks (`a.size2 x a.size1`). `None` passes `a` itself, which serves the
+/// elements whose derivative needs no block of the partner; for any other
+/// element `a` must be square. `da` gets the block shape of `a`.
 pub fn deriv1_element(
     i: i64,
     j: i64,
@@ -140,15 +156,33 @@ pub fn deriv1_element(
     assert!((0..=nt).contains(&i) && (0..=nt).contains(&j));
     assert!(nt >= k1);
     assert!(
-        acc.is_some() || a.size1 == a.size2,
-        "deriv1_element: without `acc`, `a` must be square (got {} x {}); pass the Hermitian conjugate partner of `a`",
+        acc.is_some() || a.size1 == a.size2 || !deriv1_reads_partner(i, j, k),
+        "deriv1_element: the derivative of the element ({i}, {j}) takes a block of the \
+         Hermitian conjugate partner; without `acc` this needs square blocks (got {} x {})",
         a.size1,
         a.size2
     );
     assert!(!ptr::eq(da, a), "output must differ from input A");
     if let Some(x) = acc {
+        assert!(
+            x.size1 == a.size2 && x.size2 == a.size1,
+            "deriv1_element: `acc` must be the Hermitian conjugate partner of `a` with the \
+             transposed shape {}x{}, got {}x{}",
+            a.size2,
+            a.size1,
+            x.size1,
+            x.size2
+        );
         assert!(!ptr::eq(da, x), "output must differ from input Acc");
     }
+    assert!(
+        da.size1 == a.size1 && da.size2 == a.size2,
+        "deriv1_element: `da` must have the block shape of `a` ({} x {}), got {} x {}",
+        a.size1,
+        a.size2,
+        da.size1,
+        da.size2
+    );
     let b = a.size1 * a.size2;
     let mut c = vec![Complex::ZERO; b];
     let mut adj = vec![Complex::ZERO; b];
@@ -236,8 +270,10 @@ pub fn deriv1_element(
 /// `less` component of `da` at `(i,j)` is set. If `j ≤ k`, `a` must be
 /// known at the time steps `0, ..., k`.
 ///
-/// `acc` is the Hermitian conjugate partner of `a` (`a` itself if
-/// `None`, which requires square blocks).
+/// `acc` is the Hermitian conjugate partner of `a`, with the transposed
+/// blocks (`a.size2 x a.size1`). `None` passes `a` itself, which serves the
+/// elements whose derivative needs no block of the partner; for any other
+/// element `a` must be square. `da` gets the block shape of `a`.
 pub fn deriv2_element(
     i: i64,
     j: i64,
@@ -253,10 +289,30 @@ pub fn deriv2_element(
     assert!(h > 0.0);
     assert!((0..=nt).contains(&i) && (0..=nt).contains(&j));
     assert!(
-        acc.is_some() || a.size1 == a.size2,
-        "deriv2_element: without `acc`, `a` must be square (got {} x {}); pass the Hermitian conjugate partner of `a`",
+        acc.is_some() || a.size1 == a.size2 || !deriv2_reads_partner(i, j, k),
+        "deriv2_element: the derivative of the element ({i}, {j}) takes a block of the \
+         Hermitian conjugate partner; without `acc` this needs square blocks (got {} x {})",
         a.size1,
         a.size2
+    );
+    if let Some(x) = acc {
+        assert!(
+            x.size1 == a.size2 && x.size2 == a.size1,
+            "deriv2_element: `acc` must be the Hermitian conjugate partner of `a` with the \
+             transposed shape {}x{}, got {}x{}",
+            a.size2,
+            a.size1,
+            x.size1,
+            x.size2
+        );
+    }
+    assert!(
+        da.size1 == a.size1 && da.size2 == a.size2,
+        "deriv2_element: `da` must have the block shape of `a` ({} x {}), got {} x {}",
+        a.size1,
+        a.size2,
+        da.size1,
+        da.size2
     );
     let b = a.size1 * a.size2;
     let mut c = vec![Complex::ZERO; b];
@@ -341,12 +397,8 @@ pub fn deriv2_element(
 mod tests {
     use super::*;
 
-    use std::panic;
-
     use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign};
-
-    use crate::types::MATSUBARA;
 
     use crate::equilibrium::from_ham;
 
@@ -527,134 +579,6 @@ mod tests {
             .fold(err, |e, (g, w)| e.max((*g - *w).abs()))
     }
 
-    /// Left derivative of the lmix row (test helper).
-    fn deriv1_lmix(n: i64, da: &mut ContourGreen, a: &ContourGreen, integ: &Integrator, h: f64) {
-        let k = integ.k;
-        let k1 = k + 1;
-        assert!(h > 0.0);
-        assert!((0..=a.nt as i64).contains(&n));
-        let b = a.size1 * a.size2;
-        let mut c = vec![Complex::ZERO; b];
-        for m in 0..=(a.ntau as i64) {
-            c.fill(Complex::ZERO);
-            if n < k1 {
-                for l in 0..=k {
-                    let w = integ.pdw.at(n as usize, l as usize);
-                    let blk = a.lmix_raw_block(l, m);
-                    for (cc, s) in c.iter_mut().zip(blk) {
-                        *cc += *s * w;
-                    }
-                }
-            } else {
-                for l in 0..=k1 {
-                    let w = integ.bdw.at(l as usize);
-                    let blk = a.lmix_raw_block(n - l, m);
-                    for (cc, s) in c.iter_mut().zip(blk) {
-                        *cc += *s * w;
-                    }
-                }
-            }
-            let dst = da.lmix_raw_block_mut(n, m);
-            let f = Complex::new(0.0, 1.0 / h);
-            for (d, cc) in dst.iter_mut().zip(&c) {
-                *d = *cc * f;
-            }
-        }
-    }
-
-    /// Left derivative at one time step (test helper); `MATSUBARA`
-    /// addresses the Matsubara component.
-    fn deriv1_timestep(
-        tstp: i64,
-        da: &mut ContourGreen,
-        a: &ContourGreen,
-        acc: Option<&ContourGreen>,
-        integ: &Integrator,
-        beta: f64,
-        h: f64,
-    ) {
-        let nt = a.nt as i64;
-        if tstp == MATSUBARA {
-            deriv1_matsubara(da, a, integ, beta);
-            return;
-        }
-        assert!((0..=nt).contains(&tstp));
-        assert!(!ptr::eq(da, a), "output must differ from input A");
-        if let Some(x) = acc {
-            assert!(!ptr::eq(da, x), "output must differ from input Acc");
-        }
-        for j in 0..=tstp {
-            deriv1_element(tstp, j, da, a, acc, integ, h);
-        }
-        for j in tstp..=nt {
-            deriv1_element(tstp, j, da, a, acc, integ, h);
-        }
-        deriv1_lmix(tstp, da, a, integ, h);
-    }
-
-    /// Right derivative of the lmix row w.r.t. tau (test helper).
-    fn deriv2_lmix(n: i64, da: &mut ContourGreen, a: &ContourGreen, integ: &Integrator, beta: f64) {
-        let k = integ.k;
-        let k1 = k + 1;
-        assert!(beta > 0.0);
-        assert!((0..=a.nt as i64).contains(&n));
-        let hv = beta / a.ntau as f64;
-        let mut c = vec![Complex::ZERO; a.size1 * a.size2];
-        for m in 0..=(a.ntau as i64) {
-            c.fill(Complex::ZERO);
-            if m < k1 {
-                for l in 0..=k {
-                    let w = integ.pdw.at(m as usize, l as usize);
-                    let blk = a.lmix_raw_block(n, l);
-                    for (cc, s) in c.iter_mut().zip(blk) {
-                        *cc += *s * w;
-                    }
-                }
-            } else {
-                for l in 0..=k1 {
-                    let w = integ.bdw.at(l as usize);
-                    let blk = a.lmix_raw_block(n, m - l);
-                    for (cc, s) in c.iter_mut().zip(blk) {
-                        *cc += *s * w;
-                    }
-                }
-            }
-            let dst = da.lmix_raw_block_mut(n, m);
-            for (d, cc) in dst.iter_mut().zip(&c) {
-                *d = *cc / hv;
-            }
-        }
-    }
-
-    /// Right derivative at one time step (test helper).
-    fn deriv2_timestep(
-        tstp: i64,
-        da: &mut ContourGreen,
-        a: &ContourGreen,
-        acc: Option<&ContourGreen>,
-        integ: &Integrator,
-        beta: f64,
-        h: f64,
-    ) {
-        let nt = a.nt as i64;
-        if tstp == MATSUBARA {
-            deriv1_matsubara(da, a, integ, beta);
-            return;
-        }
-        assert!((0..=nt).contains(&tstp));
-        assert!(!ptr::eq(da, a), "output must differ from input A");
-        if let Some(x) = acc {
-            assert!(!ptr::eq(da, x), "output must differ from input Acc");
-        }
-        for j in 0..=tstp {
-            deriv2_element(tstp, j, da, a, acc, integ, h);
-        }
-        for j in tstp..=nt {
-            deriv2_element(tstp, j, da, a, acc, integ, h);
-        }
-        deriv2_lmix(tstp, da, a, integ, beta);
-    }
-
     #[test]
     fn deriv1_matsubara_of_exponential() {
         // A.mat(n) = e^{eps tau_n}: dA = c / (-hv) patterns of the BDF;
@@ -700,50 +624,6 @@ mod tests {
     }
 
     #[test]
-    fn deriv1_lmix_of_oscillation() {
-        // A.lmix(n, m) = e^{-i eps t_n}: i d/dt A = eps * A
-        let (nt, ntau, eps, dt, beta) = (30usize, 8, 0.7, 0.1, 4.0);
-        let c = Contour::new(nt as i64, ntau as i64, 1, 1, nt as f64 * dt, beta);
-        let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        for n in 0..=nt as i64 {
-            for m in 0..=(ntau as i64) {
-                a.set_lmix(n, m, 0, 0, Complex::from_polar(1.0, -eps * n as f64 * dt));
-            }
-        }
-        let integ = Integrator::new(3);
-        for n in (3 + 1)..=(nt as i64 - 1) {
-            deriv1_lmix(n, &mut da, &a, &integ, dt);
-            for m in 0..=(ntau as i64) {
-                let want = Complex::from_polar(1.0, -eps * n as f64 * dt).scale(eps);
-                let got = da.get_lmix(n, m, 0, 0);
-                assert!((got - want).abs() < 5e-5, "n={n} m={m}: {got} vs {want}");
-            }
-        }
-    }
-
-    #[test]
-    fn deriv2_lmix_of_exponential_tau() {
-        // A.lmix(n, m) = e^{eps tau_m}: d/d tau A = eps A
-        let (nt, ntau, eps, beta) = (10usize, 40usize, 0.3, 8.0);
-        let dtau = beta / ntau as f64;
-        let c = Contour::new(nt as i64, ntau as i64, 1, 1, 1.0, beta);
-        let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        for m in 0..=(ntau as i64) {
-            let v = Complex::new((eps * m as f64 * dtau).exp(), 0.0);
-            a.set_lmix(5, m, 0, 0, v);
-        }
-        let integ = Integrator::new(3);
-        deriv2_lmix(5, &mut da, &a, &integ, beta);
-        for m in 4..=(ntau as i64 - 4) {
-            let want = a.get_lmix(5, m, 0, 0).scale(eps);
-            let got = da.get_lmix(5, m, 0, 0);
-            assert!((got - want).abs() < 5e-5, "m={m}: {got} vs {want}");
-        }
-    }
-
-    #[test]
     fn polynomial_exactness() {
         let ic = Complex::new(0.0, 1.0);
         for k in 1..=5i64 {
@@ -762,12 +642,16 @@ mod tests {
                 let fx = Poly2::new(k as usize + 1, nel, 0x4567 + k as u64);
                 df_fill(&mut a, &mut acc, h, &fr, &fl, &fm, &fx, hv);
 
-                // left derivative, all time steps (MATSUBARA + real)
+                // left derivative of every ret/less element and of the
+                // Matsubara component
                 let integ = Integrator::new(k);
                 let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-                for tstp in -1..=nt {
-                    deriv1_timestep(tstp, &mut da, &a, Some(&acc), &integ, beta, h);
+                for i in 0..=nt {
+                    for j in 0..=nt {
+                        deriv1_element(i, j, &mut da, &a, Some(&acc), &integ, h);
+                    }
                 }
+                deriv1_matsubara(&mut da, &a, &integ, beta);
                 let mut err = 0.0f64;
                 for i in 0..=nt {
                     for j in 0..=i {
@@ -786,14 +670,6 @@ mod tests {
                             .collect::<Vec<_>>();
                         err = max_blk_err(err, da.less_raw_block(i, j), &want);
                     }
-                    for m in 0..=ntau {
-                        let want = fm
-                            .d1(i as f64 * h, m as f64 * hv)
-                            .iter()
-                            .map(|z| ic * *z)
-                            .collect::<Vec<_>>();
-                        err = max_blk_err(err, da.lmix_raw_block(i, m), &want);
-                    }
                 }
                 for m in 0..=ntau {
                     // identity: dA.mat + Dx1 == 0  =>  dA.mat = -Dx1
@@ -803,10 +679,12 @@ mod tests {
                 }
                 assert!(err <= 1e-10, "k={k} nel={nel} left err={err}");
 
-                // right derivative
+                // right derivative of every ret/less element
                 let mut db = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-                for tstp in -1..=nt {
-                    deriv2_timestep(tstp, &mut db, &a, Some(&acc), &integ, beta, h);
+                for i in 0..=nt {
+                    for j in 0..=nt {
+                        deriv2_element(i, j, &mut db, &a, Some(&acc), &integ, h);
+                    }
                 }
                 let mut err = 0.0f64;
                 for i in 0..=nt {
@@ -826,13 +704,8 @@ mod tests {
                             .collect::<Vec<_>>();
                         err = max_blk_err(err, db.less_raw_block(i, j), &want);
                     }
-                    for m in 0..=ntau {
-                        let want = fm.d2(i as f64 * h, m as f64 * hv);
-                        err = max_blk_err(err, db.lmix_raw_block(i, m), &want);
-                    }
                 }
                 assert!(err <= 1e-10, "k={k} nel={nel} right err={err}");
-                assert!(db.mat.equal(&da.mat));
             }
         }
     }
@@ -868,9 +741,11 @@ mod tests {
             let integ = Integrator::new(k);
             let mut da = ContourGreen::new(&c, sign, Complex::ZERO);
             let mut db = ContourGreen::new(&c, sign, Complex::ZERO);
-            for tstp in 0..=nt {
-                deriv1_timestep(tstp, &mut da, &g, None, &integ, beta, h);
-                deriv2_timestep(tstp, &mut db, &g, None, &integ, beta, h);
+            for i in 0..=nt {
+                for j in 0..=nt {
+                    deriv1_element(i, j, &mut da, &g, None, &integ, h);
+                    deriv2_element(i, j, &mut db, &g, None, &integ, h);
+                }
             }
             let mut err = 0.0f64;
             for i in 0..=nt {
@@ -896,99 +771,83 @@ mod tests {
                         err = err.max((dm_at(&dlr, q) - dm_at(&want_lr, q)).abs());
                     }
                 }
-                for m in 0..=ntau {
-                    let gm = DenseMat::from_vec(2, 2, g.lmix_raw_block(i, m).to_vec());
-                    let want = hs2.mat_mul(&gm);
-                    let dm = DenseMat::from_vec(2, 2, da.lmix_raw_block(i, m).to_vec());
-                    for q in 0..4 {
-                        err = err.max((dm_at(&dm, q) - dm_at(&want, q)).abs());
-                    }
-                }
             }
             assert!(err <= 1e-8, "sign={:?} err={err}", sign);
         }
     }
 
+    /// `deriv1_element`/`deriv2_element` write only the ret row and the
+    /// less column of their time step `i`: every other block keeps the
+    /// sentinel value.
     #[test]
-    fn timestep_entry_equals_element_calls() {
+    fn deriv_writes_only_its_row() {
         let (nt, ntau) = (9i64, 8i64);
-        let (h, beta) = (0.1f64, 1.0f64);
-        let _hv = beta / ntau as f64;
-        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
+        let h = 0.1f64;
+        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * h, 1.0);
         let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let mut acc = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        // the test reuses a degree-4 polynomial with tau = 0.1 * m
+        // a degree-4 polynomial with tau = 0.1 * (m + 1)
         let fm = Poly2::new(4, 4, 0x9999);
         let fr = Poly2::new(4, 4, 0xAAAA);
         let fl = Poly2::new(4, 4, 0xBBBB);
-        // fm-only fill with the tau rule (t, 0.1*(m+1)) etc.
-        let fill = |a: &mut ContourGreen, acc: &mut ContourGreen| {
-            for i in 0..=nt {
-                for j in 0..=i {
-                    a.ret_raw_block_mut(i, j)
-                        .copy_from_slice(&fr.f(i as f64 * h, j as f64 * h));
-                    acc.ret_raw_block_mut(i, j)
-                        .copy_from_slice(&neg_adj(&fr.f(j as f64 * h, i as f64 * h)));
-                }
-                for j in i..=nt {
-                    a.less_raw_block_mut(i, j)
-                        .copy_from_slice(&fl.f(i as f64 * h, j as f64 * h));
-                    acc.less_raw_block_mut(i, j)
-                        .copy_from_slice(&neg_adj(&fl.f(j as f64 * h, i as f64 * h)));
-                }
+        for i in 0..=nt {
+            for j in 0..=i {
+                a.ret_raw_block_mut(i, j)
+                    .copy_from_slice(&fr.f(i as f64 * h, j as f64 * h));
+                acc.ret_raw_block_mut(i, j)
+                    .copy_from_slice(&neg_adj(&fr.f(j as f64 * h, i as f64 * h)));
             }
-            for i in 0..=nt {
-                for m in 0..=ntau {
-                    let v = fm.f(i as f64 * h, 0.1 * (m + 1) as f64);
-                    a.lmix_raw_block_mut(i, m).copy_from_slice(&v);
-                    acc.lmix_raw_block_mut(i, m).copy_from_slice(&v);
-                }
+            for j in i..=nt {
+                a.less_raw_block_mut(i, j)
+                    .copy_from_slice(&fl.f(i as f64 * h, j as f64 * h));
+                acc.less_raw_block_mut(i, j)
+                    .copy_from_slice(&neg_adj(&fl.f(j as f64 * h, i as f64 * h)));
             }
+        }
+        for i in 0..=nt {
             for m in 0..=ntau {
-                let v = fm.f(0.1 * (m + 1) as f64, 0.0);
-                a.mat_raw_block_mut(m).copy_from_slice(&v);
-                acc.mat_raw_block_mut(m).copy_from_slice(&v);
+                let v = fm.f(i as f64 * h, 0.1 * (m + 1) as f64);
+                a.lmix_raw_block_mut(i, m).copy_from_slice(&v);
+                acc.lmix_raw_block_mut(i, m).copy_from_slice(&v);
             }
-        };
-        fill(&mut a, &mut acc);
+        }
+        for m in 0..=ntau {
+            let v = fm.f(0.1 * (m + 1) as f64, 0.0);
+            a.mat_raw_block_mut(m).copy_from_slice(&v);
+            acc.mat_raw_block_mut(m).copy_from_slice(&v);
+        }
 
         let integ = Integrator::new(3);
         let sentinel = Complex::new(3.0, -1.0);
         for tstp in [1i64, 3, 6] {
-            // left
             let mut da = ContourGreen::new(&c, Sign::Fermi, sentinel);
-            let mut de = ContourGreen::new(&c, Sign::Fermi, sentinel);
-            deriv1_timestep(tstp, &mut da, &a, Some(&acc), &integ, beta, h);
-            for j in 0..=nt {
-                deriv1_element(tstp, j, &mut de, &a, Some(&acc), &integ, h);
-            }
-            deriv1_lmix(tstp, &mut de, &a, &integ, h);
-            assert!(da.equal(&de), "tstp {tstp} left");
-            // only the target time step is touched
-            for i in 0..=nt {
-                if i == tstp {
-                    continue;
-                }
-                for j in 0..=i {
-                    assert!(da.ret_raw_block(i, j).iter().all(|z| *z == sentinel));
-                }
-                for j in i..=nt {
-                    assert!(da.less_raw_block(i, j).iter().all(|z| *z == sentinel));
-                }
-                for m in 0..=ntau {
-                    assert!(da.lmix_raw_block(i, m).iter().all(|z| *z == sentinel));
-                }
-            }
-            assert!(da.mat.raw().iter().all(|z| *z == sentinel));
-            // right
             let mut db = ContourGreen::new(&c, Sign::Fermi, sentinel);
-            let mut de = ContourGreen::new(&c, Sign::Fermi, sentinel);
-            deriv2_timestep(tstp, &mut db, &a, Some(&acc), &integ, beta, h);
             for j in 0..=nt {
-                deriv2_element(tstp, j, &mut de, &a, Some(&acc), &integ, h);
+                deriv1_element(tstp, j, &mut da, &a, Some(&acc), &integ, h);
+                deriv2_element(tstp, j, &mut db, &a, Some(&acc), &integ, h);
             }
-            deriv2_lmix(tstp, &mut de, &a, &integ, beta);
-            assert!(db.equal(&de), "tstp {tstp} right");
+            // the target row and column were written
+            for d in [&da, &db] {
+                assert!(d.ret_raw_block(tstp, 0).iter().any(|z| *z != sentinel));
+                assert!(d.less_raw_block(tstp, tstp).iter().any(|z| *z != sentinel));
+            }
+            // everything else keeps the sentinel
+            for d in [&da, &db] {
+                for i in 0..=nt {
+                    if i != tstp {
+                        for j in 0..=i {
+                            assert!(d.ret_raw_block(i, j).iter().all(|z| *z == sentinel));
+                        }
+                        for j in i..=nt {
+                            assert!(d.less_raw_block(i, j).iter().all(|z| *z == sentinel));
+                        }
+                    }
+                    for m in 0..=ntau {
+                        assert!(d.lmix_raw_block(i, m).iter().all(|z| *z == sentinel));
+                    }
+                }
+                assert!(d.mat.raw().iter().all(|z| *z == sentinel));
+            }
         }
     }
 
@@ -1011,39 +870,32 @@ mod tests {
                     .all(|z| z.re.is_finite() && z.im.is_finite())
             );
         }
-        // one point less must be rejected
-        {
-            let result = panic::catch_unwind(|| {
-                let k = 3i64;
-                let integ = Integrator::new(k);
-                let c = Contour::new(k + 1, 2 * k, 1, 1, 1.0, 1.0);
-                let a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-                let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-                deriv1_matsubara(&mut da, &a, &integ, 1.0);
-            });
-            assert!(result.is_err(), "ntau = 2k must be rejected");
-        }
-        // other preconditions
-        let c = Contour::new(5, 5, 1, 1, 1.0, 1.0);
-        let a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let acc_g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let _out = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let integ2 = Integrator::new(2);
-        // invalid tstp
-        let r = panic::catch_unwind(|| {
-            let mut o = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-            deriv1_element(-1, 0, &mut o, &a, Some(&acc_g), &integ2, 0.1);
-        });
-        assert!(r.is_err());
-        let r = panic::catch_unwind(|| {
-            let mut o = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-            deriv1_lmix(6, &mut o, &a, &integ2, 0.1);
-        });
-        assert!(r.is_err());
         // NOTE (deviation): the original test suite also asserts that using the output
         // object as input A or Acc is rejected. In safe Rust the aliased call
         // `deriv1_element(.., &mut g, &g, ..)` cannot even be constructed
         // (E0502), so the library-side `ptr::eq` guards stand untested here;
         // the compiler enforces the same guarantee statically.
+    }
+
+    #[test]
+    #[should_panic(expected = "ntau >= 2k+1")]
+    fn rejects_matsubara_grid_below_2k_plus_1() {
+        // ntau = 2k: one interval short of the minimum 2k+1
+        let k = 3i64;
+        let integ = Integrator::new(k);
+        let c = Contour::new(k + 1, 2 * k, 1, 1, 1.0, 1.0);
+        let a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        deriv1_matsubara(&mut da, &a, &integ, 1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "contains(&i)")]
+    fn rejects_negative_tstp() {
+        let c = Contour::new(5, 5, 1, 1, 1.0, 1.0);
+        let a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let acc = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut o = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        deriv1_element(-1, 0, &mut o, &a, Some(&acc), &Integrator::new(2), 0.1);
     }
 }
