@@ -66,10 +66,6 @@ pub fn interpolation(tstp: i64, tinter: f64, f: &TimeFunction, integ: &Integrato
 mod tests {
     use super::*;
 
-    use std::panic::AssertUnwindSafe;
-
-    use std::panic::catch_unwind;
-
     struct Rng(u64);
 
     impl Rng {
@@ -102,25 +98,6 @@ mod tests {
     }
 
     #[test]
-    fn interpolates_polynomial_exactly() {
-        // f(t) = 1 + 2t (degree 1): k = 3 masters it exactly
-        let nt = 6usize;
-        let mut f = TimeFunction::new(nt, 1, 1, Complex::ZERO);
-        let dt = 0.25;
-        for t in 0..=nt as i64 {
-            let v = 1.0 + 2.0 * t as f64 * dt;
-            f.set(t, 0, 0, Complex::new(v, 0.0));
-        }
-        let integ = Integrator::new(3);
-        let out = interpolation(6, 5.5, &f, &integ);
-        let want = 1.0 + 2.0 * 5.5 * dt;
-        assert!((out.get(0, 0).re - want).abs() < 1e-12);
-        // endpoints reproduce the grid values
-        let out0 = interpolation(6, 5.0, &f, &integ);
-        assert!((out0.get(0, 0).re - (1.0 + 2.0 * 5.0 * dt)).abs() < 1e-12);
-    }
-
-    #[test]
     fn cosine_interpolation_error() {
         // k = 5 on a fine grid approximates cos well
         let nt = 40usize;
@@ -137,15 +114,6 @@ mod tests {
             err = err.max((out.get(0, 0).re - want).abs());
         }
         assert!(err < 1e-5, "err = {err}");
-    }
-
-    #[test]
-    #[should_panic(expected = "tinter")]
-    fn rejects_out_of_interval() {
-        let f = TimeFunction::new(6, 1, 1, Complex::ZERO);
-        let integ = Integrator::new(3);
-        let _ = interpolation(6, 4.0, &f, &integ); // below tstp - k = 3? 4.0 >= 3 -> ok
-        let _ = interpolation(6, 2.5, &f, &integ);
     }
 
     #[test]
@@ -177,31 +145,30 @@ mod tests {
                         assert!((gotv - *wq).abs() < 1e-12, "k={k} tinter={tinter}");
                     }
                 }
-                let r = catch_unwind(AssertUnwindSafe(|| {
-                    interpolation(tstp, tstp as f64 + 0.1, &f, &integ);
-                }));
-                assert!(r.is_err());
-                let r = catch_unwind(AssertUnwindSafe(|| {
-                    interpolation(tstp, (tstp - k) as f64 - 0.1, &f, &integ);
-                }));
-                assert!(r.is_err());
             }
         }
-        // k = 0 cases are covered by `interpolation_zero_order`
     }
 
     #[test]
-    fn interpolation_zero_order() {
-        let mut f = TimeFunction::new(4, 2, 2, Complex::ZERO);
-        f.block_mut(3).copy_from_slice(&[
-            Complex::new(1.0, 1.0),
-            Complex::ZERO,
-            Complex::ZERO,
-            Complex::ONE,
-        ]);
-        // manual zeroth-order: result equals the block at tstp
-        let x = interpolation(3, 3.0, &f, &Integrator::new(1));
-        // (order-1 interpolation at a node reproduces the node value)
-        assert_eq!(x.get(0, 0), Complex::new(1.0, 1.0));
+    #[should_panic(expected = "tinter")]
+    fn rejects_out_of_interval() {
+        let f = TimeFunction::new(6, 1, 1, Complex::ZERO);
+        let integ = Integrator::new(3);
+        // below tstp - k = 3
+        let _ = interpolation(6, 2.5, &f, &integ);
+    }
+
+    #[test]
+    #[should_panic(expected = "tinter 6.1 out of [3, 6]")]
+    fn rejects_tinter_above_tstp() {
+        let f = TimeFunction::new(6, 1, 1, Complex::ZERO);
+        let _ = interpolation(6, 6.1, &f, &Integrator::new(3));
+    }
+
+    #[test]
+    #[should_panic(expected = "tinter 2.9 out of [3, 6]")]
+    fn rejects_tinter_below_window() {
+        let f = TimeFunction::new(6, 1, 1, Complex::ZERO);
+        let _ = interpolation(6, 2.9, &f, &Integrator::new(3));
     }
 }

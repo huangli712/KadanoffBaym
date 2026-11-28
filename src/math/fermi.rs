@@ -82,9 +82,11 @@ mod tests {
 
     #[test]
     fn extended_branches_match_direct_product() {
-        let (beta, tau) = (5.0, 1.3);
-        for omega in [-2.0, -0.3, 0.0, 0.7, 3.0] {
-            let direct = fermi(beta, omega) * (tau * omega).exp();
+        let (beta, tau) = (5.0f64, 1.3f64);
+        for omega in [-2.0f64, -0.3, 0.0, 0.7, 3.0] {
+            // f2 = exp(tau * omega) / (1 + exp(beta * omega)), evaluated
+            // directly instead of through `fermi`
+            let direct = (tau * omega).exp() / (1.0 + (beta * omega).exp());
             let got = fermi_tau(beta, tau, omega);
             assert!(
                 (got - direct).abs() / direct.abs().max(1e-300) < 1e-12,
