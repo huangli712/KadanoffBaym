@@ -192,11 +192,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn glmix_struct_constructors() {
+    fn lmix_comp_constructors() {
         // 201 real-time rows x 1001 tau points
         let l1 = LmixComp::new(200, 1000, 2, 2, Complex::ZERO);
         let l2 = LmixComp::new(200, 1000, 2, 2, Complex::ZERO);
         assert!(l1.equal(&l2));
         assert_eq!(l1.nblocks(), 201 * 1001);
+    }
+
+    #[test]
+    fn lmix_row_slices_span_the_row() {
+        let mut l = LmixComp::new(3, 4, 1, 2, Complex::ZERO);
+        assert_eq!(l.row(0).len(), 10);
+        assert_eq!(l.row(3).len(), 10);
+        l.row_mut(2)[0] = Complex::ONE;
+        assert_eq!(l.get(l.idx(2, 0), 0, 0), Complex::ONE);
+    }
+
+    #[test]
+    #[should_panic(expected = "out of range")]
+    fn lmix_rejects_bad_tau() {
+        let l = LmixComp::new(2, 3, 1, 1, Complex::ZERO);
+        let _ = l.idx(0, 4);
     }
 }

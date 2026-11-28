@@ -160,7 +160,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gmat_struct_constructors() {
+    fn mat_comp_constructors() {
         // ntau = 1001 points -> 1000 intervals, 1001 blocks
         let m1 = MatComp::new(1000, 2, 2, Complex::ZERO);
         let m2 = MatComp::new(1000, 2, 2, Complex::ZERO);

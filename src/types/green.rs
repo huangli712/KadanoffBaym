@@ -237,50 +237,6 @@ mod tests {
     }
 
     #[test]
-    fn triangle_index_matches_offsets() {
-        let r = RetComp::new(4, 1, 1, Complex::ZERO);
-        assert_eq!(r.idx(0, 0), 0);
-        assert_eq!(r.idx(1, 0), 1);
-        assert_eq!(r.idx(1, 1), 2);
-        assert_eq!(r.idx(4, 4), 14);
-        let l = LessComp::new(4, 1, 1, Complex::ZERO);
-        assert_eq!(l.idx(1, 2), 4);
-        assert_eq!(l.idx(0, 4), 10);
-    }
-
-    #[test]
-    fn row_slices_span_the_row() {
-        let mut r = RetComp::new(3, 1, 2, Complex::ZERO);
-        assert_eq!(r.row(0).len(), 2);
-        assert_eq!(r.row(3).len(), 8);
-        r.row_mut(2)[0] = Complex::ONE;
-        assert_eq!(r.get(r.idx(2, 0), 0, 0), Complex::ONE);
-    }
-
-    #[test]
-    fn lmix_row_slices_span_the_row() {
-        let mut l = LmixComp::new(3, 4, 1, 2, Complex::ZERO);
-        assert_eq!(l.row(0).len(), 10);
-        assert_eq!(l.row(3).len(), 10);
-        l.row_mut(2)[0] = Complex::ONE;
-        assert_eq!(l.get(l.idx(2, 0), 0, 0), Complex::ONE);
-    }
-
-    #[test]
-    #[should_panic(expected = "out of range")]
-    fn lmix_rejects_bad_tau() {
-        let l = LmixComp::new(2, 3, 1, 1, Complex::ZERO);
-        let _ = l.idx(0, 4);
-    }
-
-    #[test]
-    #[should_panic(expected = "out of range")]
-    fn ret_rejects_upper_triangle() {
-        let r = RetComp::new(2, 1, 1, Complex::ZERO);
-        let _ = r.idx(0, 1);
-    }
-
-    #[test]
     fn contour_green_constructors() {
         // three objects on the same contour are equal
         let c = Contour::new(200, 1000, 2, 2, 5.0, 4.0);

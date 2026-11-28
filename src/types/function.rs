@@ -246,7 +246,6 @@ mod tests {
         let mut f0 = cf_of(&mat0);
         let f1 = cf_of(&mat1);
         let mut cur = mat0.clone();
-        let mut ok = true;
         for i1 in 0..3usize {
             for i2 in 0..5usize {
                 for j1 in 0..3usize {
@@ -256,12 +255,12 @@ mod tests {
                             let v = f1.get(t, j1, j2);
                             f0.set(t, i1, i2, v);
                         }
-                        ok &= fnorm(&f0, &cur) < 1e-5;
+                        let err = fnorm(&f0, &cur);
+                        assert!(err < 1e-5, "({i1}, {i2}) <- ({j1}, {j2}): {err}");
                     }
                 }
             }
         }
-        assert!(ok);
     }
 
     #[test]

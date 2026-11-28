@@ -213,11 +213,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gless_struct_constructors() {
+    fn less_comp_constructors() {
         // ntime = 201 points -> triangle 201*202/2
         let s1 = LessComp::new(200, 2, 2, Complex::ZERO);
         let s2 = LessComp::new(200, 2, 2, Complex::ZERO);
         assert!(s1.equal(&s2));
         assert_eq!(s1.nblocks(), 201 * 202 / 2);
+    }
+
+    #[test]
+    fn less_index_matches_offsets() {
+        let s = LessComp::new(4, 1, 1, Complex::ZERO);
+        assert_eq!(s.idx(1, 2), 4);
+        assert_eq!(s.idx(0, 4), 10);
     }
 }
