@@ -224,56 +224,56 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn fail_adft_reversed_bounds() {
+    #[should_panic(expected = "a must be smaller than b")]
+    fn rejects_adft_reversed_bounds() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, 5.0, -5.0, 18, 10);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_adft_n_too_small() {
+    #[should_panic(expected = "nn must be even and >= 16, got 14")]
+    fn rejects_adft_n_too_small() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 14, 10);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_adft_n_odd() {
+    #[should_panic(expected = "nn must be even and >= 16, got 19")]
+    fn rejects_adft_n_odd() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 19, 10);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_adft_zero_limit() {
+    #[should_panic(expected = "limit must be >= 1, got 0")]
+    fn rejects_adft_zero_limit() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 20, 0);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_adft_n16_needs_correction() {
+    #[should_panic(expected = "dft_panel: wrong input")]
+    fn rejects_adft_n16_needs_correction() {
         // n = 16 passes the sampler but the corrected DFT requires n > 16
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 16, 4);
     }
     #[test]
-    #[should_panic]
-    fn fail_dft_cplx_seventeen() {
+    #[should_panic(expected = "must be even and > 16, got 16")]
+    fn rejects_dft_cplx_seventeen() {
         let _ = dft_cplx(0.0, 0.0, 4.0, &vec![Complex::ONE; 17]);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_cplx_odd() {
+    #[should_panic(expected = "must be even and > 16, got 17")]
+    fn rejects_dft_cplx_odd() {
         let _ = dft_cplx(0.0, 0.0, 4.0, &vec![Complex::ONE; 18]);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_cplx_reversed_bounds() {
+    #[should_panic(expected = "b must be larger than a")]
+    fn rejects_dft_cplx_reversed_bounds() {
         let _ = dft_cplx(0.0, 4.0, 0.0, &vec![Complex::ONE; 19]);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_cplx_nan_omega() {
+    #[should_panic(expected = "omega must be finite")]
+    fn rejects_dft_cplx_nan_omega() {
         let _ = dft_cplx(f64::NAN, 0.0, 4.0, &vec![Complex::ONE; 19]);
     }
 }

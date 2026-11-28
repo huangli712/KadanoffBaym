@@ -199,31 +199,38 @@ mod tests {
 
     #[test]
     fn series_matches_closed_form_at_boundary() {
-        // the series (|theta| < 0.05) and the closed form must agree
-        // to ~1e-14 at the switch point
-        for th in [0.04999999f64, -0.04999999, 0.0500001, -0.0500001] {
-            let (c, a) = dft_coefficients_cubic(th);
-            // evaluated via the two branches by nudging across 0.05
-            let eps = 1e-9;
-            let (_, a2) = dft_coefficients_cubic(th + if th > 0.0 { eps } else { -eps });
-            if (th.abs() - 0.05).abs() > 1e-6 {
-                // both on the same side: skip
-                continue;
-            }
-            let _ = c;
+        // the series (|theta| < 0.05) and the closed form must agree at
+        // the switch point: evaluate the double next to +-0.05 on the
+        // series side and +-0.05 itself on the closed-form side (the
+        // closed form loses ~6 digits to cancellation, hence 1e-9)
+        for sw in [0.05f64, -0.05] {
+            let below = f64::from_bits(sw.to_bits() - 1);
+            assert!(below.abs() < 0.05);
+            let (c, a) = dft_coefficients_cubic(below);
+            let (c2, a2) = dft_coefficients_cubic(sw);
+            assert!((c - c2).abs() < 1e-9, "th {sw}: {c} vs {c2}");
             for j in 0..4 {
                 assert!(
                     (a[j] - a2[j]).abs() < 1e-9,
-                    "th {th}: a[{j}] {} vs {}",
+                    "th {sw}: a[{j}] {} vs {}",
                     a[j],
                     a2[j]
                 );
             }
+            // the linear correction has no cancellation problem
+            let (l, l2) = (dft_coefficients_linear(below), dft_coefficients_linear(sw));
+            assert!((l.0 - l2.0).abs() < 1e-13, "th {sw}: {} vs {}", l.0, l2.0);
+            assert!(
+                (l.1[0] - l2.1[0]).abs() < 1e-13,
+                "th {sw}: {} vs {}",
+                l.1[0],
+                l2.1[0]
+            );
         }
     }
 
     #[test]
-    fn limits_are_sensible() {
+    fn coefficients_zero_and_large_theta() {
         // W(0) = 1 and the boundary terms vanish as theta -> 0
         let (c, a) = dft_coefficients_cubic(0.0);
         assert!((c - 1.0).abs() < 1e-15);
@@ -261,34 +268,34 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_coefficients_cubic_nan() {
+    #[should_panic(expected = "theta must be finite")]
+    fn rejects_dft_coefficients_cubic_nan() {
         let _ = dft_coefficients_cubic(f64::NAN);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_coefficients_linear_inf() {
+    #[should_panic(expected = "theta must be finite")]
+    fn rejects_dft_coefficients_linear_inf() {
         let _ = dft_coefficients_linear(f64::INFINITY);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_boundary_correction_seven_endpoints() {
+    #[should_panic(expected = "endpoints must contain 8 points, got 7")]
+    fn rejects_dft_boundary_correction_seven_endpoints() {
         let e: Vec<Complex> = (1..=7).map(|i| Complex::new(i as f64, 0.0)).collect();
         let _ = dft_boundary_correction(0.0, 0.1, 0.0, 0.7, &e);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_boundary_correction_zero_delta() {
+    #[should_panic(expected = "delta must be positive")]
+    fn rejects_dft_boundary_correction_zero_delta() {
         let e: Vec<Complex> = (1..=8).map(|i| Complex::new(i as f64, 0.0)).collect();
         let _ = dft_boundary_correction(0.0, 0.0, 0.0, 0.7, &e);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_dft_boundary_correction_equal_bounds() {
+    #[should_panic(expected = "b must be larger than a")]
+    fn rejects_dft_boundary_correction_equal_bounds() {
         let e: Vec<Complex> = (1..=8).map(|i| Complex::new(i as f64, 0.0)).collect();
         let _ = dft_boundary_correction(0.0, 0.1, 0.7, 0.7, &e);
     }
