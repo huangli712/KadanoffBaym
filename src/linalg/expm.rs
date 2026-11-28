@@ -170,8 +170,7 @@ mod tests {
             vec![Complex::new(0.5, 0.3), Complex::new(-0.7, 0.0)],
         ]);
         let step = 0.35;
-        let mut m = h.clone();
-        m.scale(0.0);
+        let mut m = DenseMat::zeros(2);
         // m = -i*step*H
         for i in 0..2 {
             for j in 0..2 {
@@ -262,5 +261,18 @@ mod tests {
         assert!((got.get(0, 0).re - want_val).abs() / want_val < 1e-12);
         assert!((got.get(1, 1).re - want_val).abs() / want_val < 1e-12);
         assert!(got.get(0, 1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn scalar_is_exp_of_the_entry() {
+        // the 1x1 fast path: exp(z) = e^x (cos y + i sin y)
+        let z = Complex::new(0.7, -1.3);
+        let mut a = DenseMat::zeros(1);
+        a.set(0, 0, z);
+        let e = expm(&a);
+        assert_eq!(e.size(), 1);
+        let r = 0.7f64.exp();
+        let want = Complex::new(r * (-1.3f64).cos(), r * (-1.3f64).sin());
+        assert!((e.get(0, 0) - want).abs() < 1e-15);
     }
 }

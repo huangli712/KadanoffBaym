@@ -252,10 +252,9 @@ mod tests {
         // trace and Frobenius norm invariants
         let tr: f64 = w.iter().sum();
         assert!((tr - (-0.5)).abs() < 1e-12);
-        let f2: f64 =
-            w.iter().map(|x| x * x).sum::<f64>() + 2.0 * a.fro_norm_sqr() - a.fro_norm_sqr();
-        let _ = f2;
-        assert!(w.len() == 3);
+        // sum of squared eigenvalues = squared Frobenius norm
+        let f2: f64 = w.iter().map(|x| x * x).sum();
+        assert!((f2 - a.fro_norm_sqr()).abs() < 1e-11);
     }
 
     #[test]
