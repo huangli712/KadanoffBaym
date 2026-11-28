@@ -836,8 +836,9 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "ratio_to_f64: zero denominator")]
     fn ratio_to_f64_rejects_a_zero_denominator() {
-        assert!(std::panic::catch_unwind(|| ratio_to_f64(1, 0)).is_err());
+        let _ = ratio_to_f64(1, 0);
     }
 
     #[test]
