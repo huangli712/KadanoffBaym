@@ -697,21 +697,21 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn fail_plan_fft_zero() {
+    #[should_panic(expected = "the length of the transform must be >= 1, got 0")]
+    fn rejects_plan_fft_zero() {
         let _ = plan_fft(0, FftDirection::Forward);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_fft_empty() {
+    #[should_panic(expected = "the length of the transform must be >= 1, got 0")]
+    fn rejects_fft_empty() {
         let mut v: Vec<Complex> = Vec::new();
         fft_inplace(&mut v, FftDirection::Forward);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_data_plan_mismatch() {
+    #[should_panic(expected = "length of the data (9) does not match the plan (8)")]
+    fn rejects_data_plan_mismatch() {
         let p = plan_fft(8, FftDirection::Forward);
         let mut z = vec![Complex::ZERO; 9];
         let mut s = allocate_fft_scratch(&p);
@@ -719,8 +719,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn fail_scratch_too_short() {
+    #[should_panic(expected = "scratch is too short")]
+    fn rejects_scratch_too_short() {
         let p = plan_fft(8, FftDirection::Forward);
         let mut z = vec![Complex::ZERO; 8];
         let mut s = vec![Complex::ZERO; 7];
@@ -728,8 +728,8 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn fail_direction_mismatch() {
+    #[should_panic(expected = "direction of the plan does not match")]
+    fn rejects_direction_mismatch() {
         // `fft_exec` encodes the direction in the plan (a mismatch is
         // unrepresentable); `fft_strided` takes both and checks them
         let p = plan_fft(8, FftDirection::Forward);

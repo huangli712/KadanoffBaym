@@ -278,15 +278,7 @@ pub fn integral_transform_to_time(g: &mut SteadyGreen, method: FftIntegralMethod
 mod tests {
     use super::*;
 
-    use std::panic::AssertUnwindSafe;
-
-    use std::panic::catch_unwind;
-
     use crate::types::SteadyGrid;
-
-    fn panics<F: FnOnce() -> R, R>(f: F) -> bool {
-        catch_unwind(AssertUnwindSafe(f)).is_err()
-    }
 
     #[test]
     fn steady_fft_round_trip() {
@@ -438,14 +430,20 @@ mod tests {
                         .all(|z| *z == Complex::ZERO)
                 );
             }
-            assert!(panics(|| integral_transform_to_freq(
-                &mut g,
-                FftIntegralMethod::Adaptive
-            )));
-            assert!(panics(|| integral_transform_to_time(
-                &mut g,
-                FftIntegralMethod::Adaptive
-            )));
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "only FftIntegralMethod::Trapez")]
+    fn rejects_adaptive_to_freq() {
+        let mut g = SteadyGreen::new(SteadyGrid::new(8, 0.1), 1);
+        integral_transform_to_freq(&mut g, FftIntegralMethod::Adaptive);
+    }
+
+    #[test]
+    #[should_panic(expected = "only FftIntegralMethod::Trapez")]
+    fn rejects_adaptive_to_time() {
+        let mut g = SteadyGreen::new(SteadyGrid::new(8, 0.1), 1);
+        integral_transform_to_time(&mut g, FftIntegralMethod::Adaptive);
     }
 }
