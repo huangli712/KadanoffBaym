@@ -98,10 +98,6 @@ impl PseudoGreen {
 mod tests {
     use super::*;
 
-    use std::panic::AssertUnwindSafe;
-
-    use std::panic::catch_unwind;
-
     /// Exact storage equality of two pseudo greens.
     fn eq_pseudo(a: &PseudoGreen, b: &PseudoGreen) -> bool {
         a.sign == b.sign
@@ -112,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn pseudo_construction_and_equality() {
+    fn pseudo_green_constructors() {
         // 6 real-time points and 7 tau points -> nt = 5, ntau = 6, 2x2
         let cc = Contour::new(5, 6, 2, 2, 0.5, 2.0);
         let g = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
@@ -131,22 +127,21 @@ mod tests {
             &gv,
             &PseudoGreen::new(&cc, Sign::Fermi, Complex::new(0.0, 0.4))
         ));
-        // non-square matrices are rejected
-        assert!(
-            catch_unwind(AssertUnwindSafe(|| {
-                PseudoGreen::new(
-                    &Contour::new(5, 6, 2, 3, 0.5, 2.0),
-                    Sign::Fermi,
-                    Complex::ZERO,
-                )
-            }))
-            .is_err()
-        );
         // the storage is the same as that of the standard Green
         let f = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
         assert_eq!(g.ret.raw().len(), f.ret.raw().len());
         assert_eq!(g.less.raw().len(), f.less.raw().len());
         assert_eq!(g.lmix.raw().len(), f.lmix.raw().len());
         assert_eq!(g.mat.raw().len(), f.mat.raw().len());
+    }
+
+    #[test]
+    #[should_panic(expected = "the Green's function must be square")]
+    fn rejects_non_square_blocks() {
+        let _ = PseudoGreen::new(
+            &Contour::new(5, 6, 2, 3, 0.5, 2.0),
+            Sign::Fermi,
+            Complex::ZERO,
+        );
     }
 }
