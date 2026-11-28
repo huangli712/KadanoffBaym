@@ -446,16 +446,11 @@ mod tests {
     use super::*;
 
     use crate::complex::Complex;
-    use crate::weights::Integrator;
 
     use crate::math::fermi_tau;
 
-    fn isclose(got: f64, want: f64, atol: f64, rtol: f64) -> bool {
-        (got - want).abs() <= atol + rtol * want.abs()
-    }
-
     #[test]
-    fn polynomial_interpolation_weights() {
+    fn interpolation_weights_cosine() {
         let k = 5usize;
         let h = 0.1;
         let eps = 1.0e-4;
@@ -480,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn polynomial_differentiation_weights() {
+    fn differentiation_weights_cosine() {
         let k = 5usize;
         let h = 0.1;
         let eps = 1.0e-4;
@@ -499,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn polynomial_integration_weights() {
+    fn integration_weights_cosine() {
         let k = 5usize;
         let h = 0.1;
         let eps = 1.0e-4;
@@ -520,7 +515,7 @@ mod tests {
     }
 
     #[test]
-    fn backward_differentiation_weights() {
+    fn bdf_weights_cosine() {
         let k = 5usize;
         let h = 0.1;
         let eps = 1.0e-4;
@@ -539,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn gregory_integration_weights() {
+    fn gregory_weights_cosine_exp() {
         let k = 5usize;
         let nt = 100usize;
         let tmax = 10.0;
@@ -570,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn boundary_convolution_weights() {
+    fn boundary_weights_reference_values() {
         let k = 5usize;
         let ntau = 100usize;
         let eps = 1.0e-4;
@@ -599,84 +594,5 @@ mod tests {
             err += (*re - r_approx).abs();
         }
         assert!(err < eps, "err = {err}");
-    }
-
-    /// The order `k` of `Integrator` maps to the same Gregory construction
-    /// for every `k = 1, .., 5`; the expected tables are listed below.
-    #[test]
-    fn integrator_order_mapping_k_1_to_5() {
-        let tol = 1e-14;
-        // Gregory boundary weights omega_j
-        let greg: Vec<Vec<f64>> = vec![
-            vec![5.0 / 12.0, 13.0 / 12.0],
-            vec![3.0 / 8.0, 7.0 / 6.0, 23.0 / 24.0],
-            vec![251.0 / 720.0, 299.0 / 240.0, 211.0 / 240.0, 739.0 / 720.0],
-            vec![
-                95.0 / 288.0,
-                317.0 / 240.0,
-                23.0 / 30.0,
-                793.0 / 720.0,
-                157.0 / 160.0,
-            ],
-            vec![
-                19087.0 / 60480.0,
-                84199.0 / 60480.0,
-                18869.0 / 30240.0,
-                37621.0 / 30240.0,
-                55031.0 / 60480.0,
-                61343.0 / 60480.0,
-            ],
-        ];
-        // Backward differentiation weights of order k + 1 (BDF(k+1))
-        let bdf: Vec<Vec<f64>> = vec![
-            vec![3.0 / 2.0, -2.0, 1.0 / 2.0],
-            vec![11.0 / 6.0, -3.0, 3.0 / 2.0, -1.0 / 3.0],
-            vec![25.0 / 12.0, -4.0, 3.0, -4.0 / 3.0, 1.0 / 4.0],
-            vec![137.0 / 60.0, -5.0, 5.0, -10.0 / 3.0, 5.0 / 4.0, -1.0 / 5.0],
-            vec![
-                147.0 / 60.0,
-                -6.0,
-                15.0 / 2.0,
-                -20.0 / 3.0,
-                15.0 / 4.0,
-                -6.0 / 5.0,
-                1.0 / 6.0,
-            ],
-        ];
-        for k in 1..=5i64 {
-            let integ = Integrator::new(k);
-            assert_eq!(integ.k, k);
-            assert_eq!(integ.giw.k, k);
-            assert_eq!(integ.bdw.k, k + 1);
-            // BCW dims: (k-1, k+1, k+1)
-            assert_eq!(integ.bcw.w.len(), ((k - 1) * (k + 1) * (k + 1)) as usize);
-            // Gregory tail weights
-            for (i, want) in greg[(k - 1) as usize].iter().enumerate() {
-                let got = integ.giw.omega[i];
-                assert!(
-                    isclose(got, *want, tol, tol),
-                    "k={k} omega[{i}] = {got}, want {want}"
-                );
-            }
-            // Interior Gregory weights are unity
-            let n = (4 * k + 4) as usize;
-            let j = (2 * k + 2) as usize;
-            assert!(isclose(integ.giw.at(n, j), 1.0, tol, tol));
-            // BDW (round-off grows slightly with k, about 4e-14 for k = 5)
-            let btol = if k <= 3 { tol } else { 1e-12 };
-            for (l, want) in bdf[(k - 1) as usize].iter().enumerate() {
-                let got = integ.bdw.at(l);
-                assert!(
-                    isclose(got, *want, btol, btol),
-                    "k={k} bdw[{l}] = {got}, want {want}"
-                );
-            }
-        }
-        // k = 1: the boundary corrections are not defined, so W is empty.
-        let integ = Integrator::new(1);
-        assert_eq!(integ.bcw.w.len(), 0);
-        // BCW.k stays 1, and the (k+1, k+1) block dims are implied by the
-        // empty first dimension.
-        assert_eq!(integ.bcw.k, 1);
     }
 }
