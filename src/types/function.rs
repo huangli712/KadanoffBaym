@@ -271,7 +271,7 @@ mod tests {
         assert_eq!(cf1.raw().len(), 408);
         assert_eq!((cf1.size1, cf1.size2), (2, 2));
         assert!(cf1.is_compatible(&cf2));
-        assert!(cf1.distance(&cf2) < 1e-7);
+        assert_eq!(cf1.distance(&cf2), 0.0);
     }
 
     #[test]
