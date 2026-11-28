@@ -262,10 +262,8 @@ mod tests {
 
     use std::f64::consts::FRAC_PI_2;
 
-    use std::panic::catch_unwind;
-
     #[test]
-    fn steady_grid_info() {
+    fn steady_grid_time_freq_mapping() {
         let (nt, h1, h2, dw2) = (1000i64, 0.1f64, 0.01, 0.1);
         let g = SteadyGrid::new(nt, h1);
         assert!(g.h == h1 && g.nft == nt);
@@ -293,12 +291,47 @@ mod tests {
         assert_eq!(g.time_at(8), -8.0 * 0.25);
         assert_eq!(g.time_at(15), -0.25);
         assert_eq!(g.freq_at(8), -8.0 * g.dw);
-        assert!(catch_unwind(|| g.freq_at(-1)).is_err());
-        assert!(catch_unwind(|| g.time_at(16)).is_err());
-        assert!(catch_unwind(|| SteadyGrid::new(15, 0.1)).is_err());
-        assert!(catch_unwind(|| SteadyGrid::new(2, 0.1)).is_err());
-        assert!(catch_unwind(|| SteadyGrid::new(16, 0.0)).is_err());
-        assert!(catch_unwind(|| g.set_h(-1.0)).is_err());
-        assert!(catch_unwind(|| g.set_dw(0.0)).is_err());
+    }
+
+    #[test]
+    #[should_panic(expected = "freq_at: mode -1 out of 0..16")]
+    fn rejects_negative_freq_index() {
+        let _ = SteadyGrid::new(16, 0.25).freq_at(-1);
+    }
+
+    #[test]
+    #[should_panic(expected = "time_at: mode 16 out of 0..16")]
+    fn rejects_time_index_out_of_range() {
+        let _ = SteadyGrid::new(16, 0.25).time_at(16);
+    }
+
+    #[test]
+    #[should_panic(expected = "Nft must be an even number >= 4, got 15")]
+    fn rejects_odd_size() {
+        let _ = SteadyGrid::new(15, 0.1);
+    }
+
+    #[test]
+    #[should_panic(expected = "Nft must be an even number >= 4, got 2")]
+    fn rejects_size_below_minimum() {
+        let _ = SteadyGrid::new(2, 0.1);
+    }
+
+    #[test]
+    #[should_panic(expected = "h must be positive, got 0")]
+    fn rejects_zero_step() {
+        let _ = SteadyGrid::new(16, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "h must be positive, got -1")]
+    fn rejects_negative_step() {
+        let _ = SteadyGrid::new(16, 0.25).set_h(-1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "dw must be positive, got 0")]
+    fn rejects_zero_freq_step() {
+        let _ = SteadyGrid::new(16, 0.25).set_dw(0.0);
     }
 }
