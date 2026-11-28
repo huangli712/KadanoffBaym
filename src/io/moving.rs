@@ -356,7 +356,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn from_str_factory_round_trip_green() {
+    fn moving_green_str_round_trip() {
         let mut g1 = MovingGreen::new(4, 2, Sign::Fermi);
         g1.set_initialized(true);
         g1.tstp = 3;
@@ -376,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn from_str_factory_round_trip_time_function() {
+    fn moving_function_str_round_trip() {
         let mut f1 = MovingTimeFunction::new(4, 2);
         f1.set_initialized(true);
         f1.tstp = 2;
