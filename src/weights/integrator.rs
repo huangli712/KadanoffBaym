@@ -8,6 +8,7 @@
 //! [`Integrator`] bundles the six weight tables of one solver order `k`:
 //! polynomial interpolation and differentiation, polynomial integration,
 //! backward differentiation, Gregory integration, and boundary convolution.
+//!
 
 use std::sync::{Mutex, OnceLock};
 
@@ -71,7 +72,87 @@ mod tests {
         assert_eq!(a.bcw.w, b.bcw.w);
         assert_eq!(a.pdw.w, b.pdw.w);
         assert_eq!(a.bdw.w, b.bdw.w);
+        assert_eq!(a.piw.w, b.piw.w);
+        assert_eq!(a.xiw.w, b.xiw.w);
         // clones must not alias the cached storage
         assert_ne!(a.giw.sigma.as_ptr(), b.giw.sigma.as_ptr());
+    }
+
+    /// The order `k` maps to the Gregory weights of order `k` and to the
+    /// backward differentiation weights of order `k + 1`; the expected
+    /// tables are listed below.
+    #[test]
+    fn integrator_order_mapping_k_1_to_5() {
+        let tol = 1e-14;
+        // Gregory boundary weights omega_j
+        let greg: Vec<Vec<f64>> = vec![
+            vec![5.0 / 12.0, 13.0 / 12.0],
+            vec![3.0 / 8.0, 7.0 / 6.0, 23.0 / 24.0],
+            vec![251.0 / 720.0, 299.0 / 240.0, 211.0 / 240.0, 739.0 / 720.0],
+            vec![
+                95.0 / 288.0,
+                317.0 / 240.0,
+                23.0 / 30.0,
+                793.0 / 720.0,
+                157.0 / 160.0,
+            ],
+            vec![
+                19087.0 / 60480.0,
+                84199.0 / 60480.0,
+                18869.0 / 30240.0,
+                37621.0 / 30240.0,
+                55031.0 / 60480.0,
+                61343.0 / 60480.0,
+            ],
+        ];
+        // Backward differentiation weights of order k + 1 (BDF(k+1))
+        let bdf: Vec<Vec<f64>> = vec![
+            vec![3.0 / 2.0, -2.0, 1.0 / 2.0],
+            vec![11.0 / 6.0, -3.0, 3.0 / 2.0, -1.0 / 3.0],
+            vec![25.0 / 12.0, -4.0, 3.0, -4.0 / 3.0, 1.0 / 4.0],
+            vec![137.0 / 60.0, -5.0, 5.0, -10.0 / 3.0, 5.0 / 4.0, -1.0 / 5.0],
+            vec![
+                147.0 / 60.0,
+                -6.0,
+                15.0 / 2.0,
+                -20.0 / 3.0,
+                15.0 / 4.0,
+                -6.0 / 5.0,
+                1.0 / 6.0,
+            ],
+        ];
+        for k in 1..=5i64 {
+            let integ = Integrator::new(k);
+            assert_eq!(integ.k, k);
+            assert_eq!(integ.giw.k, k);
+            assert_eq!(integ.bdw.k, k + 1);
+            // BCW dims: (k-1, k+1, k+1)
+            assert_eq!(integ.bcw.w.len(), ((k - 1) * (k + 1) * (k + 1)) as usize);
+            // Gregory tail weights
+            for (i, want) in greg[(k - 1) as usize].iter().enumerate() {
+                let got = integ.giw.omega[i];
+                assert!(
+                    (got - *want).abs() <= tol + tol * want.abs(),
+                    "k={k} omega[{i}] = {got}, want {want}"
+                );
+            }
+            // Interior Gregory weights are unity
+            let n = (4 * k + 4) as usize;
+            let j = (2 * k + 2) as usize;
+            assert!((integ.giw.at(n, j) - 1.0).abs() <= 2.0 * tol);
+            // BDW (round-off grows slightly with k, about 4e-14 for k = 5)
+            let btol = if k <= 3 { tol } else { 1e-12 };
+            for (l, want) in bdf[(k - 1) as usize].iter().enumerate() {
+                let got = integ.bdw.at(l);
+                assert!(
+                    (got - *want).abs() <= btol + btol * want.abs(),
+                    "k={k} bdw[{l}] = {got}, want {want}"
+                );
+            }
+        }
+        // k = 1: the boundary corrections are not defined, so W is empty
+        // (checked above) and BCW.k stays 1.
+        let integ = Integrator::new(1);
+        assert_eq!(integ.bcw.k, 1);
     }
 }
