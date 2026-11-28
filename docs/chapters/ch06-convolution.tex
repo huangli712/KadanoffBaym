@@ -29,6 +29,7 @@ pub struct ConvWorkspace {
     a_times_f: DenseMat,           // A * f_j
     f_times_b: DenseMat,           // f_j * B
     pub(crate) fbm: Vec<Complex>, // flat f_0 * B^M(tau_m) blocks
+    pub(crate) fbm_key: Vec<Complex>, // the inputs fbm was built from
 }
 \end{lstlisting}
 
@@ -92,8 +93,12 @@ pub struct ConvWorkspace {
     |\code{fbm}| = (n_\tau+1)\,s^{(A)}_1 s^{(B)}_2 ,
 \end{equation}
 其中 $s^{(A)}_{1,2}$ 是 $A$ 的块尺寸，$s^{(B)}_{1,2}$ 是 $B$ 的块尺寸。
-\code{fbm} 只在完整轮廓驱动中使用：$f_0 B^{\mathrm{M}}(\tau_m)$ 与
-时间步无关，因此构造一次即可。
+两块暂存矩阵在第一次遇到更大的块时按需重新分配，传给构造函数的尺寸只是初始值。
+\code{fbm} 只在完整轮廓驱动带 $f$ 时使用：$f_0 B^{\mathrm{M}}(\tau_m)$ 与
+时间步无关，因此对同一组输入只构造一次。每次调用先核对 $f_0$ 与 $B$ 的
+Matsubara 块是否仍与 \code{fbm_key} 记录的逐位相同，不同就重建，
+所以复用工作区不需要显式调用 \code{reset()}。不带 $f$ 时直接使用 $B$ 的
+Matsubara 块，不经过缓存。
 
 \paragraph{块乘法的三层实现。}
 内核的所有矩阵乘积都经过 \code{mul_acc} 系列函数：

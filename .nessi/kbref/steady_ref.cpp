@@ -8,6 +8,10 @@
 // read back). Unless stated
 // otherwise Nft = 256, h = 0.05, beta = 5, and the sign is FERMION.
 //
+// The Gaussian densities of states use the exact normalization
+// 1/(sigma*sqrt(2*pi)): gauss_exact is the gauss class of NESSi with its
+// truncated constant 2.506623299999997 replaced.
+//
 // ret_time, les_time, ret_freq, les_freq (case id):
 //   0  green_equilibrium_ness, gauss(0, 1), mu = 0.3, FFT_TRAPEZ;
 //   1  green_equilibrium_ness, bethedos(-2, 2), mu = 0.1, FFT_TRAPEZ;
@@ -57,6 +61,16 @@ void sigma_bath(cdouble &ret, cdouble &les, double omega, double h,
 
 using namespace ness2;
 typedef std::complex<double> cplx;
+
+// Gaussian DOS of NESSi with the exact normalization 1/(sigma*sqrt(2*pi)).
+struct gauss_exact : gauss {
+    gauss_exact() : gauss() {}
+    gauss_exact(double mu, double sigma) : gauss(mu, sigma) {}
+    double operator()(double x) {
+        return std::exp(-0.5 * ((x - mu_) / sigma_) * ((x - mu_) / sigma_)) /
+               (sigma_ * std::sqrt(2.0 * M_PI));
+    }
+};
 
 static const int NFT_MAX = 512;
 static const cplx CI(0.0, 1.0);
@@ -148,7 +162,7 @@ int main(int argc, char **argv) {
     const double h = 0.05, beta = 5.0;
 
     // Equilibrium Green's functions
-    gauss g01(0.0, 1.0);
+    gauss_exact g01(0.0, 1.0);
     bethedos b22(-2.0, 2.0), b15(1.0, 5.0);
     herm_matrix_ness G0(Nft, 1), G1(Nft, 1), G2(Nft, 1), G3(Nft, 1);
     green_equilibrium_ness(FERMION, G0, g01, beta, 0.3, h, FFT_TRAPEZ);
@@ -269,7 +283,7 @@ int main(int argc, char **argv) {
         F0.les_.set_zero(fft_domain::freq);
         F0.force_equilibrium(FERMION, beta, 0.3, h);
         write_time(fp, s, "force_equilibrium", 0, F0);
-        gauss g3(3.0, 0.5);
+        gauss_exact g3(3.0, 0.5);
         herm_matrix_ness F1(Nft, 1);
         green_equilibrium_ness(BOSON, F1, g3, beta, -1.0, h, FFT_TRAPEZ);
         F1.les_.set_zero(fft_domain::time);
