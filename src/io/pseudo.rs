@@ -126,6 +126,9 @@ pub fn read_pseudo_green(path: &str, g: &mut PseudoGreen) -> Result<(), IoError>
 mod tests {
     use super::*;
 
+    use std::env;
+    use std::process;
+
     use crate::complex::Complex;
     use crate::types::{Contour, ContourGreen, Sign};
 
@@ -148,7 +151,7 @@ mod tests {
     }
 
     /// Fill all the stored blocks with random numbers.
-    fn ps_fill(g: &mut PseudoGreen, state: &mut u64) {
+    fn ps_fill_random(g: &mut PseudoGreen, state: &mut u64) {
         let (nt, ntau) = (g.nt as i64, g.ntau as i64);
         let b = g.size1 * g.size2;
         for m in 0..=ntau {
@@ -176,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn from_str_factory_round_trip() {
+    fn pseudo_green_str_round_trip() {
         let c = Contour::new(6, 10, 2, 2, 1.0, 2.0);
         let mut g1 = PseudoGreen::new(&c, Sign::Bose, Complex::ONE);
         for i in 0..g1.mat.raw().len() {
@@ -192,7 +195,7 @@ mod tests {
         let cc = Contour::new(5, 6, 2, 2, 0.5, 2.0);
         let mut state = 13u64;
         let mut a = PseudoGreen::new(&cc, Sign::Bose, Complex::ZERO);
-        ps_fill(&mut a, &mut state);
+        ps_fill_random(&mut a, &mut state);
         let text = pseudo_green_to_string(&a);
         assert!(text.lines().next().unwrap().contains("Pseudo"));
         let mut b = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
@@ -211,14 +214,20 @@ mod tests {
         assert!(pseudo_green_from_str(&text, &mut d).is_err());
         assert_eq!(d.nt, 4);
         // a missing file
-        assert!(read_pseudo_green("/tmp/opencode/definitely-missing-pseudo.dat", &mut b).is_err());
+        let dir = env::temp_dir();
+        let missing = dir.join(format!("kadanoffbaym-missing-pseudo-{}.dat", process::id()));
+        assert!(read_pseudo_green(missing.to_str().unwrap(), &mut b).is_err());
         // the file wrappers round trip
-        let path = "/tmp/opencode/pseudo_structs_io.dat";
-        write_pseudo_green(path, &a).unwrap();
+        let path = dir.join(format!(
+            "kadanoffbaym-pseudo-structs-io-{}.dat",
+            process::id()
+        ));
+        write_pseudo_green(path.to_str().unwrap(), &a).unwrap();
         let mut b2 = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-        assert!(read_pseudo_green(path, &mut b2).is_ok());
+        assert!(read_pseudo_green(path.to_str().unwrap(), &mut b2).is_ok());
         for t in MATSUBARA..=5 {
             assert!(b2.distance_at(&a, t) < 1e-10);
         }
+        fs::remove_file(&path).unwrap();
     }
 }
