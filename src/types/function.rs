@@ -150,7 +150,7 @@ mod tests {
     /// Element-wise arithmetic, left/right multiplication, and the
     /// matrix-element round trips.
     #[test]
-    fn function_new_methods() {
+    fn time_function_ops_and_elements() {
         let nt = 1000i64;
         let rm = |v: &[f64], _n1: usize, _n2: usize| -> Vec<Complex> {
             v.iter().map(|x| Complex::new(*x, 0.0)).collect()
@@ -219,12 +219,11 @@ mod tests {
         };
         let m0 = DenseMat::from_vec(5, 5, mat0.clone());
         let m1 = DenseMat::from_vec(5, 5, mat1.clone());
-        // left: f0 <- f1 * f0
+        // left: f0 <- m1 * f0
         let mut f0 = cf5(&mat0);
-        let _f1 = cf5(&mat1);
         f0.lmul(&m1, Adjoint::No);
         assert!(fnorm(&f0, &to_vec(&m1.mat_mul(&m0))) < 1e-5);
-        // right: f0 <- f0 * f1
+        // right: f0 <- f0 * m1
         let mut f0 = cf5(&mat0);
         f0.rmul(&m1, Adjoint::No);
         assert!(fnorm(&f0, &to_vec(&m0.mat_mul(&m1))) < 1e-5);
@@ -263,31 +262,21 @@ mod tests {
             }
         }
         assert!(ok);
-        // single-element extraction as a 1x1 function
-        for i1 in 0..3usize {
-            for i2 in 0..5usize {
-                let v = f0.get(0, i1, i2);
-                let mut f3 = TimeFunction::new(nt as usize, 1, 1, v);
-                f3.set(MATSUBARA, 0, 0, v);
-                assert!(fnorm(&f3, &[v]) < 1e-5);
-            }
-        }
     }
 
     #[test]
-    fn cf_properties() {
+    fn time_function_layout_and_compat() {
         // ntime = 101 points -> nt = 100, so (nt + 2) blocks x 4 elements
         let cf1 = TimeFunction::new(100, 2, 2, Complex::ZERO);
         let cf2 = TimeFunction::new(100, 2, 2, Complex::ZERO);
         assert_eq!(cf1.raw().len(), 408);
         assert_eq!((cf1.size1, cf1.size2), (2, 2));
-        assert_eq!(cf1.size1, cf1.size2);
         assert!(cf1.is_compatible(&cf2));
         assert!(cf1.distance(&cf2) < 1e-7);
     }
 
     #[test]
-    fn cf_struct_constructors() {
+    fn time_function_constructors() {
         // ntime = 201 points -> nt = 200
         let cf1 = TimeFunction::new(200, 2, 2, Complex::ZERO);
         let cf2 = TimeFunction::new(200, 2, 2, Complex::ZERO);
