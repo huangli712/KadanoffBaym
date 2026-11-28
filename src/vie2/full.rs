@@ -188,7 +188,7 @@ mod tests {
 
     use crate::complex::Complex;
     use crate::linalg::DenseMat;
-    use crate::types::{Contour, GreenTimeStep, Sign, TimeFunction};
+    use crate::types::{Contour, Sign, TimeFunction};
     use crate::weights::Integrator;
 
     use crate::convolution::convolution_ab;
@@ -232,15 +232,12 @@ mod tests {
     #[test]
     fn zero_kernel_returns_source() {
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
-        let (c, _h, _h0, _sigma) = setup(nt, ntau);
+        let (c, _h, h0, _sigma) = setup(nt, ntau);
         let f = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let fcc = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        // a physical source: the free propagator of _h
-        let mut _unused = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let (_c2, h2, h02, _s2) = setup(nt, ntau);
+        // a physical source: the free propagator of the same Hamiltonian
         let mut q = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut q, 0.0, &h02, beta, hstep);
-        let _ = (&_unused, &h2);
+        from_ham(&mut q, 0.0, &h0, beta, hstep);
 
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let integ = Integrator::new(k);
@@ -282,7 +279,7 @@ mod tests {
     /// A vanishing singular part reduces `vie2_timestep_singular` to the
     /// ordinary VIE2.
     #[test]
-    fn sin_with_zero_singular_parts_matches_plain() {
+    fn zero_singular_reduces_to_plain() {
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
         let (c, _h, h0, sigma) = setup(nt, ntau);
         let mut g0 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -345,9 +342,15 @@ mod tests {
                     );
                 }
             }
+            for m in 0..=(ntau as i64) {
+                for kk in 0..4 {
+                    e = e.max(
+                        (g1.lmix.raw_block_at(i, m)[kk] - g2.lmix.raw_block_at(i, m)[kk]).abs(),
+                    );
+                }
+            }
         }
-        assert!(e < 1e-9, "sin vs plain differ by {e}");
-        let _ = GreenTimeStep::new(&c, 0, Sign::Fermi, Complex::ZERO);
+        assert!(e < 1e-9, "zero singular parts vs plain differ by {e}");
     }
 
     /// The Dyson equation is a VIE2 with `F = -G0 * Sigma`,
@@ -416,35 +419,6 @@ mod tests {
                 }
             }
         }
-        let mut er = 0.0f64;
-        for i in 0..=(nt as i64) {
-            for j in 0..=i {
-                for kk in 0..4 {
-                    er = er
-                        .max((g1.ret.raw_block_at(i, j)[kk] - g2.ret.raw_block_at(i, j)[kk]).abs());
-                }
-            }
-        }
-        let mut el = 0.0f64;
-        for i in 0..=(nt as i64) {
-            for m in 0..=(ntau as i64) {
-                for kk in 0..4 {
-                    el = el.max(
-                        (g1.lmix.raw_block_at(i, m)[kk] - g2.lmix.raw_block_at(i, m)[kk]).abs(),
-                    );
-                }
-            }
-        }
-        let mut es = 0.0f64;
-        for i in 0..=(nt as i64) {
-            for j in 0..=i {
-                for kk in 0..4 {
-                    es = es.max(
-                        (g1.less.raw_block_at(j, i)[kk] - g2.less.raw_block_at(j, i)[kk]).abs(),
-                    );
-                }
-            }
-        }
         assert!(e < 5e-6, "dyson vs vie2 differ by {e}");
     }
 
@@ -454,10 +428,9 @@ mod tests {
         // wrappers per step (the cached `f_0 * F^M` blocks must not
         // change the numbers)
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
-        let (c, _h, _h0, sigma) = setup(nt, ntau);
-        let (_c2, _h2, h02, _s2) = setup(nt, ntau);
+        let (c, _h, h0, sigma) = setup(nt, ntau);
         let mut q = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut q, 0.0, &h02, beta, hstep);
+        from_ham(&mut q, 0.0, &h0, beta, hstep);
         let f = sigma.clone();
         let fcc = sigma.clone();
         let integ = Integrator::new(k);
