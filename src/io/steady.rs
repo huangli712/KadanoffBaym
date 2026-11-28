@@ -20,6 +20,7 @@
 //! `i, j` are the orbital indices. All matrix elements are written. The
 //! reader checks the header, the number of lines, the ranges of the indices,
 //! duplicated entries, and finite values.
+//!
 
 use std::collections::HashSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -287,6 +288,18 @@ mod tests {
         z ^ (z >> 31)
     }
 
+    fn function_error(text: &str) -> IoError {
+        steady_function_from_str(text)
+            .err()
+            .expect("corrupted text must be rejected")
+    }
+
+    fn green_error(text: &str) -> IoError {
+        steady_green_from_str(text)
+            .err()
+            .expect("corrupted text must be rejected")
+    }
+
     #[test]
     fn steady_plain_text_io() {
         let mut state = 42u64;
@@ -321,40 +334,101 @@ mod tests {
         let b = steady_function_from_str(&text).unwrap();
         assert_eq!(b.time, a.time);
         assert_eq!(b.freq, a.freq);
+    }
 
-        // corrupted files
+    #[test]
+    fn steady_text_rejects_corruption() {
+        let a = SteadyFunction::new(4, 2);
+        let text = steady_function_to_string(&a);
         let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
-        let bad = |ls: Vec<String>| -> String { ls.join("\n") };
-        assert!(steady_function_from_str(&bad(lines[..lines.len() - 1].to_vec())).is_err());
+        let bad = |ls: Vec<String>| ls.join("\n");
+        // a missing data line
+        let trunc = bad(lines[..lines.len() - 1].to_vec());
+        assert_eq!(
+            function_error(&trunc),
+            IoError {
+                line: 0,
+                msg: "steady_function: expected 32 data lines, got 31".into(),
+            }
+        );
+        // a repeated data line
         let mut dup = lines[..lines.len() - 1].to_vec();
         dup.push(lines[1].clone());
-        assert!(steady_function_from_str(&bad(dup)).is_err());
-        let mut hdr: Vec<String> = vec!["# FFTArray 4".into()];
-        hdr.extend(lines[1..].iter().cloned());
-        assert!(steady_function_from_str(&bad(hdr.clone())).is_err());
-        let mut hdr2: Vec<String> = vec!["# SteadyGreen 4 2 0.1 1.0".into()];
-        hdr2.extend(lines[1..].iter().cloned());
-        assert!(steady_function_from_str(&bad(hdr2)).is_err());
-        let mut tyme = lines.clone();
-        tyme[1] = tyme[1].replacen("time", "tyme", 1);
-        assert!(steady_function_from_str(&bad(tyme)).is_err());
-        let mut oob = lines.clone();
-        oob[1] = "time data 9 1 1 0.0 0.0".into();
-        assert!(steady_function_from_str(&bad(oob)).is_err());
-        let mut nan = lines.clone();
-        nan[1] = "time data 1 1 1 NaN 0.0".into();
-        assert!(steady_function_from_str(&bad(nan)).is_err());
-        let mut cols = lines.clone();
-        cols[1] = "time data 1 1 1 0.0".into();
-        assert!(steady_function_from_str(&bad(cols)).is_err());
-        // ness files
+        assert_eq!(
+            function_error(&bad(dup)),
+            IoError {
+                line: 33,
+                msg: "steady_function: duplicated entry at line 33".into(),
+            }
+        );
+        // wrong header kind and wrong header field count
+        for hdr in ["# FFTArray 4", "# SteadyGreen 4 2 0.1 1.0"] {
+            let mut t: Vec<String> = vec![hdr.into()];
+            t.extend(lines[1..].iter().cloned());
+            assert_eq!(
+                function_error(&bad(t)),
+                IoError {
+                    line: 1,
+                    msg: "steady_function: bad header, expected `# SteadyFunction ...`".into(),
+                }
+            );
+        }
+        // unknown domain
+        let mut t = lines.clone();
+        t[1] = t[1].replacen("time", "tyme", 1);
+        assert_eq!(
+            function_error(&bad(t)),
+            IoError {
+                line: 2,
+                msg: "steady_function: unknown domain tyme at line 2".into(),
+            }
+        );
+        // index out of range, non-finite value, short line
+        for (l, msg) in [
+            (
+                "time data 9 1 1 0.0 0.0",
+                "steady_function: index out of range at line 2",
+            ),
+            (
+                "time data 1 1 1 NaN 0.0",
+                "steady_function: bad value at line 2",
+            ),
+            (
+                "time data 1 1 1 0.0",
+                "steady_function: line 2 must have 7 columns",
+            ),
+        ] {
+            let mut t = lines.clone();
+            t[1] = l.into();
+            assert_eq!(
+                function_error(&bad(t)),
+                IoError {
+                    line: 2,
+                    msg: msg.into(),
+                }
+            );
+        }
+        // SteadyGreen: unknown component and odd Nft
+        let g = SteadyGreen::new(SteadyGrid::new(8, 0.1), 2);
         let text = steady_green_to_string(&g);
         let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
-        let mut adv = lines.clone();
-        adv[1] = adv[1].replacen("ret", "adv", 1);
-        assert!(steady_green_from_str(&bad(adv)).is_err());
-        let mut nft: Vec<String> = vec!["# SteadyGreen 7 2 0.1 1.0".into()];
-        nft.extend(lines[1..].iter().cloned());
-        assert!(steady_green_from_str(&bad(nft)).is_err());
+        let mut t = lines.clone();
+        t[1] = t[1].replacen("ret", "adv", 1);
+        assert_eq!(
+            green_error(&bad(t)),
+            IoError {
+                line: 2,
+                msg: "steady_green: unknown component adv at line 2".into(),
+            }
+        );
+        let mut t: Vec<String> = vec!["# SteadyGreen 7 2 0.1 1.0".into()];
+        t.extend(lines[1..].iter().cloned());
+        assert_eq!(
+            green_error(&bad(t)),
+            IoError {
+                line: 1,
+                msg: "steady_green: bad header values".into(),
+            }
+        );
     }
 }
