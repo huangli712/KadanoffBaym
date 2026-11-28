@@ -82,20 +82,26 @@ mod tests {
 
     use crate::equilibrium::from_ham;
 
-    /// Set/get round trip of a timestep object at every time step.
-    #[test]
-    fn setget_timestep() {
-        let (nt, ntau) = (50i64, 50i64);
-        let (h, beta) = (0.01f64, 10.0f64);
+    /// Free Green's function of a non-commuting two-level Hamiltonian on
+    /// its contour.
+    fn free_green(nt: i64, ntau: i64, h: f64, beta: f64) -> (Contour, ContourGreen) {
         let mut h0 = DenseMat::zeros(2);
         h0.set(0, 0, Complex::new(-0.4, 0.0));
         h0.set(1, 1, Complex::new(0.6, 0.0));
         h0.set(0, 1, Complex::new(0.0, 0.1));
         h0.set(1, 0, Complex::new(0.0, -0.1));
         let c = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
-        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut g, 0.0, &h0, beta, h);
+        (c, g)
+    }
+
+    /// Set/get round trip of a timestep object at every time step.
+    #[test]
+    fn timestep_round_trip() {
+        let nt = 50i64;
+        let (c, g1) = free_green(nt, 50, 0.01, 10.0);
         let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g1, 0.0, &h0, beta, h);
         let mut err = 0.0;
         for tstp in -1..=nt {
             let a = timestep_at(&g1, if tstp == MATSUBARA { 0 } else { tstp });
@@ -103,5 +109,32 @@ mod tests {
             err += g1.distance_at(&g2, tstp);
         }
         assert!(err < 1e-6, "err {err}");
+    }
+
+    /// A time-step slice written into an all-zero object reproduces the
+    /// source at its own step (and the ret/less triangle before it); the
+    /// later steps stay zero.
+    #[test]
+    fn timestep_slice_round_trip() {
+        let nt = 8i64;
+        let (c, g1) = free_green(nt, 16, 0.05, 5.0);
+        for tstp in 0..=nt {
+            let a = timestep_at(&g1, tstp);
+            let mut into = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            set_timestep_at(&mut into, &a);
+            assert_eq!(g1.distance_at(&into, tstp), 0.0, "tstp {tstp}");
+            assert!(into.mat.equal(&g1.mat));
+            // the ret/less triangle up to tstp is copied along
+            for t in 0..tstp {
+                for j in 0..=t {
+                    assert_eq!(into.ret_raw_block(t, j), g1.ret_raw_block(t, j));
+                    assert_eq!(into.less_raw_block(j, t), g1.less_raw_block(j, t));
+                }
+            }
+            // the later rows stay zero
+            for t in (tstp + 1)..=nt {
+                assert!(g1.distance_at(&into, t) > 0.0, "tstp {tstp} row {t}");
+            }
+        }
     }
 }

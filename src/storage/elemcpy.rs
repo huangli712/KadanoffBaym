@@ -198,9 +198,12 @@ pub(super) fn elemcpy_green_map_at(
 mod tests {
     use super::*;
 
+    use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign};
 
     use crate::types::MATSUBARA;
+
+    use crate::equilibrium::from_ham;
 
     struct Rng(u64);
 
@@ -211,9 +214,11 @@ mod tests {
             z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
             z ^= z >> 31;
-            let f = || ((z >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0;
-            let re = f();
-            let im = f();
+            let unit = |v: u64| (v >> 11) as f64 / (1u64 << 53) as f64;
+            let re = unit(z) * 2.0 - 1.0;
+            // a second mixing step gives an independent imaginary part
+            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            let im = unit(z) * 2.0 - 1.0;
             Complex::new(re, im)
         }
 
@@ -266,25 +271,23 @@ mod tests {
     #[test]
     fn zone_copy_at_timestep() {
         let (src, mut dst) = two_greens();
-        let cz = CopyZone::point(1, 1);
+        let cz = CopyZone::point(0, 0);
         elemcpy_green_at(2, cz, &src, cz, &mut dst);
-        // only the ret row 2 and less row 2 were copied (and lmix row 2)
-        assert_eq!(dst.get_mat(1, 1, 1), Complex::ZERO);
-        // ret(2,j) blocks' (1,1) element: fill only set (0,0); stays zero
-        assert_eq!(dst.get_ret(2, 0, 1, 1), Complex::ZERO);
+        // the ret row 2 and the less column 2 were copied
+        assert_eq!(dst.get_ret(2, 1, 0, 0), Complex::new(21.0, 0.5));
+        assert_eq!(dst.get_less(1, 2, 0, 0), Complex::new(21.0, 0.5));
+        // lmix is copied as a whole component, not just row 2
+        assert_eq!(dst.get_lmix(2, 2, 0, 0), Complex::new(1022.0, 0.0));
+        // the other ret/less rows and the Matsubara component stay zero
+        assert_eq!(dst.get_ret(1, 1, 0, 0), Complex::ZERO);
+        assert_eq!(dst.get_less(1, 1, 0, 0), Complex::ZERO);
+        assert_eq!(dst.get_mat(2, 0, 0), Complex::ZERO);
         // Matsubara-only copy
         let mut dst2 = dst.clone();
         elemcpy_green_at(MATSUBARA, cz, &src, cz, &mut dst2);
-        assert_eq!(dst2.get_mat(2, 1, 1), Complex::new(103.0, 0.0));
-    }
-
-    #[test]
-    fn index_map_copy() {
-        let (src, mut dst) = two_greens();
-        elemcpy_green_map(&[0, 1], &[0, 1], &src, &[1, 0], &[1, 0], &mut dst);
-        // dst(1,1) = src(0,0), dst(0,0) = src(1,1)
-        assert_eq!(dst.get_mat(2, 1, 1), Complex::new(102.0, 0.0));
-        assert_eq!(dst.get_mat(2, 0, 0), Complex::new(103.0, 0.0)); // src(1,1) at n=2
+        assert_eq!(dst2.get_mat(2, 0, 0), Complex::new(102.0, 0.0));
+        // it leaves the real-time rows alone
+        assert_eq!(dst2.get_ret(1, 1, 0, 0), Complex::ZERO);
     }
 
     #[test]
@@ -364,6 +367,13 @@ mod tests {
                 assert_eq!(d, s);
             }
         }
+        for m in 0..=4 {
+            for k in 0..3 {
+                let s = src.lmix_raw_block(tstp, m)[(r1[k] * 3 + c1[k]) as usize];
+                let d = dst.lmix_raw_block(tstp, m)[(r2[k] * 2 + c2[k]) as usize];
+                assert_eq!(d, s, "lmix ({m}) pair {k}");
+            }
+        }
         assert!(
             dst.ret_raw_block(tstp - 1, 0)
                 .iter()
@@ -377,11 +387,85 @@ mod tests {
             let d = dst.mat_raw_block(1)[(r2[k] * 2 + c2[k]) as usize];
             assert_eq!(d, s);
         }
-        // mismatched map lengths are rejected
-        let result = std::panic::catch_unwind(|| {
-            let mut d = ContourGreen::new(&cd, Sign::Fermi, sentinel);
-            elemcpy_green_map(&r1, &c1[..2], &src, &r2, &c2, &mut d);
-        });
-        assert!(result.is_err());
+    }
+
+    #[test]
+    #[should_panic(expected = "index map length mismatch")]
+    fn rejects_map_length_mismatch() {
+        let cs = Contour::new(5, 4, 3, 3, 0.5, 1.0);
+        let cd = Contour::new(5, 4, 2, 2, 0.5, 1.0);
+        let src = ContourGreen::new(&cs, Sign::Fermi, Complex::ZERO);
+        let mut d = ContourGreen::new(&cd, Sign::Fermi, Complex::ZERO);
+        elemcpy_green_map(&[2, 0, 1], &[0, 2], &src, &[0, 1, 1], &[0, 0, 1], &mut d);
+    }
+
+    /// An index-map copy of an orbital sub-block equals `from_ham` of the
+    /// sub-Hamiltonian.
+    #[test]
+    fn index_map_copy_matches_from_ham() {
+        let (nt, ntau, size) = (30i64, 100i64, 5usize);
+        let (beta, h) = (10.0f64, 0.02f64);
+        let mut a = DenseMat::zeros(size);
+        for i in 0..2 {
+            for j in 0..2 {
+                a.set(i, j, Complex::new((i + j) as f64, 0.0));
+            }
+        }
+        for i in (size - 3)..size {
+            for j in (size - 3)..size {
+                a.set(i, j, Complex::new((i + j + 1) as f64, 0.0));
+            }
+        }
+        let c = Contour::new(nt, ntau, size as i64, size as i64, nt as f64 * h, beta);
+        let mut ga = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut ga, 0.0, &a, beta, h);
+
+        // test 1: 2x2 submatrix (1-based indices -> 0-based)
+        let i1 = [0i64, 0, 1, 1];
+        let i2 = [0i64, 1, 0, 1];
+        let j1 = [0i64, 0, 1, 1];
+        let j2 = [0i64, 1, 0, 1];
+        let cs = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
+        let mut asub = ContourGreen::new(&cs, Sign::Fermi, Complex::ZERO);
+        elemcpy_green_map(&i1, &i2, &ga, &j1, &j2, &mut asub);
+        let mut b = DenseMat::zeros(2);
+        for k in 0..4 {
+            b.set(
+                j1[k] as usize,
+                j2[k] as usize,
+                a.get(i1[k] as usize, i2[k] as usize),
+            );
+        }
+        let mut gb = ContourGreen::new(&cs, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut gb, 0.0, &b, beta, h);
+        let mut err = 0.0;
+        for tstp in -1..=nt {
+            err += gb.distance_at(&asub, tstp);
+        }
+        assert!(err < 1e-7, "submatrix test 1 err {err}");
+
+        // test 2: 3x3 submatrix
+        let i11 = [2i64, 2, 2, 3, 3, 3, 4, 4, 4];
+        let i12 = [2i64, 3, 4, 2, 3, 4, 2, 3, 4];
+        let j11 = [0i64, 0, 0, 1, 1, 1, 2, 2, 2];
+        let j12 = [0i64, 1, 2, 0, 1, 2, 0, 1, 2];
+        let mut b1 = DenseMat::zeros(3);
+        for k in 0..9 {
+            b1.set(
+                j11[k] as usize,
+                j12[k] as usize,
+                a.get(i11[k] as usize, i12[k] as usize),
+            );
+        }
+        let cs3 = Contour::new(nt, ntau, 3, 3, nt as f64 * h, beta);
+        let mut gb1 = ContourGreen::new(&cs3, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut gb1, 0.0, &b1, beta, h);
+        let mut asub1 = ContourGreen::new(&cs3, Sign::Fermi, Complex::ZERO);
+        elemcpy_green_map(&i11, &i12, &ga, &j11, &j12, &mut asub1);
+        let mut err = 0.0;
+        for tstp in -1..=nt {
+            err += gb1.distance_at(&asub1, tstp);
+        }
+        assert!(err < 1e-7, "submatrix test 2 err {err}");
     }
 }
