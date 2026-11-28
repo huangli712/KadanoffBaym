@@ -87,10 +87,6 @@ fn from_mat_step(n: i64, g: &mut ContourGreen) {
 mod tests {
     use super::*;
 
-    use std::panic::AssertUnwindSafe;
-
-    use std::panic::catch_unwind;
-
     use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign};
 
@@ -130,8 +126,8 @@ mod tests {
         assert_eq!(g.get_lmix(0, 0, 0, 0), Complex::new(0.0, 1.0));
     }
 
-    /// Pointwise check of every lmix block of the t = 0 row and the
-    /// ret/less diagonals.
+    /// Pointwise check of every element of the lmix blocks of the t = 0
+    /// row and of the ret/less blocks at (0, 0).
     #[test]
     fn from_mat_pointwise() {
         let c = Contour::new(2, 2, 2, 2, 1.0, 1.0);
@@ -145,14 +141,20 @@ mod tests {
         }
         from_mat(&mut g);
         let s = Complex::new(0.0, -1.0);
-        for m in 0..=2i64 {
-            // mat(2-m)[0,0] = (2-m, 1)
-            let want = s * Complex::new((2 - m) as f64, 1.0);
-            assert_eq!(g.get_lmix(0, m, 0, 0), want);
+        for a in 0..2usize {
+            for b in 0..2usize {
+                // lmix(0, m) = s * mat(2 - m)
+                for m in 0..=2i64 {
+                    let want = s * Complex::new((2 - m) as f64 + a as f64, b as f64 + 1.0);
+                    assert_eq!(g.get_lmix(0, m, a, b), want, "lmix ({m}) ({a}, {b})");
+                }
+                // less(0, 0) = lmix(0, 0) and ret(0, 0) = i * mat(0) - less(0, 0)
+                let l00 = g.get_lmix(0, 0, a, b);
+                assert_eq!(g.get_less(0, 0, a, b), l00);
+                let mat0 = Complex::new(a as f64, b as f64 + 1.0);
+                assert_eq!(g.get_ret(0, 0, a, b), Complex::I * mat0 - l00);
+            }
         }
-        let l00 = g.get_lmix(0, 0, 0, 0);
-        assert_eq!(g.get_less(0, 0, 0, 0), l00);
-        assert_eq!(g.get_ret(0, 0, 0, 0), Complex::I * g.get_mat(0, 0, 0) - l00);
     }
 
     /// A single Matsubara block seeds its lmix partner only.
@@ -169,7 +171,7 @@ mod tests {
     }
 
     #[test]
-    fn from_mat_and_from_mat() {
+    fn from_mat_matches_from_ham() {
         let (ntime, ntau, beta, h) = (9i64, 41i64, 5.0, 0.05);
         let mut hmat = DenseMat::zeros(2);
         hmat.set(0, 0, Complex::new(-1.0, 0.0));
@@ -189,6 +191,7 @@ mod tests {
             g.memcpy_from_at(MATSUBARA, &gref);
             from_mat(&mut g);
             assert!(g.distance_at(&gref, 0) <= 1e-13);
+            // from_mat leaves the Matsubara component alone
             assert!(g.mat.equal(&gref.mat));
 
             let k = 4i64;
@@ -221,11 +224,14 @@ mod tests {
             }
             let zero = ContourGreen::new(&c, sign, Complex::ZERO);
             assert_eq!(g.distance_at(&zero, k + 2), 0.0);
-            let r = catch_unwind(AssertUnwindSafe(|| {
-                let mut g2 = g.clone();
-                from_mat_k(&mut g2, ntime);
-            }));
-            assert!(r.is_err());
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "assertion failed: g.nt as i64 > k")]
+    fn rejects_from_mat_k_beyond_nt() {
+        let c = Contour::new(8, 40, 2, 2, 0.4, 5.0);
+        let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_mat_k(&mut g, 9);
     }
 }

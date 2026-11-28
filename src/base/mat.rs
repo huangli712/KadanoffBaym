@@ -198,8 +198,8 @@ mod tests {
     }
 
     /// The inner product sums the real parts of all the elements of
-    /// `X^dagger Y` (not the trace); the Gregory end weights scale the
-    /// first and the last Matsubara points.
+    /// `X^dagger Y` (not the trace); the first and the last `k + 1`
+    /// Matsubara points carry the Gregory end weights.
     #[test]
     fn inner_product_real_parts_and_end_weights() {
         let (ntau, n) = (80usize, 80usize);
@@ -223,15 +223,34 @@ mod tests {
         assert!((got - sum_reals).abs() < 1e-12, "{got} vs {sum_reals}");
         assert!((got - tr).abs() > 1e-12);
 
-        // Gregory end weights
-        let e00 = [c(1.0, 0.0), Complex::ZERO, Complex::ZERO, Complex::ZERO];
-        let e11 = [Complex::ZERO, Complex::ZERO, Complex::ZERO, c(1.0, 0.0)];
-        x.block_mut(0).copy_from_slice(&e00);
-        y.block_mut(0).copy_from_slice(&e00);
-        x.block_mut(n - 1).copy_from_slice(&e11);
-        y.block_mut(n - 1).copy_from_slice(&e11);
-        let want = sum_reals + integ.giw.omega[0] + integ.giw.omega[1];
-        let got = mat_inner(&x, &y, &integ);
-        assert!((got - want).abs() < 1e-12, "{got} vs {want}");
+        // Gregory end weights, one point at a time: point r carries
+        // omega[r] on the first k + 1 points and omega[n - r] on the last
+        // k + 1 points
+        let k = integ.k as usize;
+        let e00 = [Complex::ONE, Complex::ZERO, Complex::ZERO, Complex::ZERO];
+        let pair = |r: usize| {
+            let mut x = MatComp::new(ntau, 2, 2, Complex::ZERO);
+            let mut y = MatComp::new(ntau, 2, 2, Complex::ZERO);
+            x.block_mut(r).copy_from_slice(&e00);
+            y.block_mut(r).copy_from_slice(&e00);
+            (x, y)
+        };
+        for r in 0..=k {
+            let (x, y) = pair(r);
+            assert_eq!(mat_inner(&x, &y, &integ), integ.giw.omega[r], "point {r}");
+        }
+        for r in n - k..=n {
+            let (x, y) = pair(r);
+            assert_eq!(
+                mat_inner(&x, &y, &integ),
+                integ.giw.omega[n - r],
+                "point {r}"
+            );
+        }
+        // the points next to both end zones carry the interior weight one
+        for r in [k + 1, n - k - 1] {
+            let (x, y) = pair(r);
+            assert_eq!(mat_inner(&x, &y, &integ), 1.0, "point {r}");
+        }
     }
 }
