@@ -97,6 +97,7 @@ mod tests {
     #[test]
     fn fmt_f12_width_and_precision() {
         assert_eq!(fmt_f12(1.0), "  1.000000000000");
+        assert_eq!(fmt_f12(-1.0), " -1.000000000000");
         assert_eq!(fmt_f12(-0.5), " -0.500000000000");
         assert_eq!(fmt_f12(0.0), "  0.000000000000");
     }
