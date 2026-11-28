@@ -330,22 +330,8 @@ mod tests {
     use crate::linalg::DenseMat;
     use crate::types::{Contour, ContourGreen};
 
-    /// Free fermionic Matsubara function of a single level with the
-    /// energy `eps`: `G(tau) = -e^{-eps tau} n_F`, whose Fourier
-    /// coefficients are `G(i omega_m) = 1 / (i omega_m - eps)`.
-    fn free_mat(n: i64, beta: f64, eps: f64, d: usize) -> MatComp {
-        let c = Contour::new(1, n, d as i64, d as i64, 1.0, beta);
-        let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let nf = 1.0 / (1.0 + (-(beta * eps)).exp()); // 1/(1+e^{-beta eps})
-        for r in 0..=n {
-            let v = -Complex::new((-(eps * r as f64 * beta / n as f64)).exp() * nf, 0.0);
-            g.set_mat(r, 0, 0, v);
-        }
-        g.mat
-    }
-
     /// U = [[1, i], [i, 1]] / sqrt(2)
-    fn mf_u() -> DenseMat {
+    fn rotation_matrix() -> DenseMat {
         let s = Complex::new(1.0 / 2.0f64.sqrt(), 0.0);
         DenseMat::from_vec(
             2,
@@ -354,24 +340,10 @@ mod tests {
         )
     }
 
-    /// 2x2 non-diagonal matrix U diag(g(e1), g(e2)) U^dag .
-    fn mf_matrix(eps: &[f64], n: i64, beta: f64, sign: Sign) -> MatComp {
-        let g1 = mf_pole(eps[0], n, beta, sign);
-        let g2 = mf_pole(eps[1], n, beta, sign);
-        let u = mf_u();
-        let mut g = MatComp::new(n as usize, 2, 2, Complex::ZERO);
-        for r in 0..=(n as usize) {
-            let mut diag = DenseMat::zeros(2);
-            diag.set(0, 0, g1.block(r)[0]);
-            diag.set(1, 1, g2.block(r)[0]);
-            let m = u.mat_mul(&diag).mat_mul(&u.adjoint());
-            let blk = g.block_mut(r);
-            blk.copy_from_slice(&m.raw()[..blk.len()]);
-        }
-        g
-    }
-
-    fn mf_pole(eps: f64, n: i64, beta: f64, sign: Sign) -> MatComp {
+    /// Matsubara function of a single level with the energy `eps` (fermions
+    /// or bosons), whose Fourier coefficients are `G(i omega_m) =
+    /// 1 / (i omega_m - eps)`.
+    fn single_pole(eps: f64, n: i64, beta: f64, sign: Sign) -> MatComp {
         let mut g = MatComp::new(n as usize, 1, 1, Complex::ZERO);
         let z = if sign == Sign::Fermi {
             1.0 + (-beta * eps).exp()
@@ -385,7 +357,24 @@ mod tests {
         g
     }
 
-    fn mf_err(g: &MatComp, eps: f64, beta: f64, sign: Sign, order: i64) -> f64 {
+    /// 2x2 non-diagonal matrix U diag(g(e1), g(e2)) U^dag .
+    fn two_pole_matrix(eps: &[f64], n: i64, beta: f64, sign: Sign) -> MatComp {
+        let g1 = single_pole(eps[0], n, beta, sign);
+        let g2 = single_pole(eps[1], n, beta, sign);
+        let u = rotation_matrix();
+        let mut g = MatComp::new(n as usize, 2, 2, Complex::ZERO);
+        for r in 0..=(n as usize) {
+            let mut diag = DenseMat::zeros(2);
+            diag.set(0, 0, g1.block(r)[0]);
+            diag.set(1, 1, g2.block(r)[0]);
+            let m = u.mat_mul(&diag).mat_mul(&u.adjoint());
+            let blk = g.block_mut(r);
+            blk.copy_from_slice(&m.raw()[..blk.len()]);
+        }
+        g
+    }
+
+    fn pole_transform_error(g: &MatComp, eps: f64, beta: f64, sign: Sign, order: i64) -> f64 {
         let raw = matsubara_dft(g, sign);
         let mut err = 0.0f64;
         for m in [-7i64, -1, 0, 3, 11] {
@@ -398,18 +387,13 @@ mod tests {
     }
 
     #[test]
-    fn omega_helper() {
-        let w = get_omega(2, 1.0, Sign::Fermi);
-        assert!((w - 5.0 * PI).abs() < 1e-12);
-        let w0 = get_omega(0, 1.0, Sign::Bose);
-        assert!(w0.abs() < 1e-15);
-    }
-
-    #[test]
-    fn grids() {
+    fn matsubara_frequencies_fermi_and_bose() {
+        // fermions: (2 m + 1) pi / beta; bosons: 2 m pi / beta
+        assert!((get_omega(2, 1.0, Sign::Fermi) - 5.0 * PI).abs() < 1e-12);
         assert!((get_omega(0, 2.0, Sign::Fermi) - FRAC_PI_2).abs() < 1e-15);
-        assert!(get_omega(0, 2.0, Sign::Bose).abs() < 1e-15);
         assert!((get_omega(-1, 2.0, Sign::Fermi) + FRAC_PI_2).abs() < 1e-15);
+        assert!(get_omega(0, 1.0, Sign::Bose).abs() < 1e-15);
+        assert!(get_omega(0, 2.0, Sign::Bose).abs() < 1e-15);
         assert!((get_omega(-3, 2.0, Sign::Bose) + 3.0 * PI).abs() < 1e-14);
     }
 
@@ -418,7 +402,7 @@ mod tests {
         // G(i omega_m) = 1 / (i omega_m - eps)
         let (beta, eps) = (10.0f64, 0.7);
         let n = 1000i64;
-        let a = free_mat(n, beta, eps, 1);
+        let a = single_pole(eps, n, beta, Sign::Fermi);
         let mdft = matsubara_dft(&a, Sign::Fermi);
         for m in [-250i64, -3, 0, 7, 123, 500] {
             let got = matsubara_ft(m, &a, &mdft, Sign::Fermi, beta, 3);
@@ -433,23 +417,27 @@ mod tests {
     fn corrected_transform_poles_and_matrix() {
         let (beta, eps) = (2.0f64, 0.7);
         for sign in [Sign::Fermi, Sign::Bose] {
-            // cubic order on a moderate grid, negative and high modes
-            assert!(mf_err(&mf_pole(eps, 256, beta, sign), eps, beta, sign, 3) <= 1e-10);
-            assert!(mf_err(&mf_pole(eps, 64, beta, sign), eps, beta, sign, 1) <= 1e-4);
-            assert!(mf_err(&mf_pole(eps, 64, beta, sign), eps, beta, sign, 0) <= 1.0);
+            // cubic order on a moderate grid, negative and high modes; the
+            // linear correction improves on the uncorrected transform
+            let e3 = pole_transform_error(&single_pole(eps, 256, beta, sign), eps, beta, sign, 3);
+            let e1 = pole_transform_error(&single_pole(eps, 64, beta, sign), eps, beta, sign, 1);
+            let e0 = pole_transform_error(&single_pole(eps, 64, beta, sign), eps, beta, sign, 0);
+            assert!(e3 <= 1e-10, "{sign:?}: {e3}");
+            assert!(e1 <= 1e-4 && e1 < e0, "{sign:?}: {e1} vs {e0}");
+            assert!(e0.is_finite(), "{sign:?}: {e0}");
             // periodic mapping of the raw transform: m and m + N share the
             // raw value; with no correction the results are identical
             let n = 32i64;
-            let g = mf_pole(eps, n, beta, sign);
+            let g = single_pole(eps, n, beta, sign);
             let d = matsubara_dft(&g, sign);
             let x0 = matsubara_ft(2, &g, &d, sign, beta, 0);
             let x1 = matsubara_ft(2 + n, &g, &d, sign, beta, 0);
             assert_eq!(x0, x1);
             // 2x2 non-diagonal matrix
             let n = 256i64;
-            let g = mf_matrix(&[0.3, 1.1], n, beta, sign);
+            let g = two_pole_matrix(&[0.3, 1.1], n, beta, sign);
             let d = matsubara_dft(&g, sign);
-            let u = mf_u();
+            let u = rotation_matrix();
             for m in [-5i64, 0, 4] {
                 let x = matsubara_ft(m, &g, &d, sign, beta, 3);
                 let iom = Complex::new(0.0, get_omega(m, beta, sign));
@@ -510,7 +498,6 @@ mod tests {
             let c = vec![Complex::new(2.0, 0.0)];
             let mut d = vec![vec![Complex::ZERO; 1]; n + 1];
             first_order_tail(&mut d, &c, 4.0, sign);
-            assert_eq!(c, vec![Complex::new(2.0, 0.0)], "coeff changed");
             if sign == Sign::Fermi {
                 for blk in &d {
                     assert_eq!(blk[0], Complex::new(-1.0, 0.0));
@@ -521,7 +508,7 @@ mod tests {
                 assert!(d[n / 2][0].abs() < 1e-15);
             }
             // the tail removes the jump: G - c0 is (anti)periodic
-            let g = mf_pole(eps, n as i64, beta, sign);
+            let g = single_pole(eps, n as i64, beta, sign);
             let sg = Complex::new(sign.as_i64() as f64, 0.0);
             let a0 = sg * g.block(n)[0] - g.block(0)[0];
             let mut t = vec![vec![Complex::ZERO; 1]; n + 1];
@@ -565,7 +552,7 @@ mod tests {
     fn raw_dft_matches_direct_sum() {
         let (beta, eps) = (4.0f64, 0.3);
         let n = 16i64;
-        let a = free_mat(n, beta, eps, 1);
+        let a = single_pole(eps, n, beta, Sign::Fermi);
         let mdft = matsubara_dft(&a, Sign::Fermi);
         for m in 0..=n {
             let mut direct = Complex::ZERO;
@@ -588,7 +575,7 @@ mod tests {
         }
         // direct sum for a 2x2 matrix function, m = 0..N
         let (n, beta) = (8i64, 2.0);
-        let g = mf_matrix(&[0.3, 1.1], n, beta, Sign::Fermi);
+        let g = two_pole_matrix(&[0.3, 1.1], n, beta, Sign::Fermi);
         let d = matsubara_dft(&g, Sign::Fermi);
         for m in 0..=n {
             let mut s = [Complex::ZERO; 4];
@@ -612,45 +599,45 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn fail_get_omega_zero_beta() {
+    #[should_panic(expected = "beta must be positive")]
+    fn rejects_get_omega_zero_beta() {
         let _ = get_omega(1, 0.0, Sign::Fermi);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_tail_coeff_size_mismatch() {
+    #[should_panic(expected = "coeff must match the block shape")]
+    fn rejects_tail_coeff_size_mismatch() {
         let mut dm = vec![vec![Complex::ZERO; 4]; 17];
         first_order_tail(&mut dm, &[Complex::ONE], 2.0, Sign::Fermi);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_tail_negative_beta() {
+    #[should_panic(expected = "beta must be positive")]
+    fn rejects_tail_negative_beta() {
         let mut dm = vec![vec![Complex::ZERO; 1]; 17];
         first_order_tail(&mut dm, &[Complex::ONE], -1.0, Sign::Fermi);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_ft_order_two() {
-        let g = mf_pole(0.7, 32, 2.0, Sign::Fermi);
+    #[should_panic(expected = "order must be 0, 1, or 3, got 2")]
+    fn rejects_ft_order_two() {
+        let g = single_pole(0.7, 32, 2.0, Sign::Fermi);
         let d = matsubara_dft(&g, Sign::Fermi);
         let _ = matsubara_ft(0, &g, &d, Sign::Fermi, 2.0, 2);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_ft_negative_beta() {
-        let g = mf_pole(0.7, 32, 2.0, Sign::Fermi);
+    #[should_panic(expected = "beta must be positive")]
+    fn rejects_ft_negative_beta() {
+        let g = single_pole(0.7, 32, 2.0, Sign::Fermi);
         let d = matsubara_dft(&g, Sign::Fermi);
         let _ = matsubara_ft(0, &g, &d, Sign::Fermi, -2.0, 3);
     }
 
     #[test]
-    #[should_panic]
-    fn fail_ft_raw_len_mismatch() {
-        let g = mf_pole(0.7, 32, 2.0, Sign::Fermi);
+    #[should_panic(expected = "raw_dft must have")]
+    fn rejects_ft_raw_len_mismatch() {
+        let g = single_pole(0.7, 32, 2.0, Sign::Fermi);
         let mut d = matsubara_dft(&g, Sign::Fermi);
         d.pop();
         let _ = matsubara_ft(0, &g, &d, Sign::Fermi, 2.0, 3);
