@@ -322,26 +322,40 @@ fn rmul_rows(f: &MovingTimeFunction, adj: bool, rows: [&mut [Complex]; 2], d: us
 mod tests {
     use super::*;
 
-    use std::panic::AssertUnwindSafe;
-
-    use std::panic::catch_unwind;
-
     use crate::types::Sign;
 
     #[test]
-    fn moving_uninitialized_objects_are_rejected() {
-        let mut g = MovingGreen::new(3, 2, Sign::Fermi);
-        assert!(catch_unwind(|| g.ret_block(1, 1)).is_err());
-        assert!(catch_unwind(|| g.less_block(1, 1)).is_err());
-        assert!(catch_unwind(|| copy_timestep(&g, 0)).is_err());
-        assert!(catch_unwind(AssertUnwindSafe(|| forward(&mut g))).is_err());
-        let mut f = MovingTimeFunction::new(3, 2);
-        assert!(catch_unwind(AssertUnwindSafe(|| f.forward())).is_err());
+    #[should_panic(expected = "not initialized")]
+    fn rejects_ret_block_uninitialized() {
+        let g = MovingGreen::new(3, 2, Sign::Fermi);
+        let _ = g.ret_block(1, 1);
     }
 
     #[test]
-    fn forward_requires_initialization() {
+    #[should_panic(expected = "not initialized")]
+    fn rejects_less_block_uninitialized() {
+        let g = MovingGreen::new(3, 2, Sign::Fermi);
+        let _ = g.less_block(1, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn rejects_copy_timestep_uninitialized() {
+        let g = MovingGreen::new(3, 2, Sign::Fermi);
+        let _ = copy_timestep(&g, 0);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn rejects_forward_uninitialized() {
         let mut g = MovingGreen::new(3, 2, Sign::Fermi);
-        assert!(catch_unwind(AssertUnwindSafe(|| forward(&mut g))).is_err());
+        forward(&mut g);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn rejects_time_function_forward_uninitialized() {
+        let mut f = MovingTimeFunction::new(3, 2);
+        f.forward();
     }
 }

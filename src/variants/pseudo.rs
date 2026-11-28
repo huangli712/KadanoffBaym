@@ -189,30 +189,6 @@ mod tests {
         }
     }
 
-    /// Initialize the `t = 0` row (ret/les/lmix) of a pseudo-particle
-    /// green from its Matsubara component: `lmix(0,m) = i*sig*mat(ntau-m)`,
-    /// `less(0,0) = lmix(0,0)`, and `ret(0,0) = i*mat(0)`. Unlike the
-    /// standard variant the pseudo one omits the `- less(0,0)` correction
-    /// of `ret(0,0)`: the `ret` slot stores the greater component here.
-    fn set_t0_from_mat_pseudo(g: &mut PseudoGreen) {
-        let ntau = g.ntau;
-        let s = Complex::new(0.0, g.sign.as_i64() as f64);
-        let b = g.size1 * g.size2;
-        let row = g.lmix.row_mut(0);
-        for (m, chunk) in row.chunks_exact_mut(b).enumerate() {
-            let src = g.mat.block(ntau - m).to_vec();
-            for (d, x) in chunk.iter_mut().zip(src) {
-                *d = s * x;
-            }
-        }
-        let l00 = g.lmix.row(0)[..b].to_vec();
-        g.less.raw_block_at_mut(0, 0).copy_from_slice(&l00);
-        let m0 = g.mat.block(0).to_vec();
-        for (d, x) in g.ret.raw_block_at_mut(0, 0).iter_mut().zip(m0) {
-            *d = Complex::I * x;
-        }
-    }
-
     /// Write the timestep `tstp` back into a `PseudoGreen`; for the
     /// Matsubara axis only the Matsubara component is written.
     fn set_pseudo_timestep(g: &mut PseudoGreen, tstp: i64, x: &GreenTimeStep) {
@@ -231,33 +207,6 @@ mod tests {
     }
 
     #[test]
-    fn set_t0_from_mat_pseudo_variant() {
-        let c = Contour::new(2, 3, 2, 2, 1.0, 1.0);
-        let mut f = PseudoGreen::new(&c, Sign::Bose, Complex::ZERO);
-        for q in 0..=3 {
-            f.mat.block_mut(q).copy_from_slice(&[
-                Complex::new(q as f64, 0.5),
-                Complex::new(1.0, q as f64),
-                Complex::new(-(q as f64), 2.0),
-                Complex::new(3.0, -(q as f64)),
-            ]);
-        }
-        set_t0_from_mat_pseudo(&mut f);
-        // Bose statistics: the lmix prefactor is plain +i.
-        let s = Complex::new(0.0, 1.0);
-        for m in 0..=3i64 {
-            let want = s * Complex::new((3 - m) as f64, 0.5);
-            assert_eq!(f.lmix.row(0)[m as usize * 4], want);
-        }
-        let l00 = f.lmix.row(0)[0];
-        assert_eq!(f.less.raw_block_at(0, 0)[0], l00);
-        // pseudo variant: ret(0,0) carries NO -less correction
-        for (d, x) in f.ret.raw_block_at(0, 0).iter().zip(f.mat.block(0)) {
-            assert_eq!(*d, Complex::I * *x);
-        }
-    }
-
-    #[test]
     fn pseudo_timestep_getset_and_distance() {
         // 6 real-time points and 7 tau points -> nt = 5, ntau = 6, 2x2
         let cc = Contour::new(5, 6, 2, 2, 0.5, 2.0);
@@ -265,18 +214,16 @@ mod tests {
         ps_fill(&mut g);
         let mut h = g.clone();
         for t in MATSUBARA..=5 {
-            assert_eq!(g.distance_at(&h, t), 0.0);
-        }
-        for t in MATSUBARA..=5 {
             let x = pseudo_timestep(&g, t);
             if t != MATSUBARA {
                 assert_eq!(x.tstp as i64, t);
             }
-            assert_eq!(g.distance_at(&h, t), 0.0);
+            // clearing the step makes the object differ from `g`
             h.zeros_step(t);
-            assert!(t == MATSUBARA || g.distance_at(&h, t) > 0.0);
+            assert!(g.distance_at(&h, t) > 0.0, "step {t} was not cleared");
+            // writing the slice back restores it exactly
             set_pseudo_timestep(&mut h, t, &x);
-            assert_eq!(g.distance_at(&h, t), 0.0);
+            assert_eq!(g.distance_at(&h, t), 0.0, "step {t}");
         }
         // incompatible statistics
         assert!(!g.is_compatible(&PseudoGreen::new(&cc, Sign::Bose, Complex::ZERO)));

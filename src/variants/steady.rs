@@ -218,30 +218,15 @@ mod tests {
     }
 
     #[test]
-    fn steady_array_elements() {
+    fn steady_function_elements() {
         let mut a = SteadyFunction::new(4, 2);
         let m = vec![Complex::ONE; 4];
         a.block_mut(FftDomain::Time, 0).copy_from_slice(&m);
         assert_eq!(a.block(FftDomain::Time, 0), &m[..]);
-        // copies on get and set, no aliasing
-        let mut x = a.block(FftDomain::Time, 0).to_vec();
-        x[0] = Complex::new(5.0, 0.0);
-        assert_eq!(a.block(FftDomain::Time, 0), &m[..]);
-        let mut m2 = m.clone();
-        m2[3] = Complex::new(7.0, 0.0);
-        assert_eq!(a.block(FftDomain::Time, 0)[3], Complex::ONE);
         // scalar
         let mut s = SteadyFunction::new(4, 1);
         s.block_mut(FftDomain::Time, 0)[0] = Complex::new(1.23, 4.56);
         assert_eq!(s.block(FftDomain::Time, 0)[0], Complex::new(1.23, 4.56));
-        // wrong sizes and out-of-range modes
-        assert!(panics(|| a
-            .block_mut(FftDomain::Time, 0)
-            .copy_from_slice(&[Complex::ONE])));
-        assert!(panics(|| a
-            .block_mut(FftDomain::Time, 0)
-            .copy_from_slice(&[Complex::ZERO; 9])));
-        assert!(panics(|| a.block(FftDomain::Time, 4)));
         // set_matrixelement
         let mut b = SteadyFunction::new(4, 2);
         for t in 0..4 {
@@ -269,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    fn steady_array_ops() {
+    fn steady_function_ops() {
         let mut a = SteadyFunction::new(4, 2);
         let mut b = SteadyFunction::new(4, 2);
         for t in 0..4 {
@@ -319,7 +304,7 @@ mod tests {
             Complex::new(3.0, 0.0),
         ];
         cc.left_multiply(&p, FftDomain::Time, false);
-        // C[3] = P * A[3]
+        // C[2] = P * A[2]
         let src = a.block(FftDomain::Time, 2).to_vec();
         let got = cc.block(FftDomain::Time, 2);
         for i in 0..2 {
@@ -330,7 +315,7 @@ mod tests {
         }
         let mut cc = a.clone();
         cc.right_multiply(&p, FftDomain::Time, true);
-        // C[2] = A[2] * P'
+        // C[1] = A[1] * P^dag
         let src = a.block(FftDomain::Time, 1).to_vec();
         let got = cc.block(FftDomain::Time, 1);
         for i in 0..2 {
@@ -354,7 +339,7 @@ mod tests {
             FftDomain::Time,
             false
         )));
-        // memset / zeros / memcpy / distance
+        // memset / zeros / distance
         a.memset(FftDomain::Freq, Complex::new(2.0, 0.0));
         assert!(a.freq.iter().all(|z| *z == Complex::new(2.0, 0.0)));
         a.zeros_domain(FftDomain::Time);
@@ -365,21 +350,13 @@ mod tests {
                 .chain(a.freq.iter())
                 .all(|z| *z == Complex::ZERO)
         );
-        let d = b.clone();
-        assert_eq!(d.time, b.time);
-        assert!(panics(|| a.incr(
-            &SteadyFunction::new(8, 2),
-            Complex::ONE,
-            FftDomain::Time
-        )));
-        assert_eq!(a.distance(&a, FftDomain::Time), 0.0);
         let mut e = SteadyFunction::new(4, 2);
         e.time[2 * 4 + 1] = Complex::new(3.0, 4.0);
         assert_eq!(e.distance(&SteadyFunction::new(4, 2), FftDomain::Time), 5.0);
     }
 
     #[test]
-    fn steady_herm_mat_elements_and_ops() {
+    fn steady_green_elements_and_ops() {
         let mut g = SteadyGreen::new(SteadyGrid::new(16, 0.1), 2);
         assert_eq!(g.ret.time.len(), 2 * 2 * 16);
         assert!(g.grid.nft == 16 && g.ret.size1 == 2);
@@ -431,18 +408,41 @@ mod tests {
         b.right_multiply(&mswap, FftDomain::Time, false);
         b.right_multiply(&mswap, FftDomain::Time, false);
         assert!(b.distance(&g, FftDomain::Time) < 1e-12);
+        // filling and zeroing act on both components of the domain only
         b.memset(FftDomain::Freq, Complex::ONE);
+        assert!(
+            b.ret
+                .freq
+                .iter()
+                .chain(b.les.freq.iter())
+                .all(|z| *z == Complex::ONE)
+        );
+        assert!(b.distance(&g, FftDomain::Time) < 1e-12);
         b.zeros_domain(FftDomain::Time);
+        assert!(
+            b.ret
+                .time
+                .iter()
+                .chain(b.les.time.iter())
+                .all(|z| *z == Complex::ZERO)
+        );
+        assert!(
+            b.ret
+                .freq
+                .iter()
+                .chain(b.les.freq.iter())
+                .all(|z| *z == Complex::ONE)
+        );
         b.zeros_domain(FftDomain::Freq);
         assert!(
             b.ret
                 .time
                 .iter()
+                .chain(b.les.time.iter())
+                .chain(b.ret.freq.iter())
                 .chain(b.les.freq.iter())
                 .all(|z| *z == Complex::ZERO)
         );
-        let cc = g.clone();
-        assert_eq!(cc.ret.time, g.ret.time);
         let mut c2 = g.clone();
         c2.set_matrixelement(0, 0, &g, 1, 1, FftDomain::Time);
         for t in 0..4 {
@@ -453,5 +453,35 @@ mod tests {
         }
         assert!(c2.is_compatible(&g));
         assert!(!c2.is_compatible(&SteadyGreen::new(SteadyGrid::new(8, 0.1), 2)));
+    }
+
+    #[test]
+    #[should_panic(expected = "does not match destination slice length")]
+    fn rejects_short_block_slice() {
+        let mut a = SteadyFunction::new(4, 2);
+        a.block_mut(FftDomain::Time, 0)
+            .copy_from_slice(&[Complex::ONE]);
+    }
+
+    #[test]
+    #[should_panic(expected = "does not match destination slice length")]
+    fn rejects_long_block_slice() {
+        let mut a = SteadyFunction::new(4, 2);
+        a.block_mut(FftDomain::Time, 0)
+            .copy_from_slice(&[Complex::ZERO; 9]);
+    }
+
+    #[test]
+    #[should_panic(expected = "out of 0..")]
+    fn rejects_mode_out_of_range() {
+        let a = SteadyFunction::new(4, 2);
+        let _ = a.block(FftDomain::Time, 4);
+    }
+
+    #[test]
+    #[should_panic(expected = "A and B must have the same size")]
+    fn rejects_incr_incompatible() {
+        let mut a = SteadyFunction::new(4, 2);
+        a.incr(&SteadyFunction::new(8, 2), Complex::ONE, FftDomain::Time);
     }
 }
