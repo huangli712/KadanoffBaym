@@ -307,8 +307,8 @@ mod tests {
         (c, g, sigma, h)
     }
 
-    /// Analytic free solution for Sigma = 0: G^M(tau) = -R diag(e^{tau
-    /// lambda} n_F(lambda)) R^dag with lambda = eigenvalues of mu*I - H.
+    /// For Sigma = 0 the Dyson equation returns the free solution:
+    /// `dyson_mat` agrees with `from_ham_mat`.
     #[test]
     fn sigma_zero_returns_from_ham_mat() {
         let (beta, mu) = (4.0f64, 0.0);
@@ -360,18 +360,8 @@ mod tests {
             MatsubaraMethod::Cg,
             MatsubaraMethod::Fourier,
         ] {
-            let (_c, mut g, sig, hh) = setup(64);
-            // copy sigma content
-            for _q in 0..sig.mat.raw().len() {
-                // rebuild identical sigma
-            }
-            let mut sig2 = sig.clone();
-            for m in 0..=(sig2.mat.ntau as i64) {
-                for q in 0..4 {
-                    sig2.mat.block_mut(m as usize)[q] = sigma.mat.block(m as usize)[q];
-                }
-            }
-            dyson_mat(&mut g, &sig2, mu, &hh, beta, 5, method, true, None, 1e-12);
+            let (_c, mut g, _sig, hh) = setup(64);
+            dyson_mat(&mut g, &sigma, mu, &hh, beta, 5, method, true, None, 1e-12);
             refs.push(g.mat.clone());
         }
         // fixpoint vs cg agree tightly

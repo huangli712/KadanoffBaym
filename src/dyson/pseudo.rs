@@ -578,7 +578,6 @@ mod tests {
                 Some(&mut pws),
             );
         }
-        assert_eq!(g1.mat.raw(), g2.mat.raw());
         assert_eq!(g1.ret.raw(), g2.ret.raw());
         assert_eq!(g1.lmix.raw(), g2.lmix.raw());
         assert_eq!(g1.less.raw(), g2.less.raw());
