@@ -425,12 +425,9 @@ fn check_payload(tc: i64, ndim1: usize, ndim2: usize, nrow: usize) -> Option<usi
 mod tests {
     use super::*;
 
-    use std::panic::catch_unwind;
-
     #[test]
-    fn moving_type_tree_and_construction() {
+    fn moving_sizes_and_flags() {
         let g = MovingGreen::new(4, 2, Sign::Fermi);
-        let _x = MovingGreenTimeStep::new(4, 2, 7, Sign::Fermi);
         let f = MovingTimeFunction::new(4, 2);
         assert_eq!(g.ret.raw().len(), 2 * 2 * 5 * 5);
         assert_eq!(g.less.raw().len(), 2 * 2 * 5 * 5);
@@ -443,9 +440,23 @@ mod tests {
             MovingGreen::new(4, 1, Sign::Bose).sign.as_i64(),
             Sign::Bose.as_i64()
         );
-        assert!(catch_unwind(|| MovingGreen::new(-1, 2, Sign::Fermi)).is_err());
-        assert!(catch_unwind(|| MovingGreen::new(3, 0, Sign::Fermi)).is_err());
-        // payload overflow
-        assert!(catch_unwind(|| MovingGreen::new(i64::MAX / 2, 2, Sign::Fermi)).is_err());
+    }
+
+    #[test]
+    #[should_panic(expected = "tc must be >= 0, got -1")]
+    fn rejects_negative_tc() {
+        let _ = MovingGreen::new(-1, 2, Sign::Fermi);
+    }
+
+    #[test]
+    #[should_panic(expected = "ndim must be >= 1, got 0")]
+    fn rejects_zero_size() {
+        let _ = MovingGreen::new(3, 0, Sign::Fermi);
+    }
+
+    #[test]
+    #[should_panic(expected = "moving payload overflow")]
+    fn rejects_payload_overflow() {
+        let _ = MovingGreen::new(i64::MAX / 2, 2, Sign::Fermi);
     }
 }
