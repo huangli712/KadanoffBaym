@@ -281,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn f_struct_constructors() {
+    fn contour_green_constructors() {
         // three objects on the same contour are equal
         let c = Contour::new(200, 1000, 2, 2, 5.0, 4.0);
         let f1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -297,7 +297,7 @@ mod tests {
 
     /// Total word count of the payload arithmetic.
     #[test]
-    fn release_memory_and_allocation_gate() {
+    fn green_payload_bytes() {
         // ntime = 1001, ntau = 401 points -> 1000/400, 2x2
         let c = Contour::new(1000, 400, 2, 2, 10.0, 4.0);
         let f = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
