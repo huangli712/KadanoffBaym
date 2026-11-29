@@ -1,16 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/types/steady.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the steady-state types
 //
-// The steady-state functions depend on the relative time only. They are
-// stored on a periodic grid of `Nft` points. The mode `m` (0-based,
-// used as the storage index here) corresponds to the
-// time `t_m = m h` for `m < Nft/2` and `t_m = (m - Nft) h` otherwise,
-// and to the frequency `omega_m` with `dw = pi/((Nft/2) h)`.
-//
-// The storage layout of `SteadyFunction` is `(size1, size2, Nft)` with the
-// mode running slowest, so that the orbital matrix of every mode is
-// contiguous and the Fourier transforms run along the last dimension.
 
 //!
 //! *Remarks* : *Steady-State Grid*
@@ -20,6 +13,11 @@
 //! corresponds to the time ``t_m = m h`` for ``m < N_{ft}/2``
 //! and ``t_m = (m - N_{ft}) h`` otherwise, and to the frequency ``\omega_m``
 //! with ``\Delta\omega = \pi/((N_{ft}/2) h) = 2\pi/(N_{ft} h)``.
+//!
+//! The storage layout of the steady-state functions is `(size1, size2, Nft)`,
+//! with the mode running slowest, so that the orbital matrix of every mode is
+//! contiguous and the Fourier transforms run along the last dimension.
+//!
 
 use std::f64::consts::PI;
 
@@ -28,7 +26,10 @@ use crate::complex::Complex;
 /// Domain of the steady-state data.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FftDomain {
+    /// Time domain.
     Time,
+
+    /// Frequency domain.
     Freq,
 }
 
@@ -48,12 +49,17 @@ pub struct SteadyGrid {
 
 impl SteadyGrid {
     /// Constructor with the frequency step `pi / ((Nft/2) h)`.
+    ///
+    /// `nft` is the number of grid points.
     pub fn new(nft: i64, h: f64) -> SteadyGrid {
         assert!(h > 0.0, "h must be positive, got {h}");
         SteadyGrid::new_full(nft, h, PI / ((nft / 2) as f64 * h))
     }
 
     /// Constructor with all three fields.
+    ///
+    /// `nft` is the number of grid points, `h` the time step and `dw` the
+    /// frequency step.
     pub fn new_full(nft: i64, h: f64, dw: f64) -> SteadyGrid {
         assert!(
             nft >= 4 && nft % 2 == 0,
@@ -125,10 +131,13 @@ impl SteadyGrid {
 /// steady-state grid. A plain numerical storage, not a contour function.
 #[derive(Clone)]
 pub struct SteadyFunction {
+    /// Number of grid points.
     pub nft: i64,
 
+    /// Number of rows of one block.
     pub size1: usize,
 
+    /// Number of columns of one block.
     pub size2: usize,
 
     /// Time data, the matrix of the mode `m` is `time[m*block..]`.
@@ -139,7 +148,8 @@ pub struct SteadyFunction {
 }
 
 impl SteadyFunction {
-    /// Constructor with zero time and frequency data.
+    /// Constructor with zero time and frequency data, `nft` blocks of
+    /// `size1 x size1`.
     pub fn new(nft: i64, size1: usize) -> SteadyFunction {
         assert!(nft >= 1, "Nft must be positive, got {nft}");
         assert!(size1 >= 1, "size1 must be positive, got {size1}");
@@ -154,6 +164,7 @@ impl SteadyFunction {
         }
     }
 
+    /// Number of elements of one block.
     fn block_len(&self) -> usize {
         self.size1 * self.size2
     }
@@ -208,13 +219,20 @@ impl SteadyFunction {
 /// relation `G^<(-t) = -G^<(t)^dagger` explicitly.
 #[derive(Clone)]
 pub struct SteadyGreen {
+    /// The grid.
     pub grid: SteadyGrid,
+
+    /// Retarded component.
     pub ret: SteadyFunction,
+
+    /// Lesser component.
     pub les: SteadyFunction,
 }
 
 impl SteadyGreen {
     /// Constructor with zero values.
+    ///
+    /// `grid` is the frequency-time grid and `size1` the block size.
     pub fn new(grid: SteadyGrid, size1: usize) -> SteadyGreen {
         let ret = SteadyFunction::new(grid.nft, size1);
         let les = SteadyFunction::new(grid.nft, size1);
@@ -230,21 +248,29 @@ impl SteadyGreen {
     }
 
     /// A copy of the retarded matrix at the mode `m`.
+    ///
+    /// `dom` is the domain of the modes.
     pub fn get_ret(&self, m: i64, dom: FftDomain) -> Vec<Complex> {
         self.ret.block(dom, m).to_vec()
     }
 
     /// A copy of the lesser matrix at the mode `m`.
+    ///
+    /// `dom` is the domain of the modes.
     pub fn get_les(&self, m: i64, dom: FftDomain) -> Vec<Complex> {
         self.les.block(dom, m).to_vec()
     }
 
     /// Copy the matrix `M` to the retarded component at the mode `m`.
+    ///
+    /// `dom` is the domain of the modes and `mm` the source matrix.
     pub fn set_ret(&mut self, m: i64, dom: FftDomain, mm: &[Complex]) {
         self.ret.block_mut(dom, m).copy_from_slice(mm);
     }
 
     /// Copy the matrix `M` to the lesser component at the mode `m`.
+    ///
+    /// `dom` is the domain of the modes and `mm` the source matrix.
     pub fn set_les(&mut self, m: i64, dom: FftDomain, mm: &[Complex]) {
         self.les.block_mut(dom, m).copy_from_slice(mm);
     }
@@ -262,6 +288,8 @@ mod tests {
 
     use std::f64::consts::FRAC_PI_2;
 
+    /// Times and frequencies of the storage modes follow the grid steps, also
+    /// after `set_h` and `set_dw`.
     #[test]
     fn steady_grid_time_freq_mapping() {
         let (nt, h1, h2, dw2) = (1000i64, 0.1f64, 0.01, 0.1);
@@ -301,6 +329,7 @@ mod tests {
         assert_eq!(g.freq_at(8), -8.0 * g.dw);
     }
 
+    /// The time and frequency data hold `nft` blocks of `size1 x size2`.
     #[test]
     fn steady_function_layout() {
         let a = SteadyFunction::new(16, 2);
@@ -309,6 +338,8 @@ mod tests {
         assert_eq!(a.freq.len(), 2 * 2 * 16);
     }
 
+    /// A block slice spans the orbital block of the mode and aliases the
+    /// storage.
     #[test]
     fn steady_function_block_slices() {
         let mut a = SteadyFunction::new(4, 2);
@@ -321,48 +352,56 @@ mod tests {
         assert_eq!(a.block(FftDomain::Time, 0)[3], Complex::ONE);
     }
 
+    /// A negative mode index is rejected.
     #[test]
     #[should_panic(expected = "freq_at: mode -1 out of 0..16")]
     fn rejects_negative_freq_index() {
         let _ = SteadyGrid::new(16, 0.25).freq_at(-1);
     }
 
+    /// A time index out of range is rejected.
     #[test]
     #[should_panic(expected = "time_at: mode 16 out of 0..16")]
     fn rejects_time_index_out_of_range() {
         let _ = SteadyGrid::new(16, 0.25).time_at(16);
     }
 
+    /// An odd number of grid points is rejected.
     #[test]
     #[should_panic(expected = "Nft must be an even number >= 4, got 15")]
     fn rejects_odd_size() {
         let _ = SteadyGrid::new(15, 0.1);
     }
 
+    /// A number of grid points below 4 is rejected.
     #[test]
     #[should_panic(expected = "Nft must be an even number >= 4, got 2")]
     fn rejects_size_below_minimum() {
         let _ = SteadyGrid::new(2, 0.1);
     }
 
+    /// A zero time step is rejected.
     #[test]
     #[should_panic(expected = "h must be positive, got 0")]
     fn rejects_zero_step() {
         let _ = SteadyGrid::new(16, 0.0);
     }
 
+    /// A negative time step is rejected.
     #[test]
     #[should_panic(expected = "h must be positive, got -1")]
     fn rejects_negative_step() {
         let _ = SteadyGrid::new(16, 0.25).set_h(-1.0);
     }
 
+    /// A zero frequency step is rejected.
     #[test]
     #[should_panic(expected = "dw must be positive, got 0")]
     fn rejects_zero_freq_step() {
         let _ = SteadyGrid::new(16, 0.25).set_dw(0.0);
     }
 
+    /// A mode index out of range is rejected.
     #[test]
     #[should_panic(expected = "out of 0..")]
     fn rejects_mode_out_of_range() {

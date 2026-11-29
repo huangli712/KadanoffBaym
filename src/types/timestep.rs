@@ -1,9 +1,12 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/types/timestep.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : single-timestep Green's function
+//
 
 //!
-//! *Remarks* : *Full Contour-Ordered Green's Functions at Given Time Step `tstp`*
+//! *Remarks* : *Contour-Ordered Green's Function at a Given Time Step*
 //!
 //! In general, it can be viewed as a slice of the contour-ordered Green's
 //! function at time axis. It includes four independent components.
@@ -23,19 +26,39 @@ use crate::types::{Contour, LessComp, LmixComp, MatComp, RetComp, Sign};
 /// ret and less triangles up to `tstp`, and the lmix row of `tstp`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GreenTimeStep {
+    /// Particle statistics.
     pub sign: Sign,
+
+    /// The time step of the object, `0..=nt`.
     pub tstp: usize,
+
+    /// Number of imaginary time intervals `ntau`.
     pub ntau: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Matsubara component, `ntau + 1` blocks.
     pub mat: MatComp,
+
+    /// Retarded triangle of the rows `0..=tstp`.
     pub ret: RetComp,
+
+    /// Left-mixing row `tstp`.
     pub lmix: LmixComp,
+
+    /// Lesser triangle of the columns `0..=tstp`.
     pub less: LessComp,
 }
 
 impl GreenTimeStep {
-    /// Standard constructor.
+    /// Constructor at the time step `tstp` (`0..=c.nt`), every element set to
+    /// `v`.
+    ///
+    /// `sign` is the statistics (`Sign::Fermi` or `Sign::Bose`).
     pub fn new(c: &Contour, tstp: i64, sign: Sign, v: Complex) -> GreenTimeStep {
         assert!(
             (0..=c.nt).contains(&tstp),
@@ -62,6 +85,7 @@ impl GreenTimeStep {
 mod tests {
     use super::*;
 
+    /// The block counts of the four components.
     #[test]
     fn timestep_object_sizes() {
         let c = Contour::new(3, 4, 2, 2, 1.0, 2.0);
@@ -73,6 +97,8 @@ mod tests {
         assert_eq!(f.lmix.nblocks(), 5); // single row
     }
 
+    /// Objects at the same time step are equal; objects at different time steps
+    /// are not.
     #[test]
     fn timestep_constructors() {
         // v1..v3 equal at tstp = 200, e5/e6 equal at 0, and the two
@@ -90,9 +116,11 @@ mod tests {
         assert!(!v1.equal(&e5));
     }
 
+    /// Statistics, time step and block shape are stored, and two such objects
+    /// are compatible.
     #[test]
     fn timestep_fields() {
-        // 1-based tstp = 101 is the 0-based row tstp = 100
+        // a rectangular 2 x 3 object at the time step 100
         let c = Contour::new(100, 50, 2, 3, 5.0, 4.0);
         let f1 = GreenTimeStep::new(&c, 100, Sign::Fermi, Complex::ZERO);
         let f2 = GreenTimeStep::new(&c, 100, Sign::Fermi, Complex::ZERO);

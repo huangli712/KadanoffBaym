@@ -1,6 +1,7 @@
 //
-// Project : 苏堤
+// Project : SuDi (苏堤)
 // File    : src/types/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Green's-function container types: contour, storage
 //           layout, and the four flavors (standard, moving,
 //           steady-state, pseudo-particle) with their views
