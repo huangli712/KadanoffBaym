@@ -494,14 +494,21 @@ mod tests {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     fn df_fill(
         a: &mut ContourGreen,
         acc: &mut ContourGreen,
         h: f64,
         fr: &Poly2,
         fl: &Poly2,
-        fm: &Poly2,
         fx: &Poly2,
         hv: f64,
     ) {
@@ -522,17 +529,9 @@ mod tests {
                     .copy_from_slice(&neg_adj(&fl.f(j as f64 * h, i as f64 * h)));
             }
         }
-        for i in 0..=nt {
-            for m in 0..=ntau {
-                let v = fm.f(i as f64 * h, m as f64 * hv);
-                a.lmix_raw_block_mut(i, m).copy_from_slice(&v);
-                acc.lmix_raw_block_mut(i, m).copy_from_slice(&v);
-            }
-        }
         for m in 0..=ntau {
             let v = fx.f(m as f64 * hv, 0.0);
             a.mat_raw_block_mut(m).copy_from_slice(&v);
-            acc.mat_raw_block_mut(m).copy_from_slice(&v);
         }
     }
 
@@ -576,7 +575,7 @@ mod tests {
     fn max_blk_err(err: f64, got: &[Complex], want: &[Complex]) -> f64 {
         got.iter()
             .zip(want)
-            .fold(err, |e, (g, w)| e.max((*g - *w).abs()))
+            .fold(err, |e, (g, w)| nan_max(e, (*g - *w).abs()))
     }
 
     #[test]
@@ -609,14 +608,14 @@ mod tests {
         let a = oscillating(nt, 8, eps, dt, 4.0);
         let mut da = a.clone();
         let integ = Integrator::new(3);
-        // interior points of a row
+        // every column of an interior row: with i >= k + 1 the start-up
+        // weights are not used, and the columns next to the diagonal read
+        // the hermitian-conjugate partner (here `a` itself)
         let i = 20i64;
         for j in 0..=i {
             deriv1_element(i, j, &mut da, &a, None, &integ, dt);
         }
-        // skip the first few columns (startup corrections touch Acc
-        // regions we did not fill consistently here)
-        for j in 5..=i {
+        for j in 0..=i {
             let want = a.get_ret(i, j, 0, 0).scale(eps);
             let got = da.get_ret(i, j, 0, 0);
             assert!((got - want).abs() < 5e-5, "j={j}: {got} vs {want}");
@@ -638,9 +637,8 @@ mod tests {
                 let mut acc = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
                 let fr = Poly2::new(k as usize, nel, 0x1234 + k as u64);
                 let fl = Poly2::new(k as usize, nel, 0x2345 + k as u64);
-                let fm = Poly2::new(k as usize, nel, 0x3456 + k as u64);
                 let fx = Poly2::new(k as usize + 1, nel, 0x4567 + k as u64);
-                df_fill(&mut a, &mut acc, h, &fr, &fl, &fm, &fx, hv);
+                df_fill(&mut a, &mut acc, h, &fr, &fl, &fx, hv);
 
                 // left derivative of every ret/less element and of the
                 // Matsubara component
@@ -756,8 +754,8 @@ mod tests {
                     let dr = DenseMat::from_vec(2, 2, da.ret_raw_block(i, j).to_vec());
                     let drr = DenseMat::from_vec(2, 2, db.ret_raw_block(i, j).to_vec());
                     for q in 0..4 {
-                        err = err.max((dm_at(&dr, q) - dm_at(&want_l, q)).abs());
-                        err = err.max((dm_at(&drr, q) - dm_at(&want_r, q)).abs());
+                        err = nan_max(err, (dm_at(&dr, q) - dm_at(&want_l, q)).abs());
+                        err = nan_max(err, (dm_at(&drr, q) - dm_at(&want_r, q)).abs());
                     }
                 }
                 for j in i..=nt {
@@ -767,8 +765,8 @@ mod tests {
                     let dl = DenseMat::from_vec(2, 2, da.less_raw_block(i, j).to_vec());
                     let dlr = DenseMat::from_vec(2, 2, db.less_raw_block(i, j).to_vec());
                     for q in 0..4 {
-                        err = err.max((dm_at(&dl, q) - dm_at(&want_ll, q)).abs());
-                        err = err.max((dm_at(&dlr, q) - dm_at(&want_lr, q)).abs());
+                        err = nan_max(err, (dm_at(&dl, q) - dm_at(&want_ll, q)).abs());
+                        err = nan_max(err, (dm_at(&dlr, q) - dm_at(&want_lr, q)).abs());
                     }
                 }
             }
@@ -826,10 +824,20 @@ mod tests {
                 deriv1_element(tstp, j, &mut da, &a, Some(&acc), &integ, h);
                 deriv2_element(tstp, j, &mut db, &a, Some(&acc), &integ, h);
             }
-            // the target row and column were written
+            // every block of the target row and column was written
             for d in [&da, &db] {
-                assert!(d.ret_raw_block(tstp, 0).iter().any(|z| *z != sentinel));
-                assert!(d.less_raw_block(tstp, tstp).iter().any(|z| *z != sentinel));
+                for j in 0..=tstp {
+                    assert!(
+                        d.ret_raw_block(tstp, j).iter().all(|z| *z != sentinel),
+                        "ret ({tstp}, {j})"
+                    );
+                }
+                for j in tstp..=nt {
+                    assert!(
+                        d.less_raw_block(tstp, j).iter().all(|z| *z != sentinel),
+                        "less ({tstp}, {j})"
+                    );
+                }
             }
             // everything else keeps the sentinel
             for d in [&da, &db] {
@@ -863,12 +871,15 @@ mod tests {
             }
             let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
             deriv1_matsubara(&mut da, &a, &integ, 1.0);
-            assert!(
-                da.mat
-                    .raw()
-                    .iter()
-                    .all(|z| z.re.is_finite() && z.im.is_finite())
-            );
+            // -d/dtau of (m + 1)^2 on the grid tau_m = m / (2k + 1)
+            for m in 0..=c.ntau {
+                let want = Complex::new(-2.0 * (m + 1) as f64 * (2 * k + 1) as f64, 0.0);
+                assert!(
+                    (da.get_mat(m, 0, 0) - want).abs() < 1e-9,
+                    "k={k} m={m}: {} vs {want}",
+                    da.get_mat(m, 0, 0)
+                );
+            }
         }
         // NOTE (deviation): the original test suite also asserts that using the output
         // object as input A or Acc is rejected. In safe Rust the aliased call

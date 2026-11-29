@@ -147,7 +147,11 @@ fn extrapolation_weights_order(k: i64) -> Vec<f64> {
         .map(|l| {
             // C(k + 1, l + 1) by the multiplicative formula
             let c = (1..=l + 1).fold(1i64, |acc, t| acc * (k + 2 - t) / t);
-            if l % 2 == 0 { c as f64 } else { -(c as f64) }
+            if l % 2 == 0 {
+                c as f64
+            } else {
+                -(c as f64)
+            }
         })
         .collect()
 }
@@ -517,6 +521,7 @@ mod tests {
         // constant is extrapolated exactly
         for k in 0..=5i64 {
             let p = extrapolation_weights_order(k);
+            assert_eq!(p.len(), (k + 1) as usize, "k = {k}");
             let n = k + 1;
             let mut c = 1i64;
             for (l, pl) in p.iter().enumerate() {
@@ -880,6 +885,8 @@ mod tests {
                 }
                 out
             };
+            // less carries a different polynomial, so a ret/less mix-up shows
+            let ql = |t: f64, s: f64| q(t + 0.3, s - 0.2);
             // every row i (time t_i) stores Q(t_i, t_i - j h): block j is
             // the fixed relative time j h
             let mut g = seeded(tc, d);
@@ -887,6 +894,8 @@ mod tests {
                 let t_i = t_row1 - (i - 1) as f64 * h;
                 let row: Vec<Complex> = (0..=tc).flat_map(|j| q(t_i, t_i - j as f64 * h)).collect();
                 g.ret.mrow_mut(i).copy_from_slice(&row);
+                let row: Vec<Complex> =
+                    (0..=tc).flat_map(|j| ql(t_i, t_i - j as f64 * h)).collect();
                 g.less.mrow_mut(i).copy_from_slice(&row);
             }
             let sentinel = vec![Complex::new(7.0, -7.0); (tc + 1) as usize * b];
@@ -897,16 +906,20 @@ mod tests {
             let mut sws = MovingStageWorkspace::new(order.max(1), tc, d);
             extrapolate_timestep_moving(&mut g, order, &mut sws);
 
-            for (lead, old) in [
-                (g.ret.mrow(0), before.ret.mrow(1)),
-                (g.less.mrow(0), before.less.mrow(1)),
+            for (lead, old, less) in [
+                (g.ret.mrow(0), before.ret.mrow(1), false),
+                (g.less.mrow(0), before.less.mrow(1), true),
             ] {
                 for j in 0..=tc {
                     let got = &lead[j as usize * b..(j as usize + 1) * b];
                     if order == 0 {
                         assert_eq!(got, &old[j as usize * b..(j as usize + 1) * b]);
                     } else {
-                        let want = q(t_new, t_new - j as f64 * h);
+                        let want = if less {
+                            ql(t_new, t_new - j as f64 * h)
+                        } else {
+                            q(t_new, t_new - j as f64 * h)
+                        };
                         for (x, y) in got.iter().zip(&want) {
                             assert!((*x - *y).abs() < 1e-10, "order {order} j {j}");
                         }
