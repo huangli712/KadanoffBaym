@@ -266,6 +266,12 @@ mod tests {
         assert_eq!(dst.get_lmix(1, 2, 0, 0), Complex::new(1012.0, 0.0));
         // untouched element stays zero
         assert_eq!(dst.get_mat(1, 1, 1), Complex::new(0.0, 0.0));
+
+        // a zone covering the whole 2x2 orbital block copies everything
+        let (src, mut dst) = two_greens();
+        let cz = CopyZone::square(0, 0, 2);
+        elemcpy_green(cz, &src, cz, &mut dst);
+        assert!(dst.equal(&src));
     }
 
     #[test]
@@ -374,11 +380,10 @@ mod tests {
                 assert_eq!(d, s, "lmix ({m}) pair {k}");
             }
         }
-        assert!(
-            dst.ret_raw_block(tstp - 1, 0)
-                .iter()
-                .all(|z| *z == sentinel)
-        );
+        assert!(dst
+            .ret_raw_block(tstp - 1, 0)
+            .iter()
+            .all(|z| *z == sentinel));
         assert!(dst.mat_raw_block(0).iter().all(|z| *z == sentinel));
         // Matsubara version
         elemcpy_green_map_at(MATSUBARA, &r1, &c1, &src, &r2, &c2, &mut dst);
@@ -420,7 +425,7 @@ mod tests {
         let mut ga = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         from_ham(&mut ga, 0.0, &a, beta, h);
 
-        // test 1: 2x2 submatrix (1-based indices -> 0-based)
+        // the leading 2x2 orbital block
         let i1 = [0i64, 0, 1, 1];
         let i2 = [0i64, 1, 0, 1];
         let j1 = [0i64, 0, 1, 1];

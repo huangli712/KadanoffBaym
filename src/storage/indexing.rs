@@ -477,14 +477,28 @@ mod tests {
     #[test]
     fn gtr_and_adv_blocks() {
         let mut g = mk_green();
-        g.set_ret(2, 1, 0, 0, Complex::new(1.0, 0.0));
-        g.set_less(1, 2, 0, 0, Complex::new(0.25, 0.5));
-        // gtr(1,2) = less(1,2) + ret(1,2)[fallback]
-        let gtr = g.gtr_block(1, 2);
-        let ret_fb = -(g.ret_block(2, 1).get(0, 0));
-        assert_eq!(gtr.get(0, 0), Complex::new(0.25, 0.5) + ret_fb);
-        // adv(1,2) = ret(2,1)†
-        let adv = g.adv_block(1, 2);
-        assert_eq!(adv.get(0, 0), Complex::new(1.0, 0.0));
+        // an off-diagonal complex element of the stored ret(2, 1)
+        let r = Complex::new(0.25, -0.5);
+        let l = Complex::new(0.75, 0.25);
+        g.set_ret(2, 1, 0, 1, r);
+        g.set_less(1, 2, 1, 0, l);
+        // gtr(1,2) = less(1,2) + ret(1,2), the fallback ret(1,2) = -[ret(2,1)]^dagger
+        assert_eq!(g.gtr_block(1, 2).get(1, 0), l - r.conj());
+        // adv(1,2) = [ret(2,1)]^dagger
+        assert_eq!(g.adv_block(1, 2).get(1, 0), r.conj());
+        assert_eq!(g.adv_block(1, 2).get(0, 1), Complex::ZERO);
+    }
+
+    #[test]
+    fn timestep_derived_views() {
+        let c = Contour::new(100, 50, 2, 3, 5.0, 4.0);
+        let mut f = GreenTimeStep::new(&c, 100, Sign::Fermi, Complex::ZERO);
+        f.set_mat(3, 1, 2, Complex::new(0.5, 0.0));
+        // matminus(n) = -mat(ntau - n) for fermions
+        assert_eq!(f.get_matminus(50 - 3, 1, 2), Complex::new(-0.5, 0.0));
+        f.set_ret(100, 7, 0, 2, Complex::new(1.0, 2.0));
+        // adv(7, 100) = [ret(100, 7)]^dagger
+        let adv = f.adv_block(7, 100);
+        assert_eq!(adv.get(2, 0), Complex::new(1.0, -2.0));
     }
 }
