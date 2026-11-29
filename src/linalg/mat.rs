@@ -380,10 +380,14 @@ mod tests {
         let at = a.adjoint();
         assert_eq!((at.nrows(), at.ncols()), (3, 1));
         assert_eq!(at.get(2, 0), Complex::new(0.0, -1.0));
-        // adjoint_into roundtrip
+        // adjoint_into writes the full adjoint
         let mut out = DenseMat::zeros_shape(2, 3);
         b.adjoint_into(&mut out);
-        assert_eq!(out.get(0, 1), b.get(1, 0).conj());
+        for i in 0..2 {
+            for j in 0..3 {
+                assert_eq!(out.get(i, j), b.get(j, i).conj());
+            }
+        }
     }
 
     #[test]
@@ -428,9 +432,17 @@ mod tests {
         let mut a = m2();
         let b = a.clone();
         a.scale(2.0);
-        assert!((a.get(0, 0) - Complex::new(2.0, 2.0)).abs() < 1e-15);
+        for i in 0..2 {
+            for j in 0..2 {
+                assert_eq!(a.get(i, j), b.get(i, j) * Complex::new(2.0, 0.0));
+            }
+        }
         a.axpy(-0.5, &b);
-        assert!((a.get(0, 0) - Complex::new(1.5, 1.5)).abs() < 1e-15);
+        for i in 0..2 {
+            for j in 0..2 {
+                assert_eq!(a.get(i, j), b.get(i, j) * Complex::new(1.5, 0.0));
+            }
+        }
         // fro norm of identity 2x2 = sqrt(2)
         assert!((DenseMat::identity(2).fro_norm() - 2.0f64.sqrt()).abs() < 1e-15);
         let h = DenseMat::from_rows(&[
@@ -446,7 +458,7 @@ mod tests {
         a.set_from(&m2());
         assert_eq!(a, m2());
         let id = DenseMat::identity(2);
-        assert!((id.mat_mul(&a).get(1, 0) - a.get(1, 0)).abs() < 1e-16);
-        assert!((a.mat_mul(&id).fro_norm() - a.fro_norm()).abs() < 1e-15);
+        assert_eq!(id.mat_mul(&a), a);
+        assert_eq!(a.mat_mul(&id), a);
     }
 }
