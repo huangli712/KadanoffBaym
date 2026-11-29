@@ -17,17 +17,18 @@ use kadanoffbaym::dyson::{dyson_mat, dyson_start, dyson_timestep_ws};
 use kadanoffbaym::math::extrapolate_timestep;
 use kadanoffbaym::observables::density;
 
-use util::ExampleConfig;
+use eutil::ExampleConfig;
 
-use util::{
+use eutil::{
     bethe_lattice_equilibrium, contour_params, example_outdir, iterate_bootstrap,
     load_example_config, matsubara_step, parse_example_args, solver_params, write_table,
 };
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod eutil;
 
 pub(crate) const MODEL_KEYS: [&str; 2] = ["U0", "U1"];
 

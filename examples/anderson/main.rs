@@ -6,8 +6,8 @@
 //   cargo run --example anderson -- examples/anderson/anderson.toml
 //
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod eutil;
 
 use std::fs::File;
 use std::io::Write;
@@ -29,9 +29,11 @@ use kadanoffbaym::equilibrium::from_dos_steady;
 use kadanoffbaym::fourier::integral_transform_to_freq;
 use kadanoffbaym::observables::steady_density;
 
-use util::{fmt_e12, get_f64, get_i64, get_str, load_toml_config, ness_outdir, write_ness_gf};
+use eutil::{fmt_e12, get_f64, get_i64, get_str, load_toml_config, ness_outdir, write_ness_gf};
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::Sign;
 
 /// Smooth box density of states of the leads,
 /// `A(w) = 1/[pi (1 + e^{nu (w - wc)}) (1 + e^{-nu (wc + w)})]`.

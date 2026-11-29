@@ -6,8 +6,8 @@
 //   cargo run --release --example bench_dyson [-- --nt 500 --ktau 200 --dim 2]
 //
 
-#[path = "../util/mod.rs"]
-mod util;
+#[path = "util/mod.rs"]
+mod eutil;
 use std::time::Instant;
 
 use kadanoffbaym::dyson::DysonWorkspace;
@@ -16,8 +16,10 @@ use kadanoffbaym::weights::Integrator;
 use kadanoffbaym::dyson::{dyson_start, dyson_timestep_ws};
 use kadanoffbaym::equilibrium::from_ham;
 
-use util::arg_or_default;
-use util::prelude::*;
+use eutil::arg_or_default;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign, TimeFunction};
 
 fn main() {
     let nt = arg_or_default("--nt", 500);

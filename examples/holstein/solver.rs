@@ -14,8 +14,8 @@ use kadanoffbaym::equilibrium::from_mat_k;
 use kadanoffbaym::math::extrapolate_timestep;
 use kadanoffbaym::observables::density;
 
+use super::eutil::SolverParams;
 use super::model::{HolsteinPhonon, MatsubaraStage};
-use super::util::SolverParams;
 
 use super::model::{
     hybridization, hybridization_self_energy, migdal_self_energy, migdal_start,
@@ -24,9 +24,9 @@ use super::model::{
 use super::nambu::{
     migdal_self_energy_nambu, migdal_start_nambu, umigdal_self_energy_nambu, umigdal_start_nambu,
 };
-use super::util::add_green_step;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{ContourGreen, MATSUBARA, TimeFunction};
 
 /// The self-energy of one model and approximation.
 #[derive(Clone, Copy)]
@@ -144,7 +144,7 @@ pub(crate) fn matsubara_loop(
             &mut l.g, &l.hs, 0.0, &l.h0, l.beta, l.k, meth, true, None, 1e-12,
         );
         l.g.smul_at(MATSUBARA, Complex::new(0.5, 0.0));
-        add_green_step(&mut l.g, &l.g_old, MATSUBARA, Complex::new(0.5, 0.0));
+        l.g.incr_scaled_at(MATSUBARA, &l.g_old, Complex::new(0.5, 0.0));
         if l.dmft {
             hybridization(0, &mut l.hyb, &l.g, &l.jf);
         }

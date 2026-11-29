@@ -6,8 +6,8 @@
 //   cargo run --release --example bench_vie2 [-- --nt 500 --ktau 200 --dim 2 --k 5]
 //
 
-#[path = "../util/mod.rs"]
-mod util;
+#[path = "util/mod.rs"]
+mod eutil;
 use std::time::Instant;
 
 use kadanoffbaym::base::MatsubaraMethod;
@@ -16,9 +16,11 @@ use kadanoffbaym::weights::Integrator;
 
 use kadanoffbaym::vie2::{vie2_mat, vie2_start, vie2_timestep_ws};
 
-use util::{arg_or_default, prand};
+use eutil::arg_or_default;
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::math::rng::rand_c64_scaled;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 fn main() {
     let nt = arg_or_default("--nt", 500);
@@ -37,9 +39,9 @@ fn main() {
     for m in 0..=ntau as usize {
         for i in 0..d {
             for j in 0..d {
-                let v = 0.05 * prand(&mut seed);
+                let v = 0.05 * rand_c64_scaled(&mut seed, 1.0);
                 f.set_mat(m as i64, i, j, v);
-                let w = prand(&mut seed);
+                let w = rand_c64_scaled(&mut seed, 1.0);
                 q.set_mat(m as i64, i, j, w);
             }
         }
@@ -48,10 +50,10 @@ fn main() {
         for m in 0..=n {
             for i in 0..d {
                 for j in 0..d {
-                    let v = 0.05 * prand(&mut seed);
+                    let v = 0.05 * rand_c64_scaled(&mut seed, 1.0);
                     f.set_ret(n, m, i, j, v);
                     f.set_less(m, n, i, j, v);
-                    let w = prand(&mut seed);
+                    let w = rand_c64_scaled(&mut seed, 1.0);
                     q.set_ret(n, m, i, j, w);
                     q.set_less(m, n, i, j, w);
                 }
@@ -60,9 +62,9 @@ fn main() {
         for m in 0..=ntau {
             for i in 0..d {
                 for j in 0..d {
-                    let v = 0.05 * prand(&mut seed);
+                    let v = 0.05 * rand_c64_scaled(&mut seed, 1.0);
                     f.set_lmix(n, m, i, j, v);
-                    let w = prand(&mut seed);
+                    let w = rand_c64_scaled(&mut seed, 1.0);
                     q.set_lmix(n, m, i, j, w);
                 }
             }

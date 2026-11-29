@@ -24,10 +24,11 @@ use kadanoffbaym::variants::{
 use super::steady_state::SteadyStateResult;
 
 use super::bethe_trunc::{moving_density, update_kernel, update_selfenergy};
+use super::eutil::{fmt_e12, get_f64, get_i64, get_str, load_toml_config, ness_outdir};
 use super::steady_state::run_steady_state;
-use super::util::{fmt_e12, get_f64, get_i64, get_str, load_toml_config, ness_outdir};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{MATSUBARA, Sign, TimeFunction};
 
 /// One propagation record.
 pub(crate) struct TruncStep {

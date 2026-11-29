@@ -22,11 +22,13 @@ use kadanoffbaym::equilibrium::from_dos_steady;
 use kadanoffbaym::fourier::integral_transform_to_freq;
 use kadanoffbaym::observables::steady_density;
 
-use super::util::{
+use super::eutil::{
     fmt_e12, get_f64, get_i64, get_str, load_toml_config, ness_iter_row, ness_outdir, write_ness_gf,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::Sign;
 
 /// The result of `run_steady_state`.
 pub(crate) struct SteadyStateResult {

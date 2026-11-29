@@ -14,13 +14,12 @@ use kadanoffbaym::convolution::{bubble1, bubble2, conv_mat, convolution_timestep
 use kadanoffbaym::equilibrium::green_single_pole;
 use kadanoffbaym::vie2::{vie2_mat, vie2_start, vie2_timestep, vie2_timestep_ws};
 
-use super::util::ExampleConfig;
+use super::eutil::ExampleConfig;
 
-use super::util::{
-    add_green_step, contour_params, example_outdir, load_tvector, matsubara_step, zero_green_step,
-};
+use super::eutil::{contour_params, example_outdir, load_tvector, matsubara_step};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 /// Phonon propagators and work space.
 pub(crate) struct HolsteinPhonon {
@@ -174,7 +173,7 @@ fn convolve_step(
     h: f64,
     ws: &mut ConvWorkspace,
 ) {
-    zero_green_step(c, matsubara_step(n));
+    c.smul_at(matsubara_step(n), Complex::ZERO);
     convolution_timestep(
         matsubara_step(n),
         c,
@@ -446,7 +445,7 @@ pub(crate) fn hybridization_self_energy(
     sigma: &ContourGreen,
 ) {
     hs.memcpy_from_at(matsubara_step(n), hyb);
-    add_green_step(hs, sigma, matsubara_step(n), Complex::ONE);
+    hs.incr_scaled_at(matsubara_step(n), sigma, Complex::ONE);
 }
 
 /// Values of a drive at the KB time steps (my time steps).

@@ -26,14 +26,15 @@ use kadanoffbaym::variants::{
 };
 
 use super::chain::scalar_second_born_self_energy;
-use super::util::TomlValue;
+use super::eutil::TomlValue;
 
-use super::util::{
-    add_green_step, bethe_lattice_equilibrium, get_f64, get_i64, get_str, load_toml_config,
-    matsubara_step, ness_outdir, parse_toml_file,
+use super::eutil::{
+    bethe_lattice_equilibrium, get_f64, get_i64, get_str, load_toml_config, matsubara_step,
+    ness_outdir, parse_toml_file,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 /// The parameters of the truncated examples .
 pub(crate) struct TruncatedParams {
@@ -132,7 +133,7 @@ pub(crate) fn load_params(cfgfile: &str) -> Result<TruncatedParams, String> {
 /// Kernel `K = Sigma + G` at the KB time step `tstp` (full).
 fn update_bethe_kernel(tstp: i64, k: &mut ContourGreen, sigma: &ContourGreen, g: &ContourGreen) {
     k.memcpy_from_at(matsubara_step(tstp), sigma);
-    add_green_step(k, g, matsubara_step(tstp), Complex::ONE);
+    k.incr_scaled_at(matsubara_step(tstp), g, Complex::ONE);
 }
 
 /// Full Kadanoff-Baym start : the

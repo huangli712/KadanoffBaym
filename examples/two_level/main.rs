@@ -23,12 +23,14 @@ use kadanoffbaym::dyson::{dyson_mat, dyson_start, dyson_timestep_ws};
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::vie2::{vie2_mat, vie2_start, vie2_timestep_ws};
 
-use util::{get_f64, get_i64, load_toml_config, matsubara_step};
+use eutil::{get_f64, get_i64, load_toml_config, matsubara_step};
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod eutil;
 
 /// Matsubara Dyson equation of a single level `eps1` coupled to a second
 /// level `eps2` (hopping `i lambda`), solved by embedding; the 1 x 1

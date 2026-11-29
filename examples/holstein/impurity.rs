@@ -12,21 +12,23 @@ use kadanoffbaym::dyson::{dyson_mat, dyson_start, dyson_timestep_ws};
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::observables::{correlation_energy, density};
 
+use super::eutil::ExampleConfig;
 use super::model::Couplings;
 use super::solver::{Kernels, Loop, MeanField};
-use super::util::ExampleConfig;
 
 use super::energy::{phonon_energy_classical, phonon_energy_quantum, phonon_momentum};
+use super::eutil::{
+    contour_params, load_example_config, parse_example_args, solver_params, write_table,
+};
 use super::model::{
     check_model, couplings, drive_series, hybridization, new_phonon, obs_path, phonon_displacement,
     scalar_time_function,
 };
 use super::solver::{bootstrap_loop, matsubara_loop, propagate};
-use super::util::{
-    contour_params, load_example_config, parse_example_args, solver_params, write_table,
-};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 pub(crate) const APPROXIMATIONS: [&str; 2] = ["Migdal", "uMig"];
 

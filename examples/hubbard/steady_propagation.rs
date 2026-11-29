@@ -21,12 +21,13 @@ use kadanoffbaym::math::extrapolate_timestep;
 use kadanoffbaym::observables::{density, steady_density};
 
 use super::chain::scalar_second_born_self_energy;
-use super::util::{
-    add_green_step, bethe_lattice_equilibrium, fmt_e12, get_f64, get_i64, get_str,
-    load_toml_config, matsubara_step, ness_outdir,
+use super::eutil::{
+    bethe_lattice_equilibrium, fmt_e12, get_f64, get_i64, get_str, load_toml_config,
+    matsubara_step, ness_outdir,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 /// Read the parameters, run the propagation, and write the results.
 pub(crate) fn run_propagation(cfgfile: &str) -> Result<(), String> {
@@ -82,7 +83,7 @@ pub(crate) fn run_propagation(cfgfile: &str) -> Result<(), String> {
     // K = Sigma + G at the time step tstp
     let kernel = |sigma: &ContourGreen, g: &ContourGreen, k: &mut ContourGreen, t: i64| {
         k.memcpy_from_at(t, sigma);
-        add_green_step(k, g, t, Complex::ONE);
+        k.incr_scaled_at(t, g, Complex::ONE);
     };
 
     let mut ferr = File::create(format!("{dir}/{prefix}_errors.dat")).map_err(|e| e.to_string())?;

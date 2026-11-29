@@ -10,12 +10,12 @@ use std::env::args;
 use std::process::exit;
 mod bethe;
 mod energy;
+#[path = "../util/mod.rs"]
+mod eutil;
 mod impurity;
 mod model;
 mod nambu;
 mod solver;
-#[path = "../../util/mod.rs"]
-mod util;
 
 fn main() {
     let mut args: Vec<String> = args().skip(1).collect();

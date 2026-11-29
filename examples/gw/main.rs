@@ -27,15 +27,14 @@ use kadanoffbaym::math::extrapolate_timestep_of_order;
 use kadanoffbaym::observables::{correlation_energy, density};
 use kadanoffbaym::vie2::vie2_timestep_singular;
 
-use util::{
-    add_green_step, fmt_e12, get_f64, get_i64, get_str, load_toml_config, matsubara_step,
-    ness_outdir, zero_green_step,
-};
+use eutil::{fmt_e12, get_f64, get_i64, get_str, load_toml_config, matsubara_step, ness_outdir};
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod eutil;
 
 /// The parameters of the GW example.
 #[derive(Clone)]
@@ -436,11 +435,11 @@ fn gw_iteration(n: i64, iter: i64, st: &mut GwState) -> (f64, f64) {
         // GW self-energy: Sigma_k = sum_q w_q i G_{k-q} W_q (Bubble2);
         // a local work object avoids aliasing kps[j] with kps[kq]
         let mut acc = st.kps[j].sigma.clone();
-        zero_green_step(&mut acc, matsubara_step(n));
+        acc.smul_at(matsubara_step(n), Complex::ZERO);
         let mut work = st.kps[j].sigma.clone();
         for q in 0..st.lat.nk {
             let kq = st.lat.add_kpoints(j as i64, 1, q, -1);
-            zero_green_step(&mut work, matsubara_step(n));
+            work.smul_at(matsubara_step(n), Complex::ZERO);
             bubble2(
                 matsubara_step(n),
                 &mut work,
@@ -455,10 +454,9 @@ fn gw_iteration(n: i64, iter: i64, st: &mut GwState) -> (f64, f64) {
                 0,
                 0,
             );
-            add_green_step(
-                &mut acc,
-                &work,
+            acc.incr_scaled_at(
                 matsubara_step(n),
+                &work,
                 Complex::new(st.lat.kweights[q as usize], 0.0),
             );
         }
@@ -467,11 +465,11 @@ fn gw_iteration(n: i64, iter: i64, st: &mut GwState) -> (f64, f64) {
     for q in 0..st.lat.nk {
         // polarization: P_q = -sum_k w_k i G_{k-q} G_k (Bubble1)
         let mut acc = st.kps[q as usize].p.clone();
-        zero_green_step(&mut acc, matsubara_step(n));
+        acc.smul_at(matsubara_step(n), Complex::ZERO);
         let mut work = st.kps[q as usize].p.clone();
         for kk in 0..st.lat.nk {
             let kq = st.lat.add_kpoints(kk, 1, q, -1);
-            zero_green_step(&mut work, matsubara_step(n));
+            work.smul_at(matsubara_step(n), Complex::ZERO);
             bubble1(
                 matsubara_step(n),
                 &mut work,
@@ -486,10 +484,9 @@ fn gw_iteration(n: i64, iter: i64, st: &mut GwState) -> (f64, f64) {
                 0,
                 0,
             );
-            add_green_step(
-                &mut acc,
-                &work,
+            acc.incr_scaled_at(
                 matsubara_step(n),
+                &work,
                 Complex::new(-st.lat.kweights[kk as usize], 0.0),
             );
         }

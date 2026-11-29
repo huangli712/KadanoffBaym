@@ -6,8 +6,8 @@
 //   cargo run --release --example bench -- [--profile quick|release] [--runs N]
 //
 
-#[path = "../util/mod.rs"]
-mod util;
+#[path = "util/mod.rs"]
+mod eutil;
 
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -19,7 +19,7 @@ use std::env::{args, current_exe, temp_dir};
 use std::fs::{create_dir_all, read_to_string, remove_dir_all, write};
 use std::process::id;
 
-use util::{find_run, redirected_config, workspace_root};
+use eutil::{find_run, redirected_config, workspace_root};
 
 /// The timed entries: (report name, example binary, model selector); the
 /// runs are the shared table `TIMED_RUNS` of the utilities.

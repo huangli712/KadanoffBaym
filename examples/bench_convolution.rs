@@ -6,17 +6,19 @@
 //   cargo run --release --example bench_convolution [-- --nt 400 --ktau 200 --dim 2 --k 5]
 //
 
-#[path = "../util/mod.rs"]
-mod util;
+#[path = "util/mod.rs"]
+mod eutil;
 use std::time::Instant;
 
 use kadanoffbaym::weights::Integrator;
 
 use kadanoffbaym::convolution::convolution;
 
-use util::{arg_or_default, prand};
+use eutil::arg_or_default;
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::math::rng::rand_c64_scaled;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 fn main() {
     let nt = arg_or_default("--nt", 400);
@@ -35,7 +37,7 @@ fn main() {
     for m in 0..=ntau as usize {
         for i in 0..d {
             for j in 0..d {
-                let v = prand(&mut seed);
+                let v = rand_c64_scaled(&mut seed, 1.0);
                 a.set_mat(m as i64, i, j, v);
                 b.set_mat(m as i64, i, j, v);
             }
@@ -45,10 +47,10 @@ fn main() {
         for m in 0..=n {
             for i in 0..d {
                 for j in 0..d {
-                    let v = prand(&mut seed);
+                    let v = rand_c64_scaled(&mut seed, 1.0);
                     a.set_ret(n, m, i, j, v);
                     b.set_ret(n, m, i, j, v);
-                    let w = prand(&mut seed);
+                    let w = rand_c64_scaled(&mut seed, 1.0);
                     a.set_less(m, n, i, j, w);
                     b.set_less(m, n, i, j, w);
                 }
@@ -57,7 +59,7 @@ fn main() {
         for m in 0..=ntau {
             for i in 0..d {
                 for j in 0..d {
-                    let v = prand(&mut seed);
+                    let v = rand_c64_scaled(&mut seed, 1.0);
                     a.set_lmix(n, m, i, j, v);
                     b.set_lmix(n, m, i, j, v);
                 }

@@ -11,7 +11,7 @@ use std::io::Write;
 
 use kadanoffbaym::observables::density;
 
-use super::util::fmt_e12;
+use super::eutil::fmt_e12;
 
 use super::bethe_trunc::{
     initialize_moving_state, load_params, moving_density, propagate_bethe_moving, read_checkpoint,

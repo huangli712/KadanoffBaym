@@ -16,14 +16,16 @@ use kadanoffbaym::math::extrapolate_timestep;
 use kadanoffbaym::observables::{correlation_energy, density, density_matrix};
 use kadanoffbaym::vie2::{vie2_mat, vie2_start, vie2_timestep_ws};
 
-use super::util::{ExampleConfig, GreenRow, LoopEvent};
+use super::eutil::{ExampleConfig, GreenRow, LoopEvent};
 
-use super::util::{
+use super::eutil::{
     contour_params, example_outdir, iterate_bootstrap, iterate_matsubara, load_example_config,
     matsubara_step, parse_example_args, solver_params, write_green_components, write_table,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 pub(crate) const APPROXIMATIONS: [&str; 3] = ["2B", "GW", "TPP"];
 

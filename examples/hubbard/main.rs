@@ -10,8 +10,8 @@
 use std::env::args;
 use std::process::exit;
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod eutil;
 
 mod bethe_trunc;
 mod chain;

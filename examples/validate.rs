@@ -6,6 +6,8 @@
 //   cargo run --release --example validate -- [filter]
 //
 
+#[path = "util/mod.rs"]
+mod eutil;
 #[path = "../util/mod.rs"]
 mod util;
 
@@ -17,11 +19,13 @@ use std::env::{current_exe, temp_dir};
 use std::fs::{create_dir_all, read_to_string, remove_dir_all, write};
 use std::process::{exit, id};
 
-use util::{ExampleRun, RefData, RefRow};
+use eutil::ExampleRun;
+use util::{RefData, RefRow};
 
-use util::{find_run, get_f64, load_toml_config, read_ref, redirected_config, workspace_root};
+use eutil::{find_run, get_f64, load_toml_config, redirected_config, workspace_root};
+use util::read_ref;
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
 
 // ------------------------------------------------------------------
 // constants

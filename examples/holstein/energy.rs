@@ -9,7 +9,8 @@ use kadanoffbaym::math::bose;
 use super::model::HolsteinPhonon;
 
 use super::model::integrate_gregory;
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign};
 
 /// Whole-object `dst += alpha * src` .
 fn accumulate(dst: &mut ContourGreen, src: &ContourGreen, alpha: Complex) {

@@ -9,10 +9,11 @@ use kadanoffbaym::convolution::{bubble1, bubble2};
 
 use super::model::HolsteinPhonon;
 
+use super::eutil::matsubara_step;
 use super::model::{form_g_g_g, phonon_start, phonon_timestep};
-use super::util::{add_green_step, matsubara_step};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{ContourGreen, TimeFunction};
 
 /// `Pi = -sum_ab i gGg_ab G_ba` at the KB time step `n`.
 fn phonon_polarization_nambu(n: i64, g: &ContourGreen, ph: &mut HolsteinPhonon) {
@@ -38,12 +39,8 @@ fn phonon_polarization_nambu(n: i64, g: &ContourGreen, ph: &mut HolsteinPhonon) 
                 ph.pi.smul_at(matsubara_step(n), Complex::new(-1.0, 0.0));
                 first = false;
             } else {
-                add_green_step(
-                    &mut ph.pi,
-                    &ph.pol,
-                    matsubara_step(n),
-                    Complex::new(-1.0, 0.0),
-                );
+                ph.pi
+                    .incr_scaled_at(matsubara_step(n), &ph.pol, Complex::new(-1.0, 0.0));
             }
         }
     }
