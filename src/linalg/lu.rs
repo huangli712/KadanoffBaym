@@ -158,6 +158,31 @@ mod tests {
     }
 
     #[test]
+    fn hilbert3_relative_error() {
+        // Classic ill-conditioned Hilbert 3x3: the inverse entries are
+        // exact integers; every entry is recovered relatively to 1e-10
+        let mut h = DenseMat::zeros(3);
+        for i in 0..3 {
+            for j in 0..3 {
+                h.set(i, j, Complex::new(1.0 / ((i + j + 1) as f64), 0.0));
+            }
+        }
+        let inv = mat_inv(&h);
+        let want = [
+            [9.0, -36.0, 30.0],
+            [-36.0, 192.0, -180.0],
+            [30.0, -180.0, 180.0],
+        ];
+        for (i, row) in want.iter().enumerate() {
+            for (j, w) in row.iter().enumerate() {
+                let got = inv.get(i, j);
+                let err = (got - Complex::new(*w, 0.0)).abs() / w.abs();
+                assert!(err < 1e-10, "({i}, {j}): {got} vs {w}");
+            }
+        }
+    }
+
+    #[test]
     fn inverse_roundtrip() {
         let a = hilbert_plus_identity(5);
         let inv = mat_inv(&a);
@@ -205,34 +230,31 @@ mod tests {
         let a = complex_hilbert_like(4);
         let mut lu = a.clone();
         let piv = lu_factor(&mut lu);
+        // distinct, non-zero right-hand side columns
         let mut b = DenseMat::zeros(4);
-        for j in 0..4 {
-            b.set(j, 0, Complex::new(j as f64, 1.0));
-        }
-        let x = lu_solve_mat(&lu, &piv, &b);
-        let col: Vec<Complex> = (0..4).map(|i| b.get(i, 0)).collect();
-        let x1 = lu_solve(&lu, &piv, &col);
-        for (i, xi) in x1.iter().enumerate() {
-            assert!((x.get(i, 0) - *xi).abs() < 1e-15);
-        }
-    }
-
-    #[test]
-    fn hilbert3_relative_error() {
-        // Classic ill-conditioned Hilbert 3x3: inverse entries are exact
-        // integers; check relative error stays below 1e-10.
-        let mut h = DenseMat::zeros(3);
-        for i in 0..3 {
-            for j in 0..3 {
-                h.set(i, j, Complex::new(1.0 / ((i + j + 1) as f64), 0.0));
+        for i in 0..4 {
+            for j in 0..4 {
+                b.set(
+                    i,
+                    j,
+                    Complex::new(i as f64 + 0.5 * j as f64, 1.0 + j as f64),
+                );
             }
         }
-        let inv = mat_inv(&h);
-        // H^-1 = [9 -36 30; -36 192 -180; 30 -180 180] (exact integers)
-        assert!((inv.get(0, 0).re - 9.0).abs() / 9.0 < 1e-10);
-        assert!((inv.get(0, 1).re + 36.0).abs() / 36.0 < 1e-10);
-        assert!((inv.get(1, 1).re - 192.0).abs() / 192.0 < 1e-10);
-        assert!((inv.get(2, 2).re - 180.0).abs() / 180.0 < 1e-10);
+        let x = lu_solve_mat(&lu, &piv, &b);
+        // A X = B for every column
+        let ax = a.mat_mul(&x);
+        for i in 0..4 {
+            for j in 0..4 {
+                assert!((ax.get(i, j) - b.get(i, j)).abs() < 1e-10, "({i}, {j})");
+            }
+        }
+        // and column 2 equals the vector solve of that column
+        let col: Vec<Complex> = (0..4).map(|i| b.get(i, 2)).collect();
+        let x2 = lu_solve(&lu, &piv, &col);
+        for (i, x2i) in x2.iter().enumerate() {
+            assert!((x.get(i, 2) - *x2i).abs() < 1e-14, "row {i}");
+        }
     }
 
     #[test]

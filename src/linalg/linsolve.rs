@@ -513,7 +513,11 @@ mod tests {
         let (d, k) = (2usize, 3usize);
         let m = la_system(k, d);
         let q: Vec<DenseMat> = (0..k).map(|p| la_block(d, 50 + (p + 1) as i64)).collect();
-        let mut x: Vec<DenseMat> = (0..k).map(|_| DenseMat::zeros(d)).collect();
+        // the solution overwrites whatever the caller-owned blocks held
+        let sentinel = Complex::new(7.0, -7.0);
+        let mut x: Vec<DenseMat> = (0..k)
+            .map(|_| DenseMat::from_vec(d, d, vec![sentinel; d * d]))
+            .collect();
         let mut ws = BlockSolver::new(k, d);
         solve_block_right(&mut x, &m, &q, &mut ws);
         assert!(la_res_right(&m, &x, &q) < 1e-12);
@@ -537,19 +541,23 @@ mod tests {
         assert!(la_res_right(&m, &x3, &q3) < 1e-12);
     }
 
+    /// A row of `M` with too few blocks.
     #[test]
     #[should_panic(expected = "M must have 2 x 2 blocks")]
     fn rejects_ragged_matrix() {
         let (m, q) = la_small_system();
-        let ragged = vec![vec![m[0][0].clone(), m[0][1].clone()]];
+        let ragged = vec![vec![m[0][0].clone()], m[1].clone()];
         let _ = solve_right(&ragged, &q);
     }
 
+    /// `Q` with fewer blocks than the workspace expects.
     #[test]
-    #[should_panic(expected = "M must have 1 x 1 blocks")]
+    #[should_panic(expected = "Q must have 2 blocks")]
     fn rejects_rhs_count_mismatch() {
         let (m, q) = la_small_system();
-        let _ = solve_right(&m, &[q[0].clone()]);
+        let mut x = vec![DenseMat::zeros(2); 2];
+        let mut ws = BlockSolver::new(2, 2);
+        solve_block_right(&mut x, &m, &q[..1], &mut ws);
     }
 
     #[test]
