@@ -22,9 +22,11 @@ under `data/`.
   chain 2B/GW/TPP, Falicov-Kimball Bethe, Holstein Bethe/impurity (Migdal/uMig,
   normal and Nambu), steady-state and truncated DMFT, GW with the
   Peierls phase, plus the `validate` and `bench` drivers.
-- `util/` — shared helpers of the examples (a handwritten TOML subset
-  parser, configuration validation, text output, iteration loops, reference
-  comparison tools).
+- `util/` — the reference-data IO (`ref 1` files: reader, writer and
+  schema constants) shared by `tests/` and `examples/validate`;
+  test-only helpers live in `tests/util/`, example-only helpers (TOML
+  subset parser, configuration, text output, iteration loops) in
+  `examples/util/`.
 - `data/` — the reference data (`data/test`, `data/tutor`).
 
 ## Build and test

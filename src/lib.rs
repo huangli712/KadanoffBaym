@@ -1,9 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/lib.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : crate root: the crate documentation, the module tree and the
 //           version constant
 //
-// Numerical results must match NESSi 2.0.0 point by point.
 
 //!
 //! KadanoffBaym
@@ -20,35 +21,62 @@
 //! * shared Matsubara-axis solver components (`base`)
 //! * Dyson and Volterra integro-differential equation solvers (`dyson`)
 //! * second-order Volterra integral equation solvers (`vie2`)
-//! * equilibrium and steady-state solvers (`equilibrium::from_dos_steady`,
-//!   `dyson::dyson_steady`)
+//! * equilibrium and steady-state solvers (`equilibrium`, `dyson`)
 //! * Fourier tools and contour/steady conversion (`fourier`)
 //! * quadrature weights and integrators (`weights`, `math`)
 //! * complex dense linear algebra (`linalg`)
 //! * plain-text IO (`io`) and observables (`observables`)
 //!
-//! The crate is a Rust reimplementation of the `NESSi` (the
-//! Non-Equilibrium Systems Simulation package) code by Martin Eckstein
-//! *et al*; the numerical results match NESSi 2.0.0 point by point.
-//!
 
 #![forbid(unsafe_code)]
 
+/// Element-wise operations, matrix products and properties of the containers.
 pub mod algebra;
+
+/// Components shared by the Dyson and VIE2 solver families.
 pub mod base;
+
+/// Complex-number arithmetic.
 pub mod complex;
+
+/// Convolutions of contour-ordered functions and the response function.
 pub mod convolution;
+
+/// Dyson equation solvers: contour, moving window, steady state, pseudo.
 pub mod dyson;
+
+/// Equilibrium Green's functions from a Hamiltonian or a density of states.
 pub mod equilibrium;
+
+/// Fourier transforms and the steady-state (frequency-domain) containers.
 pub mod fourier;
+
+/// Plain-text input and output of the containers.
 pub mod io;
+
+/// Dense complex linear algebra.
 pub mod linalg;
+
+/// Distribution functions, interpolation, extrapolation and differentiation,
+/// and deterministic pseudo-random streams.
 pub mod math;
+
+/// Physical observables computed from the containers.
 pub mod observables;
+
+/// Block access of the containers.
 pub mod storage;
+
+/// The container types: contour, storage layout and the four flavors.
 pub mod types;
+
+/// Operations of the moving, steady-state and pseudo-particle containers.
 pub mod variants;
+
+/// Volterra integral equation solvers of the second kind.
 pub mod vie2;
+
+/// Quadrature weights and the integrators that collect them.
 pub mod weights;
 
 /// Crate version as reported by `Cargo.toml`.
