@@ -212,10 +212,10 @@ pub fn convolution_ab(
 /// component is not touched).
 ///
 /// `ws = None` builds a fresh workspace on every call; pass
-/// `Some(&mut ws)` to reuse one across the time-step loop. The
-/// `f_0 * B^M` blocks cached in `ws` stay valid only while `f` and the
-/// Matsubara blocks of `b` are unchanged; call `ws.reset()` when the
-/// inputs change.
+/// `Some(&mut ws)` to reuse one across the time-step loop, across
+/// convolutions or across block shapes. The `f_0 * B^M` blocks cached in
+/// `ws` are rebuilt whenever `f_0` or the Matsubara blocks of `b` differ
+/// from the ones they were built from; `ws.reset()` only frees that memory.
 #[allow(clippy::too_many_arguments)]
 pub fn convolution_timestep(
     n: i64,
@@ -268,14 +268,16 @@ pub fn convolution_timestep(
         ws,
         (0, a.ntau as i64),
     );
-    // f_0 * B^M(tau_m) is fixed for the workspace lifetime: build it
-    // once and reuse across the time-step loop
-    if ws.fbm.is_empty() {
-        // one slot per tau: an (a.size2 x b.size2) block of f_0 * B^M
-        let nelb = a.size2 * b.size2;
-        match f {
-            Some(cf) => {
-                let f0 = cf.block(MATSUBARA);
+    // with `f` present, f_0 * B^M(tau_m) is cached in the workspace and
+    // rebuilt whenever the inputs it is built from (f_0 and the Matsubara
+    // blocks of B) are not the ones of the cached copy; without `f` the
+    // Matsubara blocks of B are used directly
+    let bt: &[Complex] = match f {
+        Some(cf) => {
+            let f0 = cf.block(MATSUBARA);
+            if !ws.fbm_is_current(a.ntau, a.size2, b.size2, f0, b.mat.raw()) {
+                // one slot per tau: an (a.size2 x b.size2) block of f_0 * B^M
+                let nelb = a.size2 * b.size2;
                 let kdim = f0.len() / a.size2;
                 ws.fbm = vec![Complex::ZERO; (a.ntau + 1) * nelb];
                 for m in 0..=(a.ntau as i64) {
@@ -289,11 +291,14 @@ pub fn convolution_timestep(
                         b.size2,
                     );
                 }
+                ws.fbm_key.clear();
+                ws.fbm_key.extend_from_slice(f0);
+                ws.fbm_key.extend_from_slice(b.mat.raw());
             }
-            None => ws.fbm = b.mat.raw().to_vec(),
+            &ws.fbm
         }
-    }
-    let bt = &ws.fbm;
+        None => b.mat.raw(),
+    };
     let rowlen = (a.ntau + 1) * a.size1 * b.size2;
     let off = n as usize * rowlen;
     let row = &mut c.lmix.raw_mut()[off..off + rowlen];
@@ -402,13 +407,9 @@ mod tests {
         let dtau = beta / ntau as f64;
         for m in 0..=ntau {
             let tau = m as f64 * dtau;
-            let want = 0.25 * (tau - (beta - tau));
+            let want = Complex::new(0.25 * (tau - (beta - tau)), 0.0);
             let got = cgreen.get_mat(m, 0, 0);
-            assert!(
-                (got.re - want).abs() < 1e-12,
-                "mat {m}: {} vs {want}",
-                got.re
-            );
+            assert!((got - want).abs() < 1e-12, "mat {m}: {got} vs {want}");
         }
         for n in 1..=nt {
             for m in 0..=n {
@@ -473,38 +474,59 @@ mod tests {
 
     #[test]
     fn pair_switch_with_reset() {
-        // two DIFFERENT (a, b) pairs on one shared workspace with a
-        // reset in between (the Holstein step_D pattern) must agree
-        // with fresh workspaces
+        // two different (a, b) pairs on one shared workspace, with and
+        // without a reset in between (the Holstein step_D pattern): each
+        // pair must agree with a run on a fresh workspace. The reset is
+        // optional: the cached blocks compare their inputs on every use.
         let (nt, ntau) = (6i64, 40i64);
         let (beta, h) = (2.0, 0.05);
         let (c, g) = free_green(nt, ntau, beta, h);
-        let (c2, g2) = free_green(nt, ntau, beta, h);
+        // a second propagator with a different Hamiltonian
+        let h1 = DenseMat::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(-0.3, 0.0),
+                Complex::new(0.0, 0.2),
+                Complex::new(0.0, -0.2),
+                Complex::new(0.5, 0.0),
+            ],
+        );
+        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut g2, 0.0, &h1, beta, h);
         let integ = Integrator::new(3);
-        let mut c1 = ContourGreen::new(&c, Sign::Bose, Complex::ZERO);
+        let run = |a: &ContourGreen, b: &ContourGreen, mut ws: Option<&mut ConvWorkspace>| {
+            let mut out = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            for n in 1..=nt {
+                convolution_timestep(
+                    n,
+                    &mut out,
+                    a,
+                    a,
+                    None,
+                    b,
+                    b,
+                    &integ,
+                    beta,
+                    h,
+                    ws.as_deref_mut(),
+                );
+            }
+            out
+        };
+
+        // pair 1 on the shared workspace, pair 2 after the reset
         let mut ws = ConvWorkspace::new(g.size1, g.size2, g.size1, g.size2);
-        for n in 1..=nt {
-            // pair 1: (g, g2)
-            convolution_timestep(n, &mut c1, &g, &g, None, &g2, &g2, &integ, beta, h, None);
-            // pair 2 on the SAME ws after reset: (g2, g)
-            let mut tmp = ContourGreen::new(&c2, Sign::Bose, Complex::ZERO);
-            ws.reset();
-            convolution_timestep(
-                n,
-                &mut tmp,
-                &g2,
-                &g2,
-                None,
-                &g,
-                &g,
-                &integ,
-                beta,
-                h,
-                Some(&mut ws),
-            );
-            let mut ref2 = ContourGreen::new(&c2, Sign::Bose, Complex::ZERO);
-            convolution_timestep(n, &mut ref2, &g2, &g2, None, &g, &g, &integ, beta, h, None);
-            assert!(tmp.equal(&ref2), "pair 2 differs at n = {n}");
-        }
+        let c1 = run(&g, &g2, Some(&mut ws));
+        ws.reset();
+        let c2 = run(&g2, &g, Some(&mut ws));
+        assert!(c1.equal(&run(&g, &g2, None)), "pair 1");
+        assert!(c2.equal(&run(&g2, &g, None)), "pair 2");
+
+        // without the reset the result is the fresh one as well
+        let mut ws = ConvWorkspace::new(g.size1, g.size2, g.size1, g.size2);
+        let _ = run(&g, &g2, Some(&mut ws));
+        let kept = run(&g2, &g, Some(&mut ws));
+        assert!(kept.equal(&run(&g2, &g, None)), "pair 2 without reset");
     }
 }
