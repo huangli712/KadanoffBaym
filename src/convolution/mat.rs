@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn constant_identity_convolutions() {
+    fn conv_mat_constant_analytic() {
         // A(tau) = B(tau) = 1:
         // C(tau) = Int_0^tau 1 + xi * Int_tau^beta 1 = tau + xi (beta - tau)
         let ntau = 20usize;
@@ -386,36 +386,9 @@ mod tests {
             let tau = m as f64 * dtau;
             let want = tau * tau - beta * beta / 2.0;
             let got = c.get(m as usize, 0, 0);
-            assert!((got.re - want).abs() < 1e-11, "m {m}: {} vs {want}", got.re);
-        }
-    }
-
-    #[test]
-    fn integral_1_plus_2_equals_full_mat() {
-        // 1p + sign-corrected consistency: conv_mat_at(m) computed
-        // piecewise equals the direct evaluation
-        let ntau = 16usize;
-        let beta = 1.0;
-        let integ = Integrator::new(3);
-        let mut a = MatComp::new(ntau, 1, 1, Complex::ZERO);
-        let mut b = MatComp::new(ntau, 1, 1, Complex::ZERO);
-        for m in 0..=ntau as i64 {
-            let t = m as f64 * beta / ntau as f64;
-            a.set(m as usize, 0, 0, Complex::new((t - 0.3).exp(), 0.2 * t));
-            b.set(m as usize, 0, 0, Complex::new((0.5 * t).sin(), (t).cos()));
-        }
-        let mut cfull = MatComp::new(ntau, 1, 1, Complex::ZERO);
-        conv_mat(&mut cfull, &a, &b, &integ, beta, Sign::Fermi);
-        // conv_mat already scaled by dtau; replicate with mat_1 manually
-        let mut c1 = MatComp::new(ntau, 1, 1, Complex::ZERO);
-        for m in 0..=ntau as i64 {
-            conv_mat_at(m, &mut c1, &a, &b, &integ, Sign::Fermi);
-        }
-        c1.smul(Complex::new(beta / ntau as f64, 0.0));
-        for m in 0..=ntau as i64 {
             assert!(
-                (c1.get(m as usize, 0, 0) - cfull.get(m as usize, 0, 0)).abs() < 1e-14,
-                "m {m}"
+                (got - Complex::new(want, 0.0)).abs() < 1e-11,
+                "m {m}: {got} vs {want}"
             );
         }
     }

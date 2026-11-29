@@ -127,9 +127,8 @@ mod tests {
 
     #[test]
     fn incr_equals_full_convolution() {
-        // accumulating incr over all steps (on a zero target) must
-        // reproduce the plain convolution for ret (overwritten rows are
-        // zero anyway) and mat
+        // accumulating incr over every time step (on a zero target) must
+        // reproduce the plain convolution in all four components
         let (nt, ntau) = (6i64, 20i64);
         let (beta, h) = (2.0, 0.05);
         let (c, g) = free(nt, ntau, beta, h);
@@ -148,7 +147,7 @@ mod tests {
             h,
             Complex::ONE,
         );
-        for n in 1..=nt {
+        for n in 0..=nt {
             incr_convolution(
                 n,
                 &mut ci,
@@ -169,7 +168,7 @@ mod tests {
             let d = (ci.get_mat(m, 0, 0) - cf.get_mat(m, 0, 0)).abs();
             assert!(d < 1e-13, "mat {m}: {d}");
         }
-        for n in 1..=nt {
+        for n in 0..=nt {
             for m in 0..=n {
                 let d = (ci.get_ret(n, m, 0, 0) - cf.get_ret(n, m, 0, 0)).abs();
                 assert!(d < 1e-13, "ret ({n},{m}): {d}");
@@ -224,6 +223,14 @@ mod tests {
         for m in 0..=3 {
             let d = (f.get_ret(3, m, 0, 0) - ci.get_ret(3, m, 0, 0)).abs();
             assert!(d < 1e-13, "ret ({m}): {d}");
+        }
+        for m in 0..=ntau {
+            let d = (f.get_lmix(3, m, 0, 0) - ci.get_lmix(3, m, 0, 0)).abs();
+            assert!(d < 1e-13, "lmix ({m}): {d}");
+        }
+        for m in 0..=3 {
+            let d = (f.get_less(m, 3, 0, 0) - ci.get_less(m, 3, 0, 0)).abs();
+            assert!(d < 1e-13, "less ({m}): {d}");
         }
     }
 }

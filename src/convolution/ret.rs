@@ -574,7 +574,8 @@ mod tests {
 
     #[test]
     fn constant_retarded_kernel_exact() {
-        // A^R = B^R = 1 (constant): C^R(t_n, t_m) = Int_{t_m}^{t_n} = (n-m) h
+        // A^R = B^R = 1 (constant): C^R(t_n, t_m) = Int_{t_m}^{t_n} = (n-m) h.
+        // k = 2 and k = 3 both cover the start-up rows n <= k.
         let nt = 8;
         let c0 = Contour::new(nt as i64, 4, 1, 1, 1.0, 1.0);
         let mut g = ContourGreen::new(&c0, Sign::Fermi, Complex::ZERO);
@@ -583,77 +584,41 @@ mod tests {
                 g.set_ret(i, j, 0, 0, Complex::ONE);
             }
         }
-        let integ = Integrator::new(3);
-        let h = 0.1;
         let acc = dagger_partner(&g);
-        let mut ws = ConvWorkspace::new(1, 1, 1, 1);
-        let mut cgreen = ContourGreen::new(&c0, Sign::Fermi, Complex::ZERO);
-        for n in 1..=nt as i64 {
-            conv_ret_row(
-                &mut cgreen.ret,
-                n,
-                &g.ret,
-                &acc.ret,
-                FOp::None,
-                &g.ret,
-                &acc.ret,
-                &integ,
-                h,
-                &mut ws,
-            );
-        }
-        for n in 1..=nt as i64 {
-            for m in 0..=n {
-                let want = Complex::new((n - m) as f64 * h, 0.0);
-                let got = cgreen.get_ret(n, m, 0, 0);
-                assert!((got - want).abs() < 1e-13, "({n},{m}): {got} vs {want}");
+        let h = 0.1;
+        for k in [2i64, 3] {
+            let integ = Integrator::new(k);
+            let mut ws = ConvWorkspace::new(1, 1, 1, 1);
+            let mut cgreen = ContourGreen::new(&c0, Sign::Fermi, Complex::ZERO);
+            for n in 1..=nt as i64 {
+                conv_ret_row(
+                    &mut cgreen.ret,
+                    n,
+                    &g.ret,
+                    &acc.ret,
+                    FOp::None,
+                    &g.ret,
+                    &acc.ret,
+                    &integ,
+                    h,
+                    &mut ws,
+                );
+            }
+            for n in 1..=nt as i64 {
+                for m in 0..=n {
+                    let want = Complex::new((n - m) as f64 * h, 0.0);
+                    let got = cgreen.get_ret(n, m, 0, 0);
+                    assert!(
+                        (got - want).abs() < 1e-13,
+                        "k={k} ({n},{m}): {got} vs {want}"
+                    );
+                }
             }
         }
     }
 
     #[test]
-    fn start_up_matches_gregory() {
-        // for n <= k both branches must agree with the n > k formula
-        // continued on small grids: use k = 2, compare n = 1, 2 rows
-        // against direct quadrature of constants (exact anyway)
-        let nt = 6;
-        let c0 = Contour::new(nt as i64, 4, 1, 1, 1.0, 1.0);
-        let mut g = ContourGreen::new(&c0, Sign::Fermi, Complex::ZERO);
-        for i in 0..=nt as i64 {
-            for j in 0..=i {
-                g.set_ret(i, j, 0, 0, Complex::ONE);
-            }
-        }
-        let integ = Integrator::new(2);
-        let h = 0.1;
-        let acc = dagger_partner(&g);
-        let mut ws = ConvWorkspace::new(1, 1, 1, 1);
-        let mut cgreen = ContourGreen::new(&c0, Sign::Fermi, Complex::ZERO);
-        for n in 1..=2 {
-            conv_ret_row(
-                &mut cgreen.ret,
-                n,
-                &g.ret,
-                &acc.ret,
-                FOp::None,
-                &g.ret,
-                &acc.ret,
-                &integ,
-                h,
-                &mut ws,
-            );
-        }
-        for n in 1..=2 {
-            for m in 0..=n {
-                let want = Complex::new((n - m) as f64 * h, 0.0);
-                let got = cgreen.get_ret(n, m, 0, 0);
-                assert!((got - want).abs() < 1e-13, "({n},{m}): {got} vs {want}");
-            }
-        }
-    }
-
-    #[test]
-    fn with_f_t_weight() {
+    fn f_t_weight_doubles_kernel() {
         // f(t) = 2 constant: C = 2 * (n-m) h
         let nt = 8;
         let c0 = Contour::new(nt as i64, 4, 1, 1, 1.0, 1.0);
