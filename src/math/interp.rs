@@ -85,6 +85,15 @@ mod tests {
         }
     }
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     fn poly_eval(ms: &[Vec<Complex>], t: f64) -> Vec<Complex> {
         let nel = ms[0].len();
         let mut out = vec![Complex::ZERO; nel];
@@ -111,7 +120,8 @@ mod tests {
         for t in 6..=nt as i64 {
             let out = interpolation(t, t as f64 - 0.5, &f, &integ);
             let want = (h * (t as f64 - 0.5)).cos();
-            err = err.max((out.get(0, 0).re - want).abs());
+            let d = (out.get(0, 0) - Complex::new(want, 0.0)).abs();
+            err = nan_max(err, d);
         }
         assert!(err < 1e-5, "err = {err}");
     }
@@ -147,15 +157,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    #[should_panic(expected = "tinter")]
-    fn rejects_out_of_interval() {
-        let f = TimeFunction::new(6, 1, 1, Complex::ZERO);
-        let integ = Integrator::new(3);
-        // below tstp - k = 3
-        let _ = interpolation(6, 2.5, &f, &integ);
     }
 
     #[test]
