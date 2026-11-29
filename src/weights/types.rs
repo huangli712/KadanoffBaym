@@ -501,8 +501,9 @@ mod tests {
         let xiw = PolynomialIntegrationWeights::new(k as i64);
         let ft: Vec<f64> = (0..=k).map(|x| (h * x as f64).cos()).collect();
         let mut err = 0.0;
+        // every column up to the diagonal (an interval of zero width)
         for i in 1..=k {
-            for j in 0..i {
+            for j in 0..=i {
                 let mut i_approx = 0.0;
                 for (l, fl) in ft.iter().enumerate() {
                     i_approx += h * xiw.at(i, j, l) * *fl;
@@ -576,11 +577,11 @@ mod tests {
         let bcw = BoundaryConvolutionWeights::new(k as i64);
         let mut a = vec![0.0; ntau + 1];
         let mut b = vec![0.0; ntau + 1];
-        for m in 0..=ntau {
+        for m in 0..=k {
             a[m] = -fermi_tau(beta, m as f64 * dtau, -eps1);
             b[m] = -fermi_tau(beta, m as f64 * dtau, -eps2);
         }
-        // R_exact[1..4] -> 0-based 0..3 (m = 1..4)
+        // reference values of R(m) for m = 1..=4
         let r_exact = [0.0, 0.0137659, 0.0274638, 0.0410948, 0.0546598];
         let mut err = 0.0;
         // for i = 1:k-1 -> m = i, BCW[i-1, j, l] (0-based m-1)
