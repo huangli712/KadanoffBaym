@@ -372,6 +372,8 @@ mod tests {
         let text = g1.to_string();
         let g2 = MovingGreen::from_str(&text).unwrap();
         assert_eq!(g2.to_string(), text);
+        assert_eq!(g2.ret.raw(), g1.ret.raw());
+        assert_eq!(g2.less.raw(), g1.less.raw());
         assert!(g2.is_initialized() && g2.tstp == 3);
     }
 
@@ -388,6 +390,7 @@ mod tests {
         let text = f1.to_string();
         let f2 = MovingTimeFunction::from_str(&text).unwrap();
         assert_eq!(f2.to_string(), text);
+        assert_eq!(f2.raw(), f1.raw());
         assert!(f2.is_initialized() && f2.tstp == 2);
     }
 }

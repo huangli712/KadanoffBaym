@@ -137,6 +137,7 @@ mod tests {
     use super::*;
 
     use std::env;
+    use std::path::PathBuf;
     use std::process;
 
     use crate::complex::Complex;
@@ -145,6 +146,16 @@ mod tests {
     use crate::types::MATSUBARA;
 
     use crate::io::green::green_to_string;
+
+    /// Removes the file when it goes out of scope, failed assertions
+    /// included.
+    struct TempFile(PathBuf);
+
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
 
     fn rand_c64(state: &mut u64) -> Complex {
         let a = (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
@@ -192,12 +203,18 @@ mod tests {
     fn pseudo_green_str_round_trip() {
         let c = Contour::new(6, 10, 2, 2, 1.0, 2.0);
         let mut g1 = PseudoGreen::new(&c, Sign::Bose, Complex::ONE);
+        // multiples of 1/4 and 1/8 are exact in the 12-decimal text format
         for i in 0..g1.mat.raw().len() {
-            g1.mat.raw_mut()[i] = Complex::new(i as f64, -(i as f64) / 3.0);
+            g1.mat.raw_mut()[i] = Complex::new(i as f64 * 0.25, -(i as f64) * 0.125);
         }
         let text = g1.to_string();
         let g2 = PseudoGreen::from_str(&text).unwrap();
         assert_eq!(g2.to_string(), text);
+        assert_eq!(g2.sign, Sign::Bose);
+        assert_eq!(g2.mat.raw(), g1.mat.raw());
+        assert_eq!(g2.ret.raw(), g1.ret.raw());
+        assert_eq!(g2.lmix.raw(), g1.lmix.raw());
+        assert_eq!(g2.less.raw(), g1.less.raw());
     }
 
     #[test]
@@ -249,16 +266,16 @@ mod tests {
             err.msg
         );
         // the file wrappers round trip
-        let path = dir.join(format!(
+        let path = TempFile(dir.join(format!(
             "kadanoffbaym-pseudo-structs-io-{}.dat",
             process::id()
-        ));
-        write_pseudo_green(path.to_str().unwrap(), &a).unwrap();
+        )));
+        write_pseudo_green(path.0.to_str().unwrap(), &a).unwrap();
         let mut b2 = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-        assert!(read_pseudo_green(path.to_str().unwrap(), &mut b2).is_ok());
+        read_pseudo_green(path.0.to_str().unwrap(), &mut b2).unwrap();
+        assert_eq!(b2.sign, Sign::Bose);
         for t in MATSUBARA..=5 {
             assert!(b2.distance_at(&a, t) < 1e-10);
         }
-        fs::remove_file(&path).unwrap();
     }
 }

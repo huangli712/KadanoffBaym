@@ -619,9 +619,27 @@ mod tests {
         let text = green_to_string(&g);
         let back = green_from_str(&text).unwrap();
         assert!(back.equal(&g));
-        // the file really contains the full square
-        assert!(text.contains("index :   1    2 "));
-        assert!(text.contains("index :   2    1 "));
+        // the file carries the full square; the mirror blocks hold
+        // -[G^R(t', t)]^dagger (1-based indices)
+        let lines: Vec<&str> = text.lines().collect();
+        let block = |header: &str| -> Vec<f64> {
+            let at = lines.iter().position(|l| l.contains(header)).unwrap();
+            lines[at + 1..at + 5]
+                .iter()
+                .flat_map(|l| l.split_whitespace().skip(2))
+                .map(|x| x.parse::<f64>().unwrap())
+                .collect()
+        };
+        // G^R(2, 1) = [[0, 0], [1, 0]] and G^R(3, 1) has (0.25, 0.5) at
+        // (1, 1); element order (1,1), (2,1), (1,2), (2,2)
+        assert_eq!(
+            block("index :   1    2 "),
+            vec![0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            block("index :   1    3 "),
+            vec![-0.25, 0.5, 0.0, 0.0, -2.0, 0.0, 0.0, 0.0]
+        );
     }
 
     #[test]
@@ -665,15 +683,72 @@ mod tests {
     #[test]
     fn partial_read_overwrites_domain_only() {
         let mut g = demo_green();
-        // corrupt a row beyond tstp = 1
-        g.set_ret(3, 2, 0, 0, Complex::new(77.0, 0.0));
+        // junk everywhere, so every overwritten and every spared block is
+        // told apart from the clean values
+        let junk = Complex::new(77.0, -77.0);
+        for m in 0..=4 {
+            g.mat_raw_block_mut(m).fill(junk);
+        }
+        for n in 0..=3 {
+            for j in 0..=n {
+                g.ret_raw_block_mut(n, j).fill(junk);
+            }
+            for i in 0..=n {
+                g.less_raw_block_mut(i, n).fill(junk);
+            }
+            for m in 0..=4 {
+                g.lmix_raw_block_mut(n, m).fill(junk);
+            }
+        }
         let clean = demo_green();
         let text = green_to_string(&clean);
         green_partial_from_str(&text, &mut g, 1).unwrap();
-        // rows <= 1 were overwritten with the clean values
-        assert!(g.get_ret(1, 0, 0, 0) == clean.get_ret(1, 0, 0, 0));
-        // the corrupted row 3 survives
-        assert_eq!(g.get_ret(3, 2, 0, 0), Complex::new(77.0, 0.0));
+        // the Matsubara component and the rows <= 1 were overwritten
+        assert!(g.mat.equal(&clean.mat));
+        for n in 0..=1 {
+            for j in 0..=n {
+                assert_eq!(
+                    g.ret_raw_block(n, j),
+                    clean.ret_raw_block(n, j),
+                    "ret ({n}, {j})"
+                );
+            }
+            for i in 0..=n {
+                assert_eq!(
+                    g.less_raw_block(i, n),
+                    clean.less_raw_block(i, n),
+                    "less ({i}, {n})"
+                );
+            }
+            for m in 0..=4 {
+                assert_eq!(
+                    g.lmix_raw_block(n, m),
+                    clean.lmix_raw_block(n, m),
+                    "lmix ({n}, {m})"
+                );
+            }
+        }
+        // the rows beyond tstp = 1 keep the junk
+        for n in 2..=3 {
+            for j in 0..=n {
+                assert!(
+                    g.ret_raw_block(n, j).iter().all(|z| *z == junk),
+                    "ret ({n}, {j})"
+                );
+            }
+            for i in 0..=n {
+                assert!(
+                    g.less_raw_block(i, n).iter().all(|z| *z == junk),
+                    "less ({i}, {n})"
+                );
+            }
+            for m in 0..=4 {
+                assert!(
+                    g.lmix_raw_block(n, m).iter().all(|z| *z == junk),
+                    "lmix ({n}, {m})"
+                );
+            }
+        }
     }
 
     #[test]
@@ -687,8 +762,29 @@ mod tests {
 
     #[test]
     fn bad_input_reports_line_numbers() {
-        let bad = "# Kadanoff-Baym Contour\nntime : X\n";
-        let err = contour_from_str(bad).unwrap_err();
-        assert_eq!(err.line, 2);
+        // (text, line, message)
+        let long = "# Kadanoff-Baym Contour\nntime : 3\nntau  : 4\nndim1 : 2\nndim2 : 2\ntmax  : 1.0\nbeta  : warm\n";
+        for (text, line, msg) in [
+            (
+                "# Kadanoff-Baym Contour\nntime : X\n",
+                2,
+                "bad integer value",
+            ),
+            (long, 7, "bad float value"),
+            (
+                "# Kadanoff-Baym Contour\nntime : 3\n",
+                3,
+                "unexpected end of file",
+            ),
+        ] {
+            assert_eq!(
+                contour_from_str(text).unwrap_err(),
+                IoError {
+                    line,
+                    msg: msg.into()
+                },
+                "{text:?}"
+            );
+        }
     }
 }

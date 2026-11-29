@@ -361,8 +361,9 @@ mod tests {
                 msg: "steady_function: duplicated entry at line 33".into(),
             }
         );
-        // wrong header kind and wrong header field count
-        for hdr in ["# FFTArray 4", "# SteadyGreen 4 2 0.1 1.0"] {
+        // a header of the right length but the wrong kind, and one of the
+        // right kind with a missing field
+        for hdr in ["# FFTArray 4 2", "# SteadyFunction 4"] {
             let mut t: Vec<String> = vec![hdr.into()];
             t.extend(lines[1..].iter().cloned());
             assert_eq!(

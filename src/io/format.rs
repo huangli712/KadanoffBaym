@@ -131,6 +131,9 @@ mod tests {
         assert_eq!(fmt_g17(2e-5), "2.0000000000000002e-05");
         // exp = -5 switches to scientific with a 2-digit exponent
         assert_eq!(fmt_g17(1e-5), "1.0000000000000001e-05");
+        // exp = -4 stays fixed (trailing zeros trimmed)
+        assert_eq!(fmt_g17(1e-4), "0.0001");
+        assert_eq!(fmt_g17(1.2345678901234567e-4), "0.00012345678901234567");
         // a value just below a power of ten keeps the exponent of the
         // power minus one (C probe verified)
         assert_eq!(fmt_g17(9.999999999999999e-5), "9.9999999999999991e-05");
