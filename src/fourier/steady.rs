@@ -280,6 +280,15 @@ mod tests {
 
     use crate::types::SteadyGrid;
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     #[test]
     fn steady_fft_round_trip() {
         // round trip of the bare transforms, unnormalized (1/nft)
@@ -335,7 +344,7 @@ mod tests {
                 let mut e = 0.0f64;
                 for &n in &[0i64, 1, 4, 10, nft - 1] {
                     let want = Complex::ONE / (Complex::new(grid.freq_at(n) - eps, eta));
-                    e = e.max((g.ret.freq[n as usize] - want).abs());
+                    e = nan_max(e, (g.ret.freq[n as usize] - want).abs());
                 }
                 errs.push(e);
             }
@@ -393,6 +402,13 @@ mod tests {
             }
             let g0 = g.clone();
             integral_transform_to_freq(&mut g, method);
+            // junk in the retarded blocks at negative times: the back
+            // transform has to clear them
+            for n in nft / 2..nft {
+                g.ret
+                    .block_mut(FftDomain::Time, n)
+                    .fill(Complex::new(77.0, -77.0));
+            }
             integral_transform_to_time(&mut g, method);
             let tol = if method == FftIntegralMethod::Trapez {
                 1e-10
@@ -415,20 +431,18 @@ mod tests {
                     assert!((b[q] + a[(q % 2) * 2 + q / 2].conj()).abs() < 1e-10);
                 }
             }
-            assert!(
-                g.les
-                    .block(FftDomain::Time, nft / 2)
-                    .iter()
-                    .all(|z| *z == Complex::ZERO)
-            );
+            assert!(g
+                .les
+                .block(FftDomain::Time, nft / 2)
+                .iter()
+                .all(|z| *z == Complex::ZERO));
             // retarded at negative times is zero
             for n in (nft / 2)..nft {
-                assert!(
-                    g.ret
-                        .block(FftDomain::Time, n)
-                        .iter()
-                        .all(|z| *z == Complex::ZERO)
-                );
+                assert!(g
+                    .ret
+                    .block(FftDomain::Time, n)
+                    .iter()
+                    .all(|z| *z == Complex::ZERO));
             }
         }
     }
