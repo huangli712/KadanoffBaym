@@ -3,12 +3,13 @@
 // Purpose : parameter checks of the convolution entry points, of the
 //           pseudo-particle and the bubble families: the shape relation
 //           of the objects and of their partner containers, the aliasing,
-//           the orbital indices, the mask
+//           the orbital indices, the integration order, the mask
 
 use std::ptr;
 
 use crate::types::{ContourGreen, MovingGreen, PseudoGreen};
 use crate::types::{MatComp, TimeFunction};
+use crate::weights::Integrator;
 
 use crate::types::MATSUBARA;
 
@@ -116,6 +117,47 @@ pub(super) fn check_conv_mat_shapes(a: &MatComp, b: &MatComp, c: &MatComp) {
         a.ntau,
         b.ntau,
         c.ntau
+    );
+}
+
+/// Contract of the response convolution: `W` and `f` are square, the selected
+/// orbital indices exist, and the imaginary time axis has more than `k` intervals.
+pub(super) fn check_response(
+    w: &ContourGreen,
+    a1: i64,
+    a2: i64,
+    f: &TimeFunction,
+    b1: i64,
+    b2: i64,
+    integ: &Integrator,
+) {
+    assert!(w.size1 == w.size2, "response: W must be square");
+    assert!(
+        (1..=(w.size1 as i64)).contains(&a1) && (1..=(w.size1 as i64)).contains(&a2),
+        "response: the orbital indices of W must be below {}, got ({}, {})",
+        w.size1,
+        a1 - 1,
+        a2 - 1
+    );
+    assert!(
+        (1..=(f.size1 as i64)).contains(&b1) && (1..=(f.size1 as i64)).contains(&b2),
+        "response: the orbital indices of f must be below {}, got ({}, {})",
+        f.size1,
+        b1 - 1,
+        b2 - 1
+    );
+    assert!(
+        f.size1 == f.size2,
+        "response: f must be square, got {} x {}",
+        f.size1,
+        f.size2
+    );
+    assert!(
+        integ.k < w.ntau as i64,
+        "response: the integration order {} needs at least {} imaginary time intervals, got {}",
+        integ.k,
+        integ.k + 1,
+        w.ntau
     );
 }
 
