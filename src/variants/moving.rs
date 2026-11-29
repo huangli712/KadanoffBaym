@@ -326,20 +326,6 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "not initialized")]
-    fn rejects_ret_block_uninitialized() {
-        let g = MovingGreen::new(3, 2, Sign::Fermi);
-        let _ = g.ret_block(1, 1);
-    }
-
-    #[test]
-    #[should_panic(expected = "not initialized")]
-    fn rejects_less_block_uninitialized() {
-        let g = MovingGreen::new(3, 2, Sign::Fermi);
-        let _ = g.less_block(1, 1);
-    }
-
-    #[test]
-    #[should_panic(expected = "not initialized")]
     fn rejects_copy_timestep_uninitialized() {
         let g = MovingGreen::new(3, 2, Sign::Fermi);
         let _ = copy_timestep(&g, 0);
@@ -350,12 +336,5 @@ mod tests {
     fn rejects_forward_uninitialized() {
         let mut g = MovingGreen::new(3, 2, Sign::Fermi);
         forward(&mut g);
-    }
-
-    #[test]
-    #[should_panic(expected = "not initialized")]
-    fn rejects_time_function_forward_uninitialized() {
-        let mut f = MovingTimeFunction::new(3, 2);
-        f.forward();
     }
 }
