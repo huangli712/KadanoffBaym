@@ -258,9 +258,19 @@ mod tests {
         a.set(1, 1, Complex::new(20.0, 0.0));
         let got = expm(&a);
         let want_val = (20.0f64).exp();
-        assert!((got.get(0, 0).re - want_val).abs() / want_val < 1e-12);
-        assert!((got.get(1, 1).re - want_val).abs() / want_val < 1e-12);
-        assert!(got.get(0, 1).abs() < 1e-12);
+        let want = [
+            [Complex::new(want_val, 0.0), Complex::ZERO],
+            [Complex::ZERO, Complex::new(want_val, 0.0)],
+        ];
+        for (i, row) in want.iter().enumerate() {
+            for (j, w) in row.iter().enumerate() {
+                assert!(
+                    (got.get(i, j) - *w).abs() / want_val < 1e-12,
+                    "({i}, {j}): {}",
+                    got.get(i, j)
+                );
+            }
+        }
     }
 
     #[test]
