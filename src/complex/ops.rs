@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/complex/ops.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : complex arithmetic: the +, -, *, / operators, their
 //           in-place forms, and the mixed real arithmetic
 //
@@ -26,6 +27,8 @@ impl Complex {
     }
 
     /// Scale by a real factor.
+    ///
+    /// `s` is the real factor.
     #[inline]
     pub fn scale(self, s: f64) -> Complex {
         Complex::new(self.re * s, self.im * s)
@@ -33,7 +36,12 @@ impl Complex {
 }
 
 impl Add for Complex {
+    /// The sum is a complex number.
     type Output = Complex;
+
+    /// Component-wise sum.
+    ///
+    /// `rhs` is the right-hand side.
     #[inline]
     fn add(self, rhs: Complex) -> Complex {
         Complex::new(self.re + rhs.re, self.im + rhs.im)
@@ -41,7 +49,12 @@ impl Add for Complex {
 }
 
 impl Sub for Complex {
+    /// The difference is a complex number.
     type Output = Complex;
+
+    /// Component-wise difference.
+    ///
+    /// `rhs` is the right-hand side.
     #[inline]
     fn sub(self, rhs: Complex) -> Complex {
         Complex::new(self.re - rhs.re, self.im - rhs.im)
@@ -49,7 +62,12 @@ impl Sub for Complex {
 }
 
 impl Mul for Complex {
+    /// The product is a complex number.
     type Output = Complex;
+
+    /// Product `(a + ib)(c + id) = (ac - bd) + i(ad + bc)`.
+    ///
+    /// `rhs` is the right-hand side.
     #[inline]
     fn mul(self, rhs: Complex) -> Complex {
         Complex::new(
@@ -60,7 +78,11 @@ impl Mul for Complex {
 }
 
 impl Div for Complex {
+    /// The quotient is a complex number.
     type Output = Complex;
+
+    /// Quotient `self / rhs`: `self` times the inverse of `rhs`. A zero
+    /// divisor gives non-finite components instead of a panic.
     #[inline]
     fn div(self, rhs: Complex) -> Complex {
         Complex::mul(self, rhs.inv())
@@ -68,7 +90,10 @@ impl Div for Complex {
 }
 
 impl Neg for Complex {
+    /// The negated number is complex.
     type Output = Complex;
+
+    /// Additive inverse `-z`.
     #[inline]
     fn neg(self) -> Complex {
         Complex::new(-self.re, -self.im)
@@ -76,6 +101,7 @@ impl Neg for Complex {
 }
 
 impl AddAssign for Complex {
+    /// In-place addition `self += rhs`.
     #[inline]
     fn add_assign(&mut self, rhs: Complex) {
         *self = *self + rhs;
@@ -83,6 +109,7 @@ impl AddAssign for Complex {
 }
 
 impl SubAssign for Complex {
+    /// In-place subtraction `self -= rhs`.
     #[inline]
     fn sub_assign(&mut self, rhs: Complex) {
         *self = *self - rhs;
@@ -90,6 +117,7 @@ impl SubAssign for Complex {
 }
 
 impl MulAssign for Complex {
+    /// In-place multiplication `self *= rhs`.
     #[inline]
     fn mul_assign(&mut self, rhs: Complex) {
         *self = *self * rhs;
@@ -97,15 +125,21 @@ impl MulAssign for Complex {
 }
 
 impl DivAssign for Complex {
+    /// In-place division `self /= rhs`.
     #[inline]
     fn div_assign(&mut self, rhs: Complex) {
         *self = *self / rhs;
     }
 }
 
-/// `Complex + f64`, `f64 + Complex`, ... mixed real arithmetic.
+/// Addition of a complex number and a real number.
 impl Add<f64> for Complex {
+    /// The sum is a complex number.
     type Output = Complex;
+
+    /// The real part is shifted: `(a + r) + ib`.
+    ///
+    /// `rhs` is the real right-hand side `r`.
     #[inline]
     fn add(self, rhs: f64) -> Complex {
         Complex::new(self.re + rhs, self.im)
@@ -113,7 +147,12 @@ impl Add<f64> for Complex {
 }
 
 impl Sub<f64> for Complex {
+    /// The difference is a complex number.
     type Output = Complex;
+
+    /// The real part is shifted: `(a - r) + ib`.
+    ///
+    /// `rhs` is the real right-hand side `r`.
     #[inline]
     fn sub(self, rhs: f64) -> Complex {
         Complex::new(self.re - rhs, self.im)
@@ -121,7 +160,12 @@ impl Sub<f64> for Complex {
 }
 
 impl Mul<f64> for Complex {
+    /// The product is a complex number.
     type Output = Complex;
+
+    /// Both components are scaled by `r`.
+    ///
+    /// `rhs` is the real right-hand side `r`.
     #[inline]
     fn mul(self, rhs: f64) -> Complex {
         self.scale(rhs)
@@ -129,7 +173,12 @@ impl Mul<f64> for Complex {
 }
 
 impl Div<f64> for Complex {
+    /// The quotient is a complex number.
     type Output = Complex;
+
+    /// Both components are divided by `r`.
+    ///
+    /// `rhs` is the real right-hand side `r`.
     #[inline]
     fn div(self, rhs: f64) -> Complex {
         Complex::new(self.re / rhs, self.im / rhs)
@@ -137,7 +186,12 @@ impl Div<f64> for Complex {
 }
 
 impl Add<Complex> for f64 {
+    /// The sum is a complex number.
     type Output = Complex;
+
+    /// Sum of a real number and a complex number.
+    ///
+    /// `rhs` is the complex right-hand side.
     #[inline]
     fn add(self, rhs: Complex) -> Complex {
         Complex::new(self + rhs.re, rhs.im)
@@ -145,7 +199,12 @@ impl Add<Complex> for f64 {
 }
 
 impl Sub<Complex> for f64 {
+    /// The difference is a complex number.
     type Output = Complex;
+
+    /// Difference `r - (a + ib) = (r - a) - ib`.
+    ///
+    /// `rhs` is the complex right-hand side.
     #[inline]
     fn sub(self, rhs: Complex) -> Complex {
         Complex::new(self - rhs.re, -rhs.im)
@@ -153,7 +212,12 @@ impl Sub<Complex> for f64 {
 }
 
 impl Mul<Complex> for f64 {
+    /// The product is a complex number.
     type Output = Complex;
+
+    /// Product of a real factor and a complex number.
+    ///
+    /// `rhs` is the complex right-hand side.
     #[inline]
     fn mul(self, rhs: Complex) -> Complex {
         rhs.scale(self)
@@ -174,6 +238,7 @@ fn assert_close(actual: Complex, expected: Complex, tol: f64, what: &str) {
 mod tests {
     use super::*;
 
+    /// The four operators, negation, and a divide-multiply round trip.
     #[test]
     fn arithmetic_roundtrip() {
         let a = Complex::new(3.0, 4.0);
@@ -186,6 +251,7 @@ mod tests {
         assert_close(-a, Complex::new(-3.0, -4.0), 0.0, "neg");
     }
 
+    /// Mixed real/complex operators with the real operand on either side.
     #[test]
     fn mixed_real_ops() {
         let a = Complex::new(1.5, 2.5);
@@ -198,6 +264,8 @@ mod tests {
         assert_close(a / 2.0, Complex::new(0.75, 1.25), 0.0, "c / r");
     }
 
+    /// The inverse up to components of size 1e300, division by zero without
+    /// a panic, and `i * i = -1`.
     #[test]
     fn inverse_and_division() {
         let a = Complex::new(3.0, 4.0);
