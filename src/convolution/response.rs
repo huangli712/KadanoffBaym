@@ -48,44 +48,7 @@ use crate::weights::Integrator;
 
 use crate::types::MATSUBARA;
 
-fn check_response(
-    w: &ContourGreen,
-    a1: i64,
-    a2: i64,
-    f: &TimeFunction,
-    b1: i64,
-    b2: i64,
-    integ: &Integrator,
-) {
-    assert!(w.size1 == w.size2, "response: W must be square");
-    assert!(
-        (1..=(w.size1 as i64)).contains(&a1) && (1..=(w.size1 as i64)).contains(&a2),
-        "response: the orbital indices of W must be in 0..={}, got ({}, {})",
-        w.size1 - 1,
-        a1 - 1,
-        a2 - 1
-    );
-    assert!(
-        (1..=(f.size1 as i64)).contains(&b1) && (1..=(f.size1 as i64)).contains(&b2),
-        "response: the orbital indices of f must be in 0..={}, got ({}, {})",
-        f.size1 - 1,
-        b1 - 1,
-        b2 - 1
-    );
-    assert!(
-        f.size1 == f.size2,
-        "response: f must be square, got {} x {}",
-        f.size1,
-        f.size2
-    );
-    assert!(
-        integ.k < w.ntau as i64,
-        "response: the integration order {} needs at least {} imaginary time intervals, got {}",
-        integ.k,
-        integ.k + 1,
-        w.ntau
-    );
-}
+use crate::convolution::check::check_response;
 
 /// Evaluate `sum_i Omega_{n0, i} g(i)`, the integral of `g` from 0 to
 /// `n0` in units of the grid spacing.
@@ -196,5 +159,27 @@ mod tests {
         let cr = response_convolution(5, &w, 0, 0, &f, 0, 0, &integ, beta, h);
         let want = Complex::new(5.0 * h, -beta);
         assert!((cr - want).abs() < 1e-12, "{cr} vs {want}");
+
+        // start-up rows n <= k: W^R = i is consistent with the hermitian
+        // reconstruction W(t_n, t_j) = -[W(t_j, t_n)]^dagger of the
+        // missing elements, so the closed form i (t_n - beta) holds
+        // for every n
+        let mut w2 = ContourGreen::new(&c, Sign::Bose, Complex::ZERO);
+        for m in 0..=ntau {
+            w2.set_mat(m, 0, 0, Complex::ONE);
+            for n in 0..=nt {
+                w2.set_lmix(n, m, 0, 0, Complex::ONE);
+            }
+        }
+        for n in 0..=nt {
+            for j in 0..=n {
+                w2.set_ret(n, j, 0, 0, Complex::I);
+            }
+        }
+        for n in 1..=nt {
+            let cn = response_convolution(n, &w2, 0, 0, &f, 0, 0, &integ, beta, h);
+            let want = Complex::new(0.0, n as f64 * h - beta);
+            assert!((cn - want).abs() < 1e-12, "n={n}: {cn} vs {want}");
+        }
     }
 }
