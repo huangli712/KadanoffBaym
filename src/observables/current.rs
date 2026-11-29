@@ -31,3 +31,62 @@ pub fn current(v: &[DenseMat], rho: &[DenseMat], w: &[f64]) -> f64 {
     }
     j
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_diagonal_trace() {
+        let rho = DenseMat::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(0.4, 0.0),
+                Complex::ZERO,
+                Complex::ZERO,
+                Complex::new(0.6, 0.0),
+            ],
+        );
+        let mut v = DenseMat::zeros(2);
+        v.set(0, 1, Complex::ONE);
+        let j = current(&[v.clone()], &[rho], &[2.0]);
+        assert!(j.abs() < 1e-14); // tr(v rho) = 0 for the diagonal rho
+    }
+
+    #[test]
+    fn current_offdiagonal_trace() {
+        // tr(sigma_x rho) = rho[1,0] + rho[0,1]; two k points with the
+        // weights 2 and 0.5
+        let rho = DenseMat::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(0.4, 0.0),
+                Complex::new(0.1, 0.0),
+                Complex::new(0.1, 0.0),
+                Complex::new(0.6, 0.0),
+            ],
+        );
+        let mut v = DenseMat::zeros(2);
+        v.set(0, 1, Complex::ONE);
+        v.set(1, 0, Complex::ONE);
+        let j = current(&[v.clone(), v], &[rho.clone(), rho], &[2.0, 0.5]);
+        assert!((j - 0.5).abs() < 1e-14, "j = {j}");
+        // only the real part of the trace enters
+        let rho = DenseMat::from_vec(
+            2,
+            2,
+            vec![
+                Complex::new(0.4, 0.0),
+                Complex::ZERO,
+                Complex::new(0.1, 0.3),
+                Complex::new(0.6, 0.0),
+            ],
+        );
+        let mut v = DenseMat::zeros(2);
+        v.set(0, 1, Complex::ONE);
+        let j = current(&[v], &[rho], &[2.0]);
+        assert!((j - 0.2).abs() < 1e-14, "j = {j}");
+    }
+}

@@ -85,28 +85,3 @@ pub fn kinetic_energy_trunc(
     }
     tr.im
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::observables::current;
-
-    #[test]
-    fn current_diagonal_trace() {
-        let rho = DenseMat::from_vec(
-            2,
-            2,
-            vec![
-                Complex::new(0.4, 0.0),
-                Complex::ZERO,
-                Complex::ZERO,
-                Complex::new(0.6, 0.0),
-            ],
-        );
-        let mut v = DenseMat::zeros(2);
-        v.set(0, 1, Complex::ONE);
-        let j = current(&[v.clone()], &[rho], &[2.0]);
-        assert!(j.abs() < 1e-14); // tr(v rho) = 0 for the diagonal rho
-    }
-}

@@ -123,5 +123,13 @@ mod tests {
         assert!(n_equil.im.abs() < 1e-12);
         // real-time trace equals the equilibrium one
         assert!((density(&g, 3) - n_equil).abs() < 1e-12);
+        // off equilibrium the two branches read different data: less(t, t)
+        // at real time and mat(ntau) on the Matsubara axis
+        let (x, y) = (Complex::new(0.3, -0.2), Complex::new(-0.1, 0.4));
+        g.set_less(3, 3, 0, 0, x);
+        g.set_mat(20, 1, 1, y);
+        // rho = i * sign * G^< with sign = -1 for fermions
+        assert_eq!(density_matrix(&g, 3).get(0, 0), Complex::new(0.0, -1.0) * x);
+        assert_eq!(density_matrix(&g, MATSUBARA).get(1, 1), -y);
     }
 }
