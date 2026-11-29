@@ -12,3 +12,4 @@ mod kernels;
 mod nonsquare;
 mod reference;
 mod response;
+mod workspace;
