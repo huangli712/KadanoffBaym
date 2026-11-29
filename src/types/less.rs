@@ -215,10 +215,12 @@ mod tests {
     #[test]
     fn less_comp_constructors() {
         // ntime = 201 points -> triangle 201*202/2
-        let s1 = LessComp::new(200, 2, 2, Complex::ZERO);
-        let s2 = LessComp::new(200, 2, 2, Complex::ZERO);
-        assert!(s1.equal(&s2));
+        let v = Complex::new(0.25, -0.5);
+        let s1 = LessComp::new(200, 2, 2, v);
         assert_eq!(s1.nblocks(), 201 * 202 / 2);
+        assert_eq!((s1.size1, s1.size2), (2, 2));
+        assert!(s1.raw().iter().all(|z| *z == v));
+        assert!(!s1.equal(&LessComp::new(200, 2, 2, Complex::ZERO)));
     }
 
     #[test]

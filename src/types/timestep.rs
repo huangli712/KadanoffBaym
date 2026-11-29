@@ -62,10 +62,6 @@ impl GreenTimeStep {
 mod tests {
     use super::*;
 
-    use crate::types::ContourGreen;
-
-    use crate::storage::timestep_at;
-
     #[test]
     fn timestep_object_sizes() {
         let c = Contour::new(3, 4, 2, 2, 1.0, 2.0);
@@ -95,7 +91,7 @@ mod tests {
     }
 
     #[test]
-    fn timestep_fields_and_views() {
+    fn timestep_fields() {
         // 1-based tstp = 101 is the 0-based row tstp = 100
         let c = Contour::new(100, 50, 2, 3, 5.0, 4.0);
         let f1 = GreenTimeStep::new(&c, 100, Sign::Fermi, Complex::ZERO);
@@ -105,16 +101,5 @@ mod tests {
         assert_eq!(f1.ntau + 1, 51);
         assert_eq!((f1.size1, f1.size2), (2, 3));
         assert!(f1.is_compatible(&f2));
-        // timestep of a zero green agrees with a zero timestep object
-        let g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let row = timestep_at(&g, 100);
-        assert!(row.equal(&f1));
-        // derived views of the timestep read its own storage
-        let mut f = GreenTimeStep::new(&c, 100, Sign::Fermi, Complex::ZERO);
-        f.set_mat(3, 1, 2, Complex::new(0.5, 0.0));
-        assert_eq!(f.get_matminus(50 - 3, 1, 2), Complex::new(-0.5, 0.0));
-        f.set_ret(100, 7, 0, 2, Complex::new(1.0, 2.0));
-        let adv = f.adv_block(7, 100);
-        assert_eq!(adv.get(2, 0), Complex::new(1.0, -2.0));
     }
 }

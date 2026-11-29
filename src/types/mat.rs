@@ -162,11 +162,12 @@ mod tests {
     #[test]
     fn mat_comp_constructors() {
         // ntau = 1001 points -> 1000 intervals, 1001 blocks
-        let m1 = MatComp::new(1000, 2, 2, Complex::ZERO);
-        let m2 = MatComp::new(1000, 2, 2, Complex::ZERO);
-        assert!(m1.equal(&m2));
+        let v = Complex::new(0.25, -0.5);
+        let m1 = MatComp::new(1000, 2, 2, v);
         assert_eq!(m1.nblocks(), 1001);
-        let m_other = MatComp::new(5, 2, 2, Complex::ZERO);
-        assert!(!m1.equal(&m_other));
+        assert_eq!((m1.size1, m1.size2), (2, 2));
+        assert!(m1.raw().iter().all(|z| *z == v));
+        assert!(!m1.equal(&MatComp::new(1000, 2, 2, Complex::ZERO)));
+        assert!(!m1.equal(&MatComp::new(5, 2, 2, v)));
     }
 }

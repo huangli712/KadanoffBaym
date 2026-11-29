@@ -238,10 +238,12 @@ mod tests {
     #[test]
     fn ret_comp_constructors() {
         // ntime = 201 points -> nt = 200, triangle 201*202/2
-        let r1 = RetComp::new(200, 2, 2, Complex::ZERO);
-        let r2 = RetComp::new(200, 2, 2, Complex::ZERO);
-        assert!(r1.equal(&r2));
+        let v = Complex::new(0.25, -0.5);
+        let r1 = RetComp::new(200, 2, 2, v);
         assert_eq!(r1.nblocks(), 201 * 202 / 2);
+        assert_eq!((r1.size1, r1.size2), (2, 2));
+        assert!(r1.raw().iter().all(|z| *z == v));
+        assert!(!r1.equal(&RetComp::new(200, 2, 2, Complex::ZERO)));
     }
 
     #[test]
@@ -258,6 +260,7 @@ mod tests {
         let mut r = RetComp::new(3, 1, 2, Complex::ZERO);
         assert_eq!(r.row(0).len(), 2);
         assert_eq!(r.row(3).len(), 8);
+        assert_eq!(r.row_mut(2).len(), 6);
         r.row_mut(2)[0] = Complex::ONE;
         assert_eq!(r.get(r.idx(2, 0), 0, 0), Complex::ONE);
     }

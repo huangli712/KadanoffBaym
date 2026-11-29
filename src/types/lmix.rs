@@ -194,10 +194,12 @@ mod tests {
     #[test]
     fn lmix_comp_constructors() {
         // 201 real-time rows x 1001 tau points
-        let l1 = LmixComp::new(200, 1000, 2, 2, Complex::ZERO);
-        let l2 = LmixComp::new(200, 1000, 2, 2, Complex::ZERO);
-        assert!(l1.equal(&l2));
+        let v = Complex::new(0.25, -0.5);
+        let l1 = LmixComp::new(200, 1000, 2, 2, v);
         assert_eq!(l1.nblocks(), 201 * 1001);
+        assert_eq!((l1.size1, l1.size2), (2, 2));
+        assert!(l1.raw().iter().all(|z| *z == v));
+        assert!(!l1.equal(&LmixComp::new(200, 1000, 2, 2, Complex::ZERO)));
     }
 
     #[test]
@@ -205,6 +207,7 @@ mod tests {
         let mut l = LmixComp::new(3, 4, 1, 2, Complex::ZERO);
         assert_eq!(l.row(0).len(), 10);
         assert_eq!(l.row(3).len(), 10);
+        assert_eq!(l.row_mut(2).len(), 10);
         l.row_mut(2)[0] = Complex::ONE;
         assert_eq!(l.get(l.idx(2, 0), 0, 0), Complex::ONE);
     }
