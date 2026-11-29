@@ -1,24 +1,15 @@
 //
-// Project : 苏堤
+// Project : SuDi (苏堤)
 // File    : src/types/contour.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : L-shape Kadanoff-Baym contour
 //
 
 //!
-//! INDEX CONVENTION (0-based throughout; the point counts
-//! are shifted by -1 with respect to the 1-based convention):
-//!
-//!   1-based                      this Rust version
-//!   -----------------------      -----------------------
-//!   ntime  (points on [0,tmax])  nt    = ntime - 1  (max tstp)
-//!   ntau   (points on [0,beta])  ntau  = ntau_1based - 1 (intervals)
-//!   tstp n (1-based, 1..ntime)   tstp  = n - 1      (0..=nt, 0-based)
-//!   mat index i (1-based)        0..=ntau
-//!   Matsubara flag tstp = 0      tstp = -1 (MATSUBARA)
-//!
-//! Hence: real-time points = nt + 1, tau points = ntau + 1,
-//! dt = tmax / nt, dtau = beta / ntau.
+//! INDEX CONVENTION (0-based throughout): the real time steps run over
+//! `tstp = 0..=nt` and the imaginary time points over `0..=ntau`, with
+//! `dt = tmax / nt` and `dtau = beta / ntau`; the Matsubara component is
+//! addressed by `tstp = MATSUBARA` (`-1`).
 //!
 
 //!
@@ -124,7 +115,11 @@ pub struct Contour {
 }
 
 impl Contour {
-    /// General constructor (grid sizes in point counts, translated by -1).
+    /// General constructor: `nt` and `ntau` are the numbers of real and
+    /// imaginary time intervals, `tmax` and `beta` their lengths.
+    ///
+    /// `size1` is the row size of the orbital blocks and `size2` the column
+    /// size of the orbital blocks.
     pub fn new(nt: i64, ntau: i64, size1: i64, size2: i64, tmax: f64, beta: f64) -> Contour {
         assert!(nt >= 1, "Contour: nt >= 1, got {nt}");
         assert!(ntau >= 1, "Contour: ntau >= 1, got {ntau}");
@@ -173,6 +168,8 @@ impl Contour {
 mod tests {
     use super::*;
 
+    /// The time steps are `tmax / nt` and `beta / ntau`, and the times follow
+    /// them.
     #[test]
     fn constructor_steps() {
         let c = Contour::new(10, 20, 2, 3, 1.0, 5.0);
@@ -182,6 +179,7 @@ mod tests {
         assert!((c.tau(7) - 1.75).abs() < 1e-15);
     }
 
+    /// A degenerate grid (zero intervals or block size) is rejected.
     #[test]
     #[should_panic(expected = "nt >= 1")]
     fn rejects_degenerate_grid() {

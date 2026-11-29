@@ -1,39 +1,35 @@
-// Project : KadanoffBaym
-// File    : src/types/green.rs
-// Purpose : ContourGreen (GreenTimeStep and TimeFunction live in
-//           timestep.rs and function.rs; the component containers in
-//           mat.rs, ret.rs, less.rs, lmix.rs)
 //
-// Components store their own arrays (G* owned by the full
-// ContourGreen, g* by GreenTimeStep). Indices are 0-based:
-// tstp = 0..nt, tau = 0..ntau, Matsubara via tstp = MATSUBARA (-1).
+// Project : SuDi (苏堤)
+// File    : src/types/green.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the full contour-ordered Green's function container
+//
 
+//!
+//! The components store their own arrays. The indices are 0-based:
+//! `tstp = 0..nt`, `tau = 0..ntau`, and the Matsubara component through
+//! `tstp = MATSUBARA` (`-1`).
 //!
 //! *Remarks* : *Type Layout*
 //!
-//! There is no abstract type tree in the Rust port; the containers are
-//! concrete structs:
+//! The containers are concrete structs without a type hierarchy:
 //!
-//! * component containers (`mat.rs`, `ret.rs`, `lmix.rs`, `less.rs`):
-//!   `MatComp` (Gᵐᵃᵗ), `RetComp` (Gʳᵉᵗ), `LmixComp` (Gˡᵐⁱˣ), and
-//!   `LessComp` (Gˡᵉˢˢ), each storing its own flat `Complex` blocks
-//! * whole objects: `ContourGreen` (this file, four owned components),
-//!   `GreenTimeStep` (`timestep.rs`, one row at `tstp`), `TimeFunction`
-//!   (`function.rs`, `Cf`), and `PseudoGreen` (`pseudo.rs`, the
-//!   pseudo-particle function `ℱᵖˢ` with the same storage as
-//!   `ContourGreen`)
-//! * stationary (NESS2) containers: `SteadyGreen`, `SteadyFunction`,
-//!   and the grid `SteadyGrid` (`steady.rs`)
-//! * moving (truncated time window) containers: `MovingGreen`,
-//!   `MovingGreenTimeStep`, and `MovingTimeFunction` (`moving.rs`),
-//!   which store only the real-time components in a window of
-//!   `tc + 1` time steps (see `crate::variants`)
+//! * the component containers `MatComp`, `RetComp`, `LmixComp`, and `LessComp`,
+//!   each storing its own flat blocks;
+//! * the whole objects `ContourGreen` (four owned components), `GreenTimeStep`
+//!   (one row at `tstp`), `TimeFunction` (a single-time function), and
+//!   `PseudoGreen` (the pseudo-particle function, with the same storage as
+//!   `ContourGreen`);
+//! * the steady-state containers `SteadyGreen`, `SteadyFunction`, and the grid
+//!   `SteadyGrid`;
+//! * the moving containers `MovingGreen`, `MovingGreenTimeStep`, and
+//!   `MovingTimeFunction`, which store only the real-time components in a
+//!   window of `tc + 1` time steps.
 //!
-//! The auxiliary components Gᵐᵃᵗᵐ, Gᵃᵈᵛ, Gʳᵐⁱˣ, and Gᵍᵗʳ are not
-//! types here: they are derived block views provided as accessor
-//! methods on `ContourGreen` and `GreenTimeStep` (`storage/indexing.rs`).
-//!
-
+//! The auxiliary components (the Matsubara-lesser hybrid, the advanced, the
+//! right-mixing, and the greater component) are not types: they are derived
+//! block views provided by accessor methods of the full and the
+//! single-time-step objects.
 //!
 //! *Remarks* : *Contour-Ordered Green's Functions*
 //!
@@ -136,8 +132,6 @@
 //! functions (``G^{M}``). Their definitions and relevant properties will
 //! be given in the following remarks if needed.
 //!
-
-//!
 //! *Remarks* : *Implemented Components*
 //!
 //! In the KadanoffBaym library, the four independent components of a
@@ -155,10 +149,8 @@
 //! * Gʳᵐⁱˣ (right-mixing)
 //! * Gᵍᵗʳ (greater)
 //!
-//! are derived on demand as block views
-//! (`get_matminus`/`adv_block`/`rmix_block`/`gtr_block` in
-//! `storage/indexing.rs`); they own no storage. Note that these
-//! components are related with each other.
+//! are derived on demand as block views and own no storage. These components
+//! are related with each other.
 //!
 
 use crate::complex::Complex;
@@ -168,19 +160,39 @@ use crate::types::{Contour, LessComp, LmixComp, MatComp, RetComp, Sign};
 /// L-shaped contour.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContourGreen {
+    /// Particle statistics.
     pub sign: Sign,
+
+    /// Last real time step `nt`.
     pub nt: usize,
+
+    /// Number of imaginary time intervals `ntau`.
     pub ntau: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Matsubara component `G^M`.
     pub mat: MatComp,
+
+    /// Retarded component `G^R`.
     pub ret: RetComp,
+
+    /// Left-mixing component.
     pub lmix: LmixComp,
+
+    /// Lesser component `G^<`.
     pub less: LessComp,
 }
 
 impl ContourGreen {
     /// Standard constructor : every element initialized to `v`.
+    ///
+    /// `c` is the contour and `sign` the statistics (`Sign::Fermi` or
+    /// `Sign::Bose`).
     pub fn new(c: &Contour, sign: Sign, v: Complex) -> ContourGreen {
         let (nt, ntau) = (c.nt as usize, c.ntau as usize);
         let (s1, s2) = (c.size1 as usize, c.size2 as usize);
@@ -198,11 +210,13 @@ impl ContourGreen {
     }
 
     /// Zero-initialized constructor with default sign (FERMI).
+    ///
+    /// `c` is the contour.
     pub fn zeros(c: &Contour) -> ContourGreen {
         ContourGreen::new(c, Sign::Fermi, Complex::ZERO)
     }
 
-    /// Total number of stored f64 words (memory gate check).
+    /// Number of stored machine words, two per complex number.
     pub fn nwords(&self) -> usize {
         (self.mat.raw().len()
             + self.ret.raw().len()
@@ -212,16 +226,16 @@ impl ContourGreen {
     }
 }
 
-// GreenTimeStep moved to timestep.rs, TimeFunction to function.rs.
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A contour with `nt = 3`, `ntau = 4`, and 2 x 2 blocks.
     fn small_contour() -> Contour {
         Contour::new(3, 4, 2, 2, 1.0, 2.0)
     }
 
+    /// The block counts of the four components and the stored word count.
     #[test]
     fn component_sizes() {
         let c = small_contour();
@@ -236,6 +250,8 @@ mod tests {
         assert_eq!(g.nwords(), 360);
     }
 
+    /// Objects on the same contour are equal; objects on different contours are
+    /// not.
     #[test]
     fn contour_green_constructors() {
         // three objects on the same contour are equal
@@ -254,7 +270,7 @@ mod tests {
     /// Total word count of the payload arithmetic.
     #[test]
     fn green_payload_bytes() {
-        // ntime = 1001, ntau = 401 points -> 1000/400, 2x2
+        // nt = 1000, ntau = 400, 2 x 2 blocks
         let c = Contour::new(1000, 400, 2, 2, 10.0, 4.0);
         let f = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         // payload = 16 * 4 * (2*ntri + 1001*401 + 401) bytes

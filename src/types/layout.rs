@@ -1,18 +1,24 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/types/layout.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : contiguous triangular storage offsets
 //
-// All components are stored as one contiguous `Vec<Complex>` per component,
-// blocks in row-major `(size1 x size2)` order:
-//
-//   mat   : (ntau + 1) blocks, index n = 0..ntau;
-//   ret   : triangle, row tstp = n holds columns j = 0..n,
-//           block index triangular_row_offset(n) + j;
-//   less  : triangle, row tstp' = j holds columns i = 0..j,
-//           block index triangular_row_offset(j) + i (mirror of ret);
-//   lmix  : flat (nt + 1) * (ntau + 1), index tstp * (ntau + 1) + n.
-//
-// triangular_row_offset(n) = n * (n + 1) / 2 (prefix sum of 1, 2, ..., n).
+
+//!
+//! STORAGE LAYOUT: every component is one contiguous `Vec<Complex>`, the
+//! blocks in row-major `(size1 x size2)` order:
+//!
+//! * `mat`  : `ntau + 1` blocks, block index `n = 0..ntau`;
+//! * `ret`  : triangle, the row `tstp = n` holds the columns `j = 0..n`,
+//!   block index `triangular_row_offset(n) + j`;
+//! * `less` : triangle, the column `tstp = j` holds the rows `i = 0..j`,
+//!   block index `triangular_row_offset(j) + i`;
+//! * `lmix` : flat, block index `tstp * (ntau + 1) + n`.
+//!
+//! `triangular_row_offset(n) = n * (n + 1) / 2` is the prefix sum of
+//! `1, 2, ..., n`.
+//!
 
 //!
 //! *Remarks* : *Contiguous Component Storage*
@@ -23,7 +29,7 @@
 //!
 //! * `Gᵐᵃᵗ`  : `data[:,:,m]`,   0 ≤ m ≤ ntau.
 //! * `Gʳᵉᵗ`  : `data[:,:,k]`,   k = (i+1)i/2 + j for i ≥ j (lower triangle).
-//! * `Gˡᵐⁱˣ` : `data[:,:,i,m]`, 0 ≤ i ≤ ntime, 0 ≤ m ≤ ntau.
+//! * `Gˡᵐⁱˣ` : `data[:,:,i,m]`, 0 ≤ i ≤ nt, 0 ≤ m ≤ ntau.
 //! * `Gˡᵉˢˢ` : `data[:,:,k]`,   k = (j+1)j/2 + i for i ≤ j (upper triangle).
 //!
 //! The other triangles of `Gʳᵉᵗ` and `Gˡᵉˢˢ` are reconstructed from the
@@ -72,6 +78,7 @@ pub(crate) fn neg_adjoint_block_into(src: &[Complex], out: &mut [Complex], d: us
 mod tests {
     use super::*;
 
+    /// The row offsets are the prefix sums of the row lengths.
     #[test]
     fn offsets_are_prefix_sums() {
         let mut acc = 0;
