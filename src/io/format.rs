@@ -1,7 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/io/format.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : C-style formatting shared by the writers (%4i, %16.12f,
-//           %.16e, %.17g)
+//           %.16e, %.17e, %.17g)
+//
 
 /// C-style `%4i` (width 4, space padded).
 pub(super) fn fmt_i4(x: i64) -> String {
@@ -18,12 +21,41 @@ pub(super) fn fmt_e16(x: f64) -> String {
     format!("{x:.16e}")
 }
 
+/// C-style `%.17e`: scientific notation with 17 fractional digits and a
+/// signed two-digit exponent (`4.16666666666666685e-01`), the spelling
+/// of the values in the reference files. Unlike `fmt_e16`, which keeps
+/// the exponent shape of Rust's `{:e}` (`e-2`, `e0`), the exponent is
+/// written as C printf does, and so are NaN and the infinities (`nan`,
+/// `inf`, `-inf`).
+///
+/// `x` is the number to format.
+pub fn fmt_e17(x: f64) -> String {
+    if !x.is_finite() {
+        // C printf style; Rust's f64 parser accepts these tokens back
+        if x.is_nan() {
+            return "nan".to_string();
+        }
+        return if x < 0.0 {
+            "-inf".to_string()
+        } else {
+            "inf".to_string()
+        };
+    }
+    let s = format!("{:.17e}", x);
+    let (mant, exp) = s.split_once('e').expect("{:e} always contains 'e'");
+    let e: i32 = exp.parse().expect("{:e} exponent is an integer");
+    let esign = if e < 0 { '-' } else { '+' };
+    format!("{mant}e{esign}{:02}", e.abs())
+}
+
 /// C `%.17g` formatting of a float: the shortest representation
 /// with 17 significant digits, fixed notation for exponents in
 /// `-4..17`, scientific notation otherwise (C `%g` semantics); NaN and
 /// the infinities are written as C printf does. The decimal exponent is
 /// taken from the `%.16e` form, so a value just below a power of ten is
 /// not rounded onto the power by `log10`.
+///
+/// `x` is the number to format.
 pub fn fmt_g17(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
@@ -86,6 +118,7 @@ pub fn fmt_g17(x: f64) -> String {
 mod tests {
     use super::*;
 
+    /// The integer format pads to the width 4 and never truncates.
     #[test]
     fn fmt_i4_width_and_padding() {
         assert_eq!(fmt_i4(5), "   5");
@@ -94,6 +127,7 @@ mod tests {
         assert_eq!(fmt_i4(12345), "12345"); // wider than 4: no truncation
     }
 
+    /// The float format pads to the width 16 with 12 decimals.
     #[test]
     fn fmt_f12_width_and_precision() {
         assert_eq!(fmt_f12(1.0), "  1.000000000000");
@@ -102,6 +136,7 @@ mod tests {
         assert_eq!(fmt_f12(0.0), "  0.000000000000");
     }
 
+    /// The exponential format writes 16 decimals and a single-digit exponent.
     #[test]
     fn fmt_e16_rust_scientific() {
         // Rust `%.16e` semantics: single-digit exponent, no plus sign
@@ -110,6 +145,30 @@ mod tests {
         assert_eq!(fmt_e16(-2.5), "-2.5000000000000000e0");
     }
 
+    /// The `%.17e` format writes 17 decimals and the printf exponent.
+    #[test]
+    fn fmt_e17_printf_scientific() {
+        // values and their C printf("%.17e") outputs (gcc probe)
+        assert_eq!(fmt_e17(0.0), "0.00000000000000000e+00");
+        assert_eq!(fmt_e17(-0.0), "-0.00000000000000000e+00");
+        assert_eq!(fmt_e17(0.5), "5.00000000000000000e-01");
+        assert_eq!(fmt_e17(4.166_666_666_666_667e-1), "4.16666666666666685e-01");
+        assert_eq!(fmt_e17(1.0e-7), "9.99999999999999955e-08");
+        assert_eq!(fmt_e17(1.0e100), "1.00000000000000002e+100");
+        assert_eq!(fmt_e17(5.0e-324), "4.94065645841246544e-324");
+        // non-finite values as C printf writes them
+        assert_eq!(fmt_e17(f64::NAN), "nan");
+        assert_eq!(fmt_e17(f64::INFINITY), "inf");
+        assert_eq!(fmt_e17(f64::NEG_INFINITY), "-inf");
+        // every finite value survives a text round trip
+        for x in [0.1f64, -6.02e23, 5.0e-324, 1.7976931348623157e308] {
+            let back: f64 = fmt_e17(x).parse().unwrap();
+            assert_eq!(back, x);
+        }
+    }
+
+    /// The `%g` format handles the specials and switches to the scientific
+    /// notation.
     #[test]
     fn fmt_g17_notational_boundaries() {
         // zero and non-finite specials, written as C printf does
