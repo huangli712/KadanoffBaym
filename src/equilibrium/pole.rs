@@ -120,10 +120,11 @@ mod tests {
                 -0.5 * ((w * tau).exp() * bw - (-w * tau).exp() * crate::math::bose(beta, -w));
             assert!((d0.get_mat(m as i64, 0, 0) - Complex::new(want, 0.0)).abs() < 1e-12);
         }
-        // bosonic periodicity D^M(beta - tau) = D^M(tau)
-        for m in [1usize, 10, 25] {
+        // bosonic symmetry D^M(beta - tau) = D^M(tau) for pairs of
+        // distinct points (m = 25 would compare the midpoint with itself)
+        for m in [0usize, 1, 10, 13] {
             let d = d0.get_mat(m as i64, 0, 0) - d0.get_mat((ntau - m) as i64, 0, 0);
-            assert!(d.abs() < 1e-12, "periodicity at m = {m}");
+            assert!(d.abs() < 1e-12, "symmetry at m = {m}");
         }
         // D^R(t,t') = -sin w (t - t'), D^<(t',t) = -i/2 [e^{-i w dt} + 2 n_B cos w dt]
         for (tstp, tp) in [(0i64, 0), (5, 0), (20, 7), (20, 20)] {

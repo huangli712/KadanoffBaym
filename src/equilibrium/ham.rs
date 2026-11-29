@@ -466,6 +466,15 @@ mod tests {
         (a - b).abs() <= TOL * (1.0 + b.abs())
     }
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     /// H0 = diag(-0.4, 0.6), mu = 0.1: K = diag(0.5, -0.5) with
     /// lambda = (-0.5, 0.5) ascending and R swapping the two orbitals.
     #[test]
@@ -808,14 +817,19 @@ mod tests {
             let mut g_an = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
             fill_from_propagator(&mut g_an, mu, &h0, beta, &u_an);
 
+            // the Matsubara component is the equilibrium one of H0 from the
+            // independent Matsubara solver
+            let mut mat_ref = MatComp::new(c.ntau as usize, 2, 2, Complex::ZERO);
+            from_ham_mat(&mut mat_ref, mu, &h, beta, Sign::Fermi);
             let mut e = 0.0f64;
-            for q in 0..g_an.mat.raw().len() {
-                e = e.max((g_cf.mat.raw()[q] - g_an.mat.raw()[q]).abs());
+            for q in 0..mat_ref.raw().len() {
+                e = nan_max(e, (g_cf.mat.raw()[q] - mat_ref.raw()[q]).abs());
             }
             for n in 0..=(nt as i64) {
                 for m in 0..=60 {
                     for q in 0..4 {
-                        e = e.max(
+                        e = nan_max(
+                            e,
                             (g_cf.lmix.raw_block_at(n, m)[q] - g_an.lmix.raw_block_at(n, m)[q])
                                 .abs(),
                         );
@@ -823,10 +837,12 @@ mod tests {
                 }
                 for j in 0..=n {
                     for q in 0..4 {
-                        e = e.max(
+                        e = nan_max(
+                            e,
                             (g_cf.ret.raw_block_at(n, j)[q] - g_an.ret.raw_block_at(n, j)[q]).abs(),
                         );
-                        e = e.max(
+                        e = nan_max(
+                            e,
                             (g_cf.less.raw_block_at(j, n)[q] - g_an.less.raw_block_at(j, n)[q])
                                 .abs(),
                         );
@@ -900,14 +916,18 @@ mod tests {
             x.iter()
                 .zip(y)
                 .map(|(p, q)| (*p - *q).abs())
-                .fold(0.0f64, f64::max)
+                .fold(0.0f64, nan_max)
         }
 
         // Largest difference of all stored ret / lmix / less elements
         fn max_difference(x: &ContourGreen, y: &ContourGreen) -> f64 {
-            slice_difference(x.ret.raw(), y.ret.raw())
-                .max(slice_difference(x.lmix.raw(), y.lmix.raw()))
-                .max(slice_difference(x.less.raw(), y.less.raw()))
+            nan_max(
+                nan_max(
+                    slice_difference(x.ret.raw(), y.ret.raw()),
+                    slice_difference(x.lmix.raw(), y.lmix.raw()),
+                ),
+                slice_difference(x.less.raw(), y.less.raw()),
+            )
         }
 
         // three levels; the constant hopping 0 <-> 1 makes H0 non-diagonal
