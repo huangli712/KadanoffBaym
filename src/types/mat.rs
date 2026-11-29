@@ -1,7 +1,9 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/types/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Matsubara component container
+//
 
 //!
 //! *Remarks* : *Matsubara Green's Function*
@@ -67,14 +69,27 @@ use crate::complex::Complex;
 /// Matsubara component: `ntau + 1` blocks, `G^M(tau_n)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatComp {
+    /// Number of imaginary time intervals `ntau`.
     pub ntau: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Number of elements of one block, `size1 * size2`.
     block: usize,
+
+    /// The stored blocks, contiguous.
     data: Vec<Complex>,
 }
 
 impl MatComp {
+    /// Constructor: `ntau + 1` blocks, every element set to `v`.
+    ///
+    /// `size1` is the row size of the orbital blocks and `size2` the column
+    /// size of the orbital blocks.
     pub fn new(ntau: usize, size1: usize, size2: usize, v: Complex) -> MatComp {
         let block = size1 * size2;
         MatComp {
@@ -131,6 +146,8 @@ impl MatComp {
     }
 
     /// Element write of block `k` at `(a, b_orb)`.
+    ///
+    /// `v` is the new element value.
     #[inline]
     pub fn set(&mut self, k: usize, a: usize, b_orb: usize, v: Complex) {
         assert!(
@@ -159,9 +176,10 @@ impl MatComp {
 mod tests {
     use super::*;
 
+    /// Construction, block count and equality.
     #[test]
     fn mat_comp_constructors() {
-        // ntau = 1001 points -> 1000 intervals, 1001 blocks
+        // ntau = 1000 intervals: 1001 blocks
         let v = Complex::new(0.25, -0.5);
         let m1 = MatComp::new(1000, 2, 2, v);
         assert_eq!(m1.nblocks(), 1001);

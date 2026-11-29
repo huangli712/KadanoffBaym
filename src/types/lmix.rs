@@ -1,7 +1,9 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/types/lmix.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : mixed component container
+//
 
 //!
 //! *Remarks* : *Left-Mixing Green's Function*
@@ -63,15 +65,30 @@ use crate::complex::Complex;
 /// `G^mix(tstp, tau_n)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LmixComp {
+    /// Last real time step `nt`.
     pub nt: usize,
+
+    /// Number of imaginary time intervals `ntau`.
     pub ntau: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Number of elements of one block, `size1 * size2`.
     block: usize,
+
+    /// The stored blocks, contiguous.
     data: Vec<Complex>,
 }
 
 impl LmixComp {
+    /// Constructor: `(nt + 1) * (ntau + 1)` blocks, every element set to `v`.
+    ///
+    /// `size1` is the row size of the orbital blocks and `size2` the column
+    /// size of the orbital blocks.
     pub fn new(nt: usize, ntau: usize, size1: usize, size2: usize, v: Complex) -> LmixComp {
         let block = size1 * size2;
         LmixComp {
@@ -129,6 +146,8 @@ impl LmixComp {
     }
 
     /// Element write of block `k` at `(a, b_orb)`.
+    ///
+    /// `v` is the new element value.
     #[inline]
     pub fn set(&mut self, k: usize, a: usize, b_orb: usize, v: Complex) {
         assert!(
@@ -191,6 +210,7 @@ impl LmixComp {
 mod tests {
     use super::*;
 
+    /// Construction, block count and equality.
     #[test]
     fn lmix_comp_constructors() {
         // 201 real-time rows x 1001 tau points
@@ -202,6 +222,7 @@ mod tests {
         assert!(!l1.equal(&LmixComp::new(200, 1000, 2, 2, Complex::ZERO)));
     }
 
+    /// A row slice spans all imaginary time points of the time step.
     #[test]
     fn lmix_row_slices_span_the_row() {
         let mut l = LmixComp::new(3, 4, 1, 2, Complex::ZERO);
@@ -212,6 +233,7 @@ mod tests {
         assert_eq!(l.get(l.idx(2, 0), 0, 0), Complex::ONE);
     }
 
+    /// An imaginary time index out of range is rejected.
     #[test]
     #[should_panic(expected = "out of range")]
     fn lmix_rejects_bad_tau() {
