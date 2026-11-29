@@ -186,15 +186,6 @@ pub fn vie2_timestep_ws(
 mod tests {
     use super::*;
 
-    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
-    fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
-    }
-
     use crate::complex::Complex;
     use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign, TimeFunction};
@@ -208,6 +199,15 @@ mod tests {
 
     use crate::vie2::vie2_timestep_singular;
     use crate::vie2::{vie2_timestep_less, vie2_timestep_lmix, vie2_timestep_ret};
+
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
 
     fn setup(nt: usize, ntau: usize) -> (Contour, TimeFunction, DenseMat, ContourGreen) {
         let (beta, hstep, _mu) = (4.0f64, 0.05, 0.0);
