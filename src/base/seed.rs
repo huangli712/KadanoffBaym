@@ -227,6 +227,15 @@ mod tests {
 
     use crate::types::{Contour, ContourGreen};
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     #[test]
     fn seed_identity_kernel_returns_source() {
         // F = 0: the seed must reproduce B
@@ -248,10 +257,11 @@ mod tests {
         matsubara_seed(&mut x.mat, &f.mat, &b.mat, beta, Sign::Fermi, pcf, 3);
         let mut err = 0.0f64;
         for r in 0..=n {
-            err = err.max((x.get_mat(r, 0, 0) - b.get_mat(r, 0, 0)).abs());
+            err = nan_max(err, (x.get_mat(r, 0, 0) - b.get_mat(r, 0, 0)).abs());
         }
-        // the frequency window (N = 16 frequencies) truncates the 1/w^2
-        // tails of the non-periodic source; ~5e-3 is the expected floor
+        // the frequency window (3 x 16 = 48 frequencies for pcf = 1)
+        // truncates the 1/w^2 tails of the non-periodic source; ~5e-3 is
+        // the expected floor
         assert!(err < 8e-3, "seed differs from the source by {err}");
     }
 }
