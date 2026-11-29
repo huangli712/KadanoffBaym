@@ -104,7 +104,7 @@ use crate::weights::Integrator;
 use crate::types::MATSUBARA;
 
 use crate::convolution::a_times_f;
-use crate::convolution::check::{check_conv_shapes, check_partner};
+use crate::convolution::check::{check_conv_grids, check_conv_shapes, check_partner};
 use crate::linalg::{mul_acc, mul_acc_c, mul_acc_c2_u, mul_acc_c4_u, mul_acc_cd};
 use crate::types::adjoint_block_into;
 
@@ -155,6 +155,13 @@ pub fn conv_ret_lmix_kernel(
         tgt.size1,
         tgt.size2,
         tgt.ntau
+    );
+    // `ms` is an inclusive range of imaginary time indices of `B`
+    assert!(
+        0 <= ms.0 && ms.0 <= ms.1 && ms.1 <= b.ntau as i64,
+        "conv_ret_lmix_kernel: the Matsubara index range {:?} must lie inside 0..={}",
+        ms,
+        b.ntau
     );
     // n1 = max(n_j - 1, k) + 1 gives the 0-based
     // inclusive j bound max(n_r, k)
@@ -265,6 +272,13 @@ pub fn conv_lmix_mat(
         (a.size1, a.size2),
         None,
         (b.size1, b.size2),
+    );
+    assert!(
+        a.ntau == b.ntau && a.ntau == c.ntau,
+        "conv_lmix_mat: A, B and C must share one imaginary time grid (ntau {} / {} / {})",
+        a.ntau,
+        b.ntau,
+        c.ntau
     );
     let dtau = beta / a.ntau as f64;
     let bt: &[Complex] = b.raw();
@@ -496,7 +510,7 @@ fn conv_lmix_mat_loop_d<const D: usize, const N: usize>(
 ) {
     let k = integ.k;
     let ntau = a.ntau as i64; // Rust max tau index (N)
-    // bt holds the (ntau + 1) contiguous (s2a x s2b) blocks
+                              // bt holds the (ntau + 1) contiguous (s2a x s2b) blocks
     let nelb = bt.len() / (a.ntau + 1);
     // d = 2/4 specializations (see mul_acc_c2/c4)
     let pref = sign.as_i64() as f64 * s;
@@ -1011,6 +1025,7 @@ fn incr_convolution_lmix_impl(
         (b.size1, b.size2),
     );
     check_partner("Acc", (acc.size1, acc.size2), (a.size1, a.size2));
+    check_conv_grids(&[("A", a), ("Acc", acc), ("B", b)]);
     let mut local;
     let ws = match ws {
         Some(ws) => ws,
@@ -1085,7 +1100,7 @@ mod tests {
     use crate::types::Contour;
 
     #[test]
-    fn c1_part_constant_exact() {
+    fn ret_lmix_kernel_exact() {
         // A^R = 1, B^⌉ = 1: C_1(t_n, tau) = Int_0^{t_n} 1 = n h
         let nt = 8;
         let ntau = 6;
@@ -1138,7 +1153,7 @@ mod tests {
     }
 
     #[test]
-    fn c2_c3_part_constant_exact() {
+    fn lmix_mat_kernel_exact() {
         // A^⌉ = 1, B^M = 1: C_23(tau) = xi * tau + (beta - tau)
         let nt = 4;
         let ntau = 20usize;
