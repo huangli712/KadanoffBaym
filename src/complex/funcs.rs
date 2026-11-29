@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/complex/funcs.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : elementary functions and derived traits of Complex:
 //           conjugate, modulus, argument, exponential, summation,
 //           Display and Debug
@@ -48,7 +49,7 @@ impl Complex {
         self.im.atan2(self.re)
     }
 
-    /// Complex exponential `exp(z)` (real part modulated, imaginary rotated).
+    /// Complex exponential `exp(x + iy) = e^x (cos y + i sin y)`.
     #[inline]
     pub fn exp(self) -> Complex {
         let m = self.re.exp();
@@ -57,12 +58,17 @@ impl Complex {
 }
 
 impl Sum for Complex {
+    /// Fold the iterator over `+`, starting from zero.
     fn sum<I: Iterator<Item = Complex>>(iter: I) -> Complex {
         iter.fold(Complex::ZERO, |a, b| a + b)
     }
 }
 
 impl Display for Complex {
+    /// Write `re`, the sign of the imaginary part, `|im|` and `i`, as in
+    /// `2+3i` or `2-3i`; a negative zero imaginary part prints `2-0i`.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         let sign = if self.im < 0.0 || (self.im == 0.0 && self.im.is_sign_negative()) {
             "-"
@@ -74,6 +80,9 @@ impl Display for Complex {
 }
 
 impl Debug for Complex {
+    /// Write `Complex(re, im)`.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         write!(f, "Complex({}, {})", self.re, self.im)
     }
@@ -83,6 +92,7 @@ impl Debug for Complex {
 mod tests {
     use super::*;
 
+    /// Modulus and squared modulus, including components of size 1e300.
     #[test]
     fn abs_and_abs_sqr() {
         let a = Complex::new(3.0, 4.0);
@@ -93,6 +103,8 @@ mod tests {
         assert!((h.abs() - 1.4142135623730951e300).abs() < 1e287);
     }
 
+    /// Conjugation commutes with `exp`; modulus and argument of `exp(z)`;
+    /// Euler's identity `exp(i pi) = -1`.
     #[test]
     fn exp_modulus_and_argument() {
         let z = Complex::new(0.3, 0.7);
@@ -108,6 +120,7 @@ mod tests {
         assert!(euler.abs() < 1e-15, "exp(i pi) + 1 = {euler}");
     }
 
+    /// The `Display` form `re +/- im i` and the `Debug` form.
     #[test]
     fn display_and_debug() {
         assert_eq!(Complex::from(2.0).to_string(), "2+0i");
