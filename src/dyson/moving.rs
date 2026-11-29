@@ -604,7 +604,7 @@ mod tests {
         init_from_green_herm(&mut sg, &s0, tc);
         let integ = Integrator::new(k);
         let mut mws = MovingDysonWorkspace::new(k, 2);
-        for _step in 0..4 {
+        for step in 0..4 {
             let tstp = g1.tstp;
             let fresh_integ = Integrator::new(k);
             let mut fresh_mws = MovingDysonWorkspace::new(k, 2);
@@ -619,12 +619,14 @@ mod tests {
                 &mut fresh_mws,
             );
             dyson_moving_timestep(tstp, &mut g2, 0.0, &hmv, &sg, h, &integ, &mut mws);
-            for g in [&mut g1, &mut g2, &mut sg] {
-                forward(g);
+            if step < 3 {
+                for g in [&mut g1, &mut g2, &mut sg] {
+                    forward(g);
+                }
+                hmv.forward();
+                // refill the leading slot of H from the full function
+                hmv.fslot_mut(0).copy_from_slice(hh.block(g1.tstp));
             }
-            hmv.forward();
-            // refill the leading slot of H from the full function
-            hmv.fslot_mut(0).copy_from_slice(hh.block(g1.tstp));
         }
         assert_eq!(g1.ret.raw(), g2.ret.raw());
         assert_eq!(g1.less.raw(), g2.less.raw());

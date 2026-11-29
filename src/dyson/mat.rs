@@ -288,6 +288,15 @@ mod tests {
 
     use crate::types::Contour;
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     fn setup(ntau: usize) -> (Contour, ContourGreen, ContourGreen, TimeFunction) {
         let c = Contour::new(4, ntau as i64, 2, 2, 1.0, 4.0);
         let g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -324,7 +333,7 @@ mod tests {
             from_ham_mat(&mut want, mu, &h, beta, Sign::Fermi);
             let mut err = 0.0f64;
             for q in 0..want.raw().len() {
-                err = err.max((g.mat.raw()[q] - want.raw()[q]).abs());
+                err = nan_max(err, (g.mat.raw()[q] - want.raw()[q]).abs());
             }
             // fixpoint and cg converge to the free solution; the
             // Fourier method carries the pcf = 10 oversampling
@@ -343,7 +352,7 @@ mod tests {
     fn methods_agree_for_smooth_sigma() {
         let (beta, mu) = (4.0f64, 0.0);
         let (_c, _g, mut sigma, _h) = setup(64);
-        // Sigma^M(tau) = s0 * exp(-tau) * cos(beta - tau)-ish smooth profile
+        // Sigma^M(tau) = exp(-0.8 tau) * [[s0, s1], [s1', 0.7 s0]]
         let s0 = Complex::new(0.3, 0.0);
         let s1 = Complex::new(0.0, -0.15);
         for m in 0..=(sigma.ntau as i64) {
@@ -367,13 +376,13 @@ mod tests {
         // fixpoint vs cg agree tightly
         let mut err = 0.0f64;
         for q in 0..refs[0].raw().len() {
-            err = err.max((refs[0].raw()[q] - refs[1].raw()[q]).abs());
+            err = nan_max(err, (refs[0].raw()[q] - refs[1].raw()[q]).abs());
         }
         assert!(err < 1e-4, "fixpoint vs cg disagree by {err}");
         // the Fourier method carries its own truncation
         let mut errf = 0.0f64;
         for q in 0..refs[0].raw().len() {
-            errf = errf.max((refs[0].raw()[q] - refs[2].raw()[q]).abs());
+            errf = nan_max(errf, (refs[0].raw()[q] - refs[2].raw()[q]).abs());
         }
         assert!(errf < 5e-3, "fourier vs fixpoint differ by {errf}");
     }
