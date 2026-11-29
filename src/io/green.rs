@@ -1,32 +1,36 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/io/green.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : plain-text IO of the standard contour containers
 //
-// Layout: formatting helpers, then the writers (section -> whole
-// object; the single components serialize through their `Display`
-// impls), then the readers in the same order (section -> whole
-// object; the single components parse through their `FromStr` impls),
-// then the file wrappers. The per-type order is the same
-// everywhere: mat/ret/lmix/less for the components, then green,
-// timestep, time function, contour for the objects.
-//
-// Format:
-//
-//   - Comment lines start with `#`.
-//   - Parameter lines read `key : value`.
-//   - Every block is introduced by an `index :%4i [%4i] ` line (with a
-//     trailing space) and followed by column-major element lines
-//     `%4i %4i %16.12f %16.12f` (row `n`, column `m`, real, imag).
-//   - The ret/less components serialize the FULL time square; the
-//     non-stored triangle is reconstructed via the hermiticity
-//     relations (zeros when the blocks are non-square).
-//   - `# Standard Contour-Ordered Green's Function:` + `sign` header,
-//     then the mat/ret/lmix/less sections separated by blank lines.
-//
-// Index translation: the file stores 1-based grid sizes
-// (points); the in-memory objects use intervals. `ntime`/`ntau` in the
-// file map to `nt + 1` / `ntau + 1` in memory.
+
+//!
+//! Layout: formatting helpers, then the writers (section -> whole
+//! object; the single components serialize through their `Display`
+//! impls), then the readers in the same order (section -> whole
+//! object; the single components parse through their `FromStr` impls),
+//! then the file wrappers. The per-type order is the same
+//! everywhere: mat/ret/lmix/less for the components, then green,
+//! timestep, time function, contour for the objects.
+//!
+//! Format:
+//!
+//! - Comment lines start with `#`.
+//! - Parameter lines read `key : value`.
+//! - Every block is introduced by an `index :%4i [%4i] ` line (with a
+//!   trailing space) and followed by column-major element lines
+//!   `%4i %4i %16.12f %16.12f` (row `n`, column `m`, real, imag).
+//! - The ret/less components serialize the FULL time square; the
+//!   non-stored triangle is reconstructed via the hermiticity
+//!   relations (zeros when the blocks are non-square).
+//! - `# Standard Contour-Ordered Green's Function:` + `sign` header,
+//!   then the mat/ret/lmix/less sections separated by blank lines.
+//!
+//! Index translation: the file stores the numbers of points (`ntime`,
+//! `ntau`), the in-memory objects the numbers of intervals:
+//! `ntime = nt + 1` and `ntau = ntau + 1`.
+//!
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::fs;
@@ -43,12 +47,15 @@ use crate::types::MATSUBARA;
 
 use crate::io::format::{fmt_f12, fmt_i4};
 
-// ------------------------------------------------------------------
-// string-level serialization: the free helpers stay crate-private, the
-// public surface is the standard Display / FromStr traits
-// ------------------------------------------------------------------
+// --- string-level serialization ---
+
+// The free helpers stay crate-private; the public surface is the standard
+// Display / FromStr traits.
 
 impl Display for MatComp {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let mut s = String::new();
         write_mat_section(&mut s, self);
@@ -57,7 +64,10 @@ impl Display for MatComp {
 }
 
 impl FromStr for MatComp {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let mut ls = Lines::new(text);
         read_mat_section(&mut ls)
@@ -65,6 +75,9 @@ impl FromStr for MatComp {
 }
 
 impl Display for RetComp {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let mut s = String::new();
         write_ret_section(&mut s, self);
@@ -73,7 +86,10 @@ impl Display for RetComp {
 }
 
 impl FromStr for RetComp {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let mut ls = Lines::new(text);
         read_ret_section(&mut ls)
@@ -81,6 +97,9 @@ impl FromStr for RetComp {
 }
 
 impl Display for LmixComp {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let mut s = String::new();
         write_lmix_section(&mut s, self);
@@ -89,7 +108,10 @@ impl Display for LmixComp {
 }
 
 impl FromStr for LmixComp {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let mut ls = Lines::new(text);
         read_lmix_section(&mut ls)
@@ -97,6 +119,9 @@ impl FromStr for LmixComp {
 }
 
 impl Display for LessComp {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let mut s = String::new();
         write_less_section(&mut s, self);
@@ -105,7 +130,10 @@ impl Display for LessComp {
 }
 
 impl FromStr for LessComp {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let mut ls = Lines::new(text);
         read_less_section(&mut ls)
@@ -113,60 +141,82 @@ impl FromStr for LessComp {
 }
 
 impl Display for ContourGreen {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&green_to_string(self))
     }
 }
 
 impl FromStr for ContourGreen {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         green_from_str(text)
     }
 }
 
 impl Display for GreenTimeStep {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&timestep_to_string(self))
     }
 }
 
 impl FromStr for GreenTimeStep {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         timestep_from_str(text)
     }
 }
 
 impl Display for TimeFunction {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&time_function_to_string(self))
     }
 }
 
 impl FromStr for TimeFunction {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         time_function_from_str(text)
     }
 }
 
 impl Display for Contour {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&contour_to_string(self))
     }
 }
 
 impl FromStr for Contour {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         contour_from_str(text)
     }
 }
 
-// ------------------------------------------------------------------
-// writers
-// ------------------------------------------------------------------
+// --- writers ---
 
 /// Stored-or-reconstructed ret block (0-based `(tstp, j)`).
 fn ret_block_value(ret: &RetComp, tstp: i64, j: i64) -> Vec<Complex> {
@@ -202,6 +252,8 @@ fn less_block_value(less: &LessComp, i: i64, tstp: i64) -> Vec<Complex> {
     }
 }
 
+/// Append the element lines of a block in column-major order (row, column, real
+/// and imaginary parts, the indices from 1).
 fn write_element_lines(out: &mut String, block: &[Complex], s1: usize, s2: usize) {
     for m in 0..s2 {
         for n in 0..s1 {
@@ -217,6 +269,7 @@ fn write_element_lines(out: &mut String, block: &[Complex], s1: usize, s2: usize
     }
 }
 
+/// Append the `mat` section: the parameters and all blocks.
 pub(super) fn write_mat_section(out: &mut String, mat: &MatComp) {
     out.push_str("# Contour-Ordered Green's Function: Matsubara Component (G)\n");
     out.push_str("type  : mat\n");
@@ -230,6 +283,8 @@ pub(super) fn write_mat_section(out: &mut String, mat: &MatComp) {
     }
 }
 
+/// Append the `ret` section: the full time square, the non-stored triangle
+/// reconstructed by the hermiticity relations (zeros for non-square blocks).
 pub(super) fn write_ret_section(out: &mut String, ret: &RetComp) {
     out.push_str("# Contour-Ordered Green's Function: Retarded Component (G)\n");
     out.push_str("type  : ret\n");
@@ -257,6 +312,7 @@ pub(super) fn write_ret_section(out: &mut String, ret: &RetComp) {
     }
 }
 
+/// Append the `lmix` section: the parameters and all blocks.
 pub(super) fn write_lmix_section(out: &mut String, lmix: &LmixComp) {
     out.push_str("# Contour-Ordered Green's Function: Left-Mixing Component (G)\n");
     out.push_str("type  : lmix\n");
@@ -278,6 +334,8 @@ pub(super) fn write_lmix_section(out: &mut String, lmix: &LmixComp) {
     }
 }
 
+/// Append the `less` section: the full time square, the non-stored triangle
+/// reconstructed by the hermiticity relations (zeros for non-square blocks).
 pub(super) fn write_less_section(out: &mut String, less: &LessComp) {
     out.push_str("# Contour-Ordered Green's Function: Lesser Component (G)\n");
     out.push_str("type  : less\n");
@@ -339,8 +397,8 @@ fn timestep_to_string(f: &GreenTimeStep) -> String {
     out
 }
 
-/// Serialize a `TimeFunction`: the Matsubara
-/// slot is the LAST block (`index = nt + 2`), like `data[end]`.
+/// Serialize a `TimeFunction`: the Matsubara slot is the last block
+/// (`index = nt + 2`).
 fn time_function_to_string(cf: &TimeFunction) -> String {
     let mut out = String::new();
     out.push_str("# Contour-Based Function\n");
@@ -371,10 +429,9 @@ fn contour_to_string(c: &Contour) -> String {
     )
 }
 
-// ------------------------------------------------------------------
-// readers
-// ------------------------------------------------------------------
+// --- readers ---
 
+/// Read the `mat` section: the parameters and all blocks.
 fn read_mat_section(ls: &mut Lines) -> Result<MatComp, IoError> {
     ls.skip_comment()?;
     ls.kv()?; // type
@@ -390,6 +447,8 @@ fn read_mat_section(ls: &mut Lines) -> Result<MatComp, IoError> {
     Ok(mat)
 }
 
+/// Read the `ret` section: the full time square, only the stored triangle
+/// is kept.
 fn read_ret_section(ls: &mut Lines) -> Result<RetComp, IoError> {
     ls.skip_comment()?;
     ls.kv()?; // type
@@ -411,6 +470,7 @@ fn read_ret_section(ls: &mut Lines) -> Result<RetComp, IoError> {
     Ok(ret)
 }
 
+/// Read the `lmix` section: the parameters and all blocks.
 fn read_lmix_section(ls: &mut Lines) -> Result<LmixComp, IoError> {
     ls.skip_comment()?;
     ls.kv()?; // type
@@ -430,6 +490,8 @@ fn read_lmix_section(ls: &mut Lines) -> Result<LmixComp, IoError> {
     Ok(lmix)
 }
 
+/// Read the `less` section: the full time square, only the stored triangle
+/// is kept.
 fn read_less_section(ls: &mut Lines) -> Result<LessComp, IoError> {
     ls.skip_comment()?;
     ls.kv()?; // type
@@ -560,10 +622,9 @@ pub fn green_partial_from_str(text: &str, g: &mut ContourGreen, tstp: i64) -> Re
     Ok(())
 }
 
-// ------------------------------------------------------------------
-// file wrappers
-// ------------------------------------------------------------------
+// --- file wrappers ---
 
+/// Read a contour from the file `path`.
 pub fn read_contour(path: &str) -> Result<Contour, IoError> {
     let text = fs::read_to_string(path).map_err(|e| IoError {
         line: 0,
@@ -576,6 +637,7 @@ pub fn read_contour(path: &str) -> Result<Contour, IoError> {
 mod tests {
     use super::*;
 
+    /// A small Green's function with distinct elements in every stored block.
     fn demo_green() -> ContourGreen {
         // all values are exactly representable with 12 decimals (the
         // writer format), so round trips are byte- and value-exact
@@ -600,6 +662,7 @@ mod tests {
         g
     }
 
+    /// A written Green's function reads back exactly.
     #[test]
     fn green_round_trip_exact() {
         let g = demo_green();
@@ -610,6 +673,8 @@ mod tests {
         assert_eq!(green_to_string(&back), text);
     }
 
+    /// A block written through the hermiticity fallback reads back into the
+    /// stored triangle.
     #[test]
     fn hermiticity_reconstruction_survives_round_trip() {
         let mut g = demo_green();
@@ -642,6 +707,7 @@ mod tests {
         );
     }
 
+    /// A single-time function round-trips, including the Matsubara slot.
     #[test]
     fn time_function_round_trip_with_matsubara_slot() {
         let mut cf = TimeFunction::new(2, 2, 1, Complex::ZERO);
@@ -656,6 +722,7 @@ mod tests {
         assert_eq!(time_function_to_string(&back), text);
     }
 
+    /// A contour round-trips; the file carries the numbers of points.
     #[test]
     fn contour_round_trip_and_index_translation() {
         let c = Contour::new(10, 20, 2, 3, 5.0, 8.0);
@@ -667,6 +734,7 @@ mod tests {
         assert_eq!(back, c);
     }
 
+    /// A single-time-step object round-trips exactly.
     #[test]
     fn timestep_round_trip() {
         let c = Contour::new(3, 4, 1, 1, 1.0, 1.0);
@@ -680,6 +748,8 @@ mod tests {
         assert!(back.equal(&f));
     }
 
+    /// A partial read overwrites only its domain and leaves the other
+    /// components.
     #[test]
     fn partial_read_overwrites_domain_only() {
         let mut g = demo_green();
@@ -751,6 +821,7 @@ mod tests {
         }
     }
 
+    /// Element lines without an imaginary part are accepted.
     #[test]
     fn real_valued_lines_are_accepted() {
         // Real-valued lines have 3 tokens; accept them (im = 0)
@@ -760,6 +831,7 @@ mod tests {
         assert_eq!(cf.get(MATSUBARA, 0, 0), Complex::new(2.5, 0.0));
     }
 
+    /// Corrupted input reports the line number and the cause.
     #[test]
     fn bad_input_reports_line_numbers() {
         // (text, line, message)
