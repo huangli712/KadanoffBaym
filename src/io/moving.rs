@@ -1,12 +1,16 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/io/moving.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : moving (truncated) window plain text I/O, the
-//           `KB_MOVING_V1` format.
-//           The ring content is written in the LOGICAL order; the file
-//           tstp is the KB time step, the 0-based tstp of the types
-//           converts at this boundary.
+//           `KB_MOVING_V1` format
 //
+
+//!
+//! The ring content is written in the logical order. The file `tstp` counts
+//! the time steps from 1; the 0-based `tstp` of the types converts at
+//! this boundary.
+//!
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::fs;
@@ -20,23 +24,27 @@ use crate::io::error::IoError;
 
 use crate::io::format::fmt_e16;
 
-// ------------------------------------------------------------------
-// string-level serialization: the free helpers stay crate-private, the
-// public surface is the standard Display / FromStr traits
-// ------------------------------------------------------------------
+// --- string-level serialization ---
+
+// The free helpers stay crate-private; the public surface is the standard
+// Display / FromStr traits.
 
 impl Display for MovingGreen {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&moving_green_to_string(self))
     }
 }
 
 impl FromStr for MovingGreen {
+    /// The parse error with the line number.
     type Err = IoError;
-    /// Factory parse: the header carries the window, dimension, and
-    /// sign, so the object is allocated from the text itself. The
-    /// fill-style [`moving_green_from_str`] remains the validating
-    /// read-into API.
+
+    /// Factory parse: the header carries the window, the dimension, and the
+    /// sign, so the object is allocated from the text itself. The fill-style
+    /// reader remains the validating read-into operation.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let first = text.lines().next().unwrap_or("");
         let (tc, init, tstp_file, sign, fd) = parse_moving_header(first, 1, "F")?;
@@ -50,14 +58,21 @@ impl FromStr for MovingGreen {
 }
 
 impl Display for MovingTimeFunction {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&moving_time_function_to_string(self))
     }
 }
 
 impl FromStr for MovingTimeFunction {
+    /// The parse error with the line number.
     type Err = IoError;
-    /// Factory parse (see [`MovingGreen::from_str`]).
+
+    /// Factory parse; the header carries the window and the dimension.
+    ///
+    /// `text` is the file text.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let first = text.lines().next().unwrap_or("");
         let (tc, init, tstp_file, _sign, fd) = parse_moving_header(first, 1, "Cf")?;
@@ -94,7 +109,7 @@ fn parse_moving_header(
         return Err(bad(format!("bad initialized flag {init}")));
     }
     // an uninitialized object carries the placeholder tstp = 0, an
-    // initialized one a valid KB time step
+    // initialized one a time step counted from 1
     if !(if init == 0 { tstp == 0 } else { tstp >= 1 }) {
         return Err(bad(format!("inconsistent initialized/tstp: {init}/{tstp}")));
     }
@@ -261,6 +276,8 @@ fn moving_time_function_to_string(f: &MovingTimeFunction) -> String {
 }
 
 /// Read the moving single-time function.
+///
+/// `text` is the file text and `f` the object filled.
 pub fn moving_time_function_from_str(
     text: &str,
     f: &mut MovingTimeFunction,
@@ -324,11 +341,15 @@ pub fn moving_time_function_from_str(
 }
 
 /// Write the moving Green's function to a file.
+///
+/// `path` is the file path and `g` the object written.
 pub fn write_moving_green(path: &str, g: &MovingGreen) -> io::Result<()> {
     fs::write(path, moving_green_to_string(g))
 }
 
 /// Read the moving Green's function from a file into `g`.
+///
+/// `path` is the file path.
 pub fn read_moving_green(path: &str, g: &mut MovingGreen) -> Result<(), IoError> {
     let text = fs::read_to_string(path).map_err(|e| IoError {
         line: 0,
@@ -338,11 +359,15 @@ pub fn read_moving_green(path: &str, g: &mut MovingGreen) -> Result<(), IoError>
 }
 
 /// Write the moving single-time function to a file.
+///
+/// `path` is the file path and `f` the object written.
 pub fn write_moving_time_function(path: &str, f: &MovingTimeFunction) -> io::Result<()> {
     fs::write(path, moving_time_function_to_string(f))
 }
 
 /// Read the moving single-time function from a file into `f`.
+///
+/// `path` is the file path.
 pub fn read_moving_time_function(path: &str, f: &mut MovingTimeFunction) -> Result<(), IoError> {
     let text = fs::read_to_string(path).map_err(|e| IoError {
         line: 0,
@@ -355,6 +380,7 @@ pub fn read_moving_time_function(path: &str, f: &mut MovingTimeFunction) -> Resu
 mod tests {
     use super::*;
 
+    /// A moving Green's function round-trips through the text.
     #[test]
     fn moving_green_str_round_trip() {
         let mut g1 = MovingGreen::new(4, 2, Sign::Fermi);
@@ -377,6 +403,7 @@ mod tests {
         assert!(g2.is_initialized() && g2.tstp == 3);
     }
 
+    /// A moving single-time function round-trips through the text.
     #[test]
     fn moving_function_str_round_trip() {
         let mut f1 = MovingTimeFunction::new(4, 2);

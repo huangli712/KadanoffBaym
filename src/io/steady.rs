@@ -1,8 +1,11 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/io/steady.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : steady-state plain text I/O; the header lines
 //           `# SteadyFunction Nft size1` / `# SteadyGreen Nft size1 h dw`,
 //           the data lines `domain component index i j re im`
+//
 
 //!
 //! *Remarks* : *Steady-State Text Format*
@@ -15,10 +18,10 @@
 //! ```
 //!
 //! and every other line contains `domain component index i j re im`, where
-//! `domain` is `time` or `freq`, `component` is `data` (SteadyFunction) or `ret`
-//! and `les` (SteadyGreen), `index` is the 1-based storage index, and
-//! `i, j` are the orbital indices. All matrix elements are written. The
-//! reader checks the header, the number of lines, the ranges of the indices,
+//! `domain` is `time` or `freq`, `component` is `data` (a `SteadyFunction`) or
+//! `ret` and `les` (a `SteadyGreen`), `index` is the 1-based storage index, and
+//! `i, j` are the orbital indices. All matrix elements are written. The reader
+//! checks the header, the number of lines, the ranges of the indices,
 //! duplicated entries, and finite values.
 //!
 
@@ -34,32 +37,44 @@ use crate::io::error::IoError;
 
 use crate::io::format::fmt_g17;
 
-// ------------------------------------------------------------------
-// string-level serialization: the free helpers stay crate-private, the
-// public surface is the standard Display / FromStr traits
-// ------------------------------------------------------------------
+// --- string-level serialization ---
+
+// The free helpers stay crate-private; the public surface is the standard
+// Display / FromStr traits.
 
 impl Display for SteadyFunction {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&steady_function_to_string(self))
     }
 }
 
 impl FromStr for SteadyFunction {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         steady_function_from_str(text)
     }
 }
 
 impl Display for SteadyGreen {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&steady_green_to_string(self))
     }
 }
 
 impl FromStr for SteadyGreen {
+    /// The parse error with the line number.
     type Err = IoError;
+
+    /// Reads the plain-text representation; an error reports its line.
     fn from_str(text: &str) -> Result<Self, IoError> {
         steady_green_from_str(text)
     }
@@ -195,7 +210,7 @@ fn steady_function_to_string(a: &SteadyFunction) -> String {
     out
 }
 
-/// Read a `SteadyFunction` from the text produced by `steady_function_to_string`.
+/// Read a `SteadyFunction` from its plain-text representation.
 fn steady_function_from_str(text: &str) -> Result<SteadyFunction, IoError> {
     let (h, lines) = read_steady_header(text, "steady_function", "SteadyFunction", 4)?;
     let nft: i64 = h[2].parse().map_err(|_| IoError {
@@ -274,32 +289,24 @@ fn steady_green_from_str(text: &str) -> Result<SteadyGreen, IoError> {
 mod tests {
     use super::*;
 
-    fn rand_c64(state: &mut u64) -> Complex {
-        let a = (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
-        let b = (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
-        Complex::new(a * 4.0, b * 4.0)
-    }
+    use crate::math::rng::rand_c64_scaled;
 
-    fn splitmix64(state: &mut u64) -> u64 {
-        *state = state.wrapping_add(0x9E3779B97F4A7C15);
-        let mut z = *state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
-        z ^ (z >> 31)
-    }
-
+    /// The error of reading the corrupted `text` as a steady-state function.
     fn function_error(text: &str) -> IoError {
         steady_function_from_str(text)
             .err()
             .expect("corrupted text must be rejected")
     }
 
+    /// The error of reading the corrupted `text` as a steady-state Green's
+    /// function.
     fn green_error(text: &str) -> IoError {
         steady_green_from_str(text)
             .err()
             .expect("corrupted text must be rejected")
     }
 
+    /// The steady-state objects round-trip through the text and the files.
     #[test]
     fn steady_plain_text_io() {
         let mut state = 42u64;
@@ -311,7 +318,7 @@ mod tests {
             &mut g.les.freq,
         ] {
             for z in data.iter_mut() {
-                *z = rand_c64(&mut state);
+                *z = rand_c64_scaled(&mut state, 4.0);
             }
         }
         let text = steady_green_to_string(&g);
@@ -325,10 +332,10 @@ mod tests {
 
         let mut a = SteadyFunction::new(4, 2);
         for z in a.time.iter_mut() {
-            *z = rand_c64(&mut state);
+            *z = rand_c64_scaled(&mut state, 4.0);
         }
         for z in a.freq.iter_mut() {
-            *z = rand_c64(&mut state);
+            *z = rand_c64_scaled(&mut state, 4.0);
         }
         let text = steady_function_to_string(&a);
         let b = steady_function_from_str(&text).unwrap();
@@ -336,6 +343,7 @@ mod tests {
         assert_eq!(b.freq, a.freq);
     }
 
+    /// Corrupted text is rejected with the line number and the cause.
     #[test]
     fn steady_text_rejects_corruption() {
         let a = SteadyFunction::new(4, 2);

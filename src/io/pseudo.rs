@@ -1,15 +1,20 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/io/pseudo.rs
-// Purpose : pseudo-particle plain text I/O; the sections are shared with the standard
-//           format, the header marks the pseudo-particle convention
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : pseudo-particle plain text I/O; the sections are shared
+//           with the standard format, the header marks the
+//           pseudo-particle convention
+//
 
 //!
-//! *Pseudo-Particle Text Format*
+//! *Remarks* : *Pseudo-Particle Text Format*
 //!
 //! The file consists of a header line followed by the `mat`, `ret`, `lmix`
 //! and `less` sections, exactly as in the standard format. The header marks
 //! the pseudo-particle convention, so that the reader rejects a standard
 //! file.
+//!
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::fs;
@@ -23,23 +28,28 @@ use crate::io::error::IoError;
 use crate::io::green::{green_from_str, write_mat_section};
 use crate::io::green::{write_less_section, write_lmix_section, write_ret_section};
 
-// ------------------------------------------------------------------
-// string-level serialization: the free helpers stay crate-private, the
-// public surface is the standard Display / FromStr traits
-// ------------------------------------------------------------------
+// --- string-level serialization ---
+
+// The free helpers stay crate-private; the public surface is the standard
+// Display / FromStr traits.
 
 impl Display for PseudoGreen {
+    /// Writes the plain-text representation.
+    ///
+    /// `f` is the formatter.
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         f.write_str(&pseudo_green_to_string(self))
     }
 }
 
 impl FromStr for PseudoGreen {
+    /// The parse error with the line number.
     type Err = IoError;
+
     /// Factory parse: the shared sections carry the dimensions, so the
     /// object is allocated from the text itself; square blocks are
-    /// required as in [`PseudoGreen::new`]. The fill-style
-    /// [`pseudo_green_from_str`] remains the validating read-into API.
+    /// required as in `PseudoGreen::new`. The fill-style
+    /// `pseudo_green_from_str` remains the validating read-into API.
     fn from_str(text: &str) -> Result<Self, IoError> {
         let first = text.lines().next().unwrap_or("");
         if !first.contains("Pseudo") {
@@ -119,11 +129,15 @@ pub fn pseudo_green_from_str(text: &str, g: &mut PseudoGreen) -> Result<(), IoEr
 }
 
 /// Write the pseudo-particle Green's function to a file.
+///
+/// `path` is the file path and `g` the object written.
 pub fn write_pseudo_green(path: &str, g: &PseudoGreen) -> io::Result<()> {
     fs::write(path, pseudo_green_to_string(g))
 }
 
 /// Read the pseudo-particle Green's function from a file into `g`.
+///
+/// `path` is the file path.
 pub fn read_pseudo_green(path: &str, g: &mut PseudoGreen) -> Result<(), IoError> {
     let text = fs::read_to_string(path).map_err(|e| IoError {
         line: 0,
@@ -146,29 +160,17 @@ mod tests {
     use crate::types::MATSUBARA;
 
     use crate::io::green::green_to_string;
+    use crate::math::rng::rand_c64_scaled;
 
     /// Removes the file when it goes out of scope, failed assertions
     /// included.
     struct TempFile(PathBuf);
 
     impl Drop for TempFile {
+        /// Removes the file.
         fn drop(&mut self) {
             let _ = fs::remove_file(&self.0);
         }
-    }
-
-    fn rand_c64(state: &mut u64) -> Complex {
-        let a = (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
-        let b = (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
-        Complex::new(a * 4.0, b * 4.0)
-    }
-
-    fn splitmix64(state: &mut u64) -> u64 {
-        *state = state.wrapping_add(0x9E3779B97F4A7C15);
-        let mut z = *state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
-        z ^ (z >> 31)
     }
 
     /// Fill all the stored blocks with random numbers.
@@ -177,28 +179,29 @@ mod tests {
         let b = g.size1 * g.size2;
         for m in 0..=ntau {
             for q in 0..b {
-                g.mat.block_mut(m as usize)[q] = rand_c64(state);
+                g.mat.block_mut(m as usize)[q] = rand_c64_scaled(state, 4.0);
             }
         }
         for i in 0..=nt {
             for j in 0..=i {
                 for q in 0..b {
-                    g.ret.raw_block_at_mut(i, j)[q] = rand_c64(state);
+                    g.ret.raw_block_at_mut(i, j)[q] = rand_c64_scaled(state, 4.0);
                 }
             }
             for m in 0..=ntau {
                 for q in 0..b {
-                    g.lmix.raw_block_at_mut(i, m)[q] = rand_c64(state);
+                    g.lmix.raw_block_at_mut(i, m)[q] = rand_c64_scaled(state, 4.0);
                 }
             }
             for j in i..=nt {
                 for q in 0..b {
-                    g.less.raw_block_at_mut(i, j)[q] = rand_c64(state);
+                    g.less.raw_block_at_mut(i, j)[q] = rand_c64_scaled(state, 4.0);
                 }
             }
         }
     }
 
+    /// A pseudo-particle Green's function round-trips through the text.
     #[test]
     fn pseudo_green_str_round_trip() {
         let c = Contour::new(6, 10, 2, 2, 1.0, 2.0);
@@ -217,6 +220,7 @@ mod tests {
         assert_eq!(g2.less.raw(), g1.less.raw());
     }
 
+    /// The file writers and readers of the pseudo-particle objects round-trip.
     #[test]
     fn pseudo_plain_text_io() {
         let cc = Contour::new(5, 6, 2, 2, 0.5, 2.0);
