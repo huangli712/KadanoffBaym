@@ -86,11 +86,11 @@ pub struct ConvWorkspace {
 \label{sec:workspace}
 
 \code{ConvWorkspace} 在驱动函数入口按输入维数创建一次，随后在整个
-时间循环中复用。它的大小与时间步数无关，只与轨道维数有关：
+时间循环中复用。它的大小与时间步数无关，只与轨道维数和虚时间格点数有关：
 \begin{equation}
     |\code{af}| = s^{(A)}_1 s^{(B)}_1,\qquad
     |\code{fb}| = s^{(A)}_2 s^{(B)}_2,\qquad
-    |\code{fbm}| = (n_\tau+1)\,s^{(A)}_1 s^{(B)}_2 ,
+    |\code{fbm}| = (n_\tau+1)\,s^{(A)}_2 s^{(B)}_2 ,
 \end{equation}
 其中 $s^{(A)}_{1,2}$ 是 $A$ 的块尺寸，$s^{(B)}_{1,2}$ 是 $B$ 的块尺寸。
 两块暂存矩阵在第一次遇到更大的块时按需重新分配，传给构造函数的尺寸只是初始值。
@@ -98,7 +98,10 @@ pub struct ConvWorkspace {
 时间步无关，因此对同一组输入只构造一次。每次调用先核对 $f_0$ 与 $B$ 的
 Matsubara 块是否仍与 \code{fbm_key} 记录的逐位相同，不同就重建，
 所以复用工作区不需要显式调用 \code{reset()}。不带 $f$ 时直接使用 $B$ 的
-Matsubara 块，不经过缓存。
+Matsubara 块，不经过缓存。缓存连同它的输入副本 \code{fbm_key}（$f_0$ 与 $B$ 的
+Matsubara 分量）一共占
+$(n_\tau+1)\,s^{(B)}_2\,(s^{(A)}_2+s^{(B)}_1)+s^{(A)}_2 s^{(B)}_1$
+个复数。
 
 \paragraph{块乘法的三层实现。}
 内核的所有矩阵乘积都经过 \code{mul_acc} 系列函数：

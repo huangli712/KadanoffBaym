@@ -15,9 +15,10 @@
 测试分为两层：
 \begin{itemize}
     \item \textbf{单元测试}：写在源文件的 \texttt{\#[cfg(test)]} 子模块
-          中，可以直接访问私有函数，共 252 个；
-    \item \textbf{集成测试}：写在 \code{tests/} 目录下，按主题分成
-          13 个测试目标，共 278 个。数量以 \code{cargo test -- --list} 的注册结果为准。
+          中，可以直接访问私有函数；
+    \item \textbf{集成测试}：写在 \code{tests/} 目录下，按主题组织为独立的
+          测试目标。数量与分布见附录\ref{app:tests}，由 \code{docs/scripts/gen_modules.py}
+          按源码中的 \code{#[test]} 标注统计，与 \code{cargo test -- --list} 的注册结果相同。
 \end{itemize}
 
 \begin{table}[htbp]
@@ -29,19 +30,22 @@
         \toprule
         目标 & 文件数 & 覆盖内容 \\
         \midrule
-        \code{types}       & 5 & 容器构造、索引、属性、距离 \\
-        \code{weights}     & 2 & 六张权重表、阶数精确性 \\
-        \code{math}        & 3 & 分布函数、插值、外推、微分、阶数门 \\
-        \code{convolution} & 4 & 三类卷积的分量、启动、伴随重构 \\
-        \code{bubble}      & 3 & 两类气泡图的完整/移动/稳态 \\
-        \code{dyson}       & 4 & Matsubara 三方法、启动、推进 \\
-        \code{vie}         & 1 & VIE2 全流程与奇异核 \\
-        \code{fourier}     & 5 & FFT、修正、Matsubara、谱函数、阶数门 \\
-        \code{moving}      & 6 & 环形存储、推进、外推、截断解 \\
-        \code{steady}      & 5 & 稳态 Dyson、浴、平衡化 \\
-        \code{pseudo}      & 6 & 赝粒子容器与求解器 \\
-        \code{io}          & 3 & 四种格式的往返与错误输入 \\
+% BEGIN GENERATED TEST TARGET ROWS (gen_modules.py)
+        \code{bubble}        & 3 & 两类气泡图的完整/移动/稳态 \\
         \code{config_parser} & 1 & 算例配置的解析与校验 \\
+        \code{convolution}   & 7 & 三类卷积的分量、启动、伴随重构 \\
+        \code{dyson}         & 4 & Matsubara 三方法、启动、推进 \\
+        \code{fourier}       & 5 & FFT、修正、Matsubara、谱函数、阶数门 \\
+        \code{io}            & 2 & 四种格式的往返与错误输入 \\
+        \code{math}          & 3 & 分布函数、插值、外推、微分、阶数门 \\
+        \code{moving}        & 6 & 环形存储、推进、外推、截断解 \\
+        \code{pseudo}        & 6 & 赝粒子容器与求解器 \\
+        \code{schema}        & 7 & ref-v1 参考格式的契约 \\
+        \code{steady}        & 5 & 稳态 Dyson、浴、平衡化 \\
+        \code{types}         & 5 & 容器构造、索引、属性、距离 \\
+        \code{vie}           & 6 & VIE2 全流程与奇异核 \\
+        \code{weights}       & 2 & 六张权重表、阶数精确性 \\
+% END GENERATED TEST TARGET ROWS (gen_modules.py)
         \bottomrule
     \end{tabularx}
 \end{table}

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-# Regenerate the module index (appendix D) and the module size table
-# (chapter 13) directly from the sources under src/, so the numbers in
-# the book cannot drift from the tree.
+# Regenerate the module index (appendix D), the module size table
+# (chapter 13), the two test tables (appendix E), and the test target
+# table (chapter 15) directly from the
+# sources under src/ and tests/, so the numbers in the book cannot drift
+# from the tree.  A test is a `#[test]` attribute, which is what
+# `cargo test -- --list` registers.
 #
 # Usage: python3 docs/scripts/gen_modules.py
 # Files are rewritten only when the generated content differs.
@@ -104,6 +107,91 @@ def gen_size_rows() -> str:
 
 BEGIN = "% BEGIN GENERATED SIZE TABLE (gen_modules.py)"
 END = "% END GENERATED SIZE TABLE (gen_modules.py)"
+BEGIN_UNIT = "% BEGIN GENERATED UNIT TEST ROWS (gen_modules.py)"
+END_UNIT = "% END GENERATED UNIT TEST ROWS (gen_modules.py)"
+BEGIN_INT = "% BEGIN GENERATED INTEGRATION ROWS (gen_modules.py)"
+END_INT = "% END GENERATED INTEGRATION ROWS (gen_modules.py)"
+BEGIN_TARGETS = "% BEGIN GENERATED TEST TARGET ROWS (gen_modules.py)"
+END_TARGETS = "% END GENERATED TEST TARGET ROWS (gen_modules.py)"
+
+TESTS = ROOT / "tests"
+TEST_ATTR = re.compile(r"#\[test\]")
+
+# the description column of the integration table is book text: it is kept
+# from the previous rows, a target without one gets this placeholder
+PLACEHOLDER = "（待补充）"
+TARGET_ROW = re.compile(r"^\s*\\code\{(\w+)\}\s*&\s*\d+\s*&\s*\d+\s*&\s*(.*?)\s*\\\\\s*$")
+TARGET_FILES_ROW = re.compile(r"^\s*\\code\{(\w+)\}\s*&\s*\d+\s*&\s*(.*?)\s*\\\\\s*$")
+
+def count_tests(files: list[Path]) -> int:
+    return sum(len(TEST_ATTR.findall(p.read_text())) for p in files)
+
+def integration_targets() -> list[tuple[str, Path]]:
+    """(name, path) of every integration test target: a directory with a
+    main.rs, or a flat tests/<name>.rs file."""
+    out = []
+    for p in sorted(TESTS.iterdir()):
+        if (p / "main.rs").exists():
+            out.append((p.name, p))
+        elif p.is_file() and p.suffix == ".rs":
+            out.append((p.stem, p))
+    return out
+
+def gen_unit_test_rows() -> str:
+    rows = [(g, count_tests(group_files(g))) for g in GROUPS]
+    width = max(11, max(len(n) for n, _ in rows))
+    out = []
+    for name, n in rows:
+        pad = " " * (width - len(name))
+        out.append(f"        \\code{{{name}}}{pad} & {n} \\\\")
+    out.append("        \\midrule")
+    out.append(f"        合计 & {sum(n for _, n in rows)} \\\\")
+    return "\n".join(out)
+
+def kept_texts(previous: str, row) -> dict:
+    """the last column of the previous rows, by target name"""
+    return {m.group(1): m.group(2) for m in map(row.match, previous.splitlines()) if m}
+
+def report_missing(document: str, texts) -> None:
+    for name, text in texts:
+        if text == PLACEHOLDER:
+            print(f"{document}: the target {name} has no description yet", file=sys.stderr)
+
+def target_files(path: Path) -> list[Path]:
+    return sorted(path.rglob("*.rs")) if path.is_dir() else [path]
+
+def gen_integration_rows(previous: str) -> str:
+    desc = kept_texts(previous, TARGET_ROW)
+    stats = []
+    for name, path in integration_targets():
+        files = target_files(path)
+        stats.append((name, len(files), count_tests(files), desc.get(name, PLACEHOLDER)))
+    report_missing("appE-tests.tex", [(n, t) for n, _, _, t in stats])
+    width = max(11, max(len(n) for n, *_ in stats))
+    twidth = max(2, max(len(str(t)) for _, _, t, _ in stats))
+    out = []
+    for name, f, t, text in stats:
+        pad = " " * (width - len(name))
+        out.append(f"        \\code{{{name}}}{pad} & {f} & {t:{twidth}} & {text} \\\\")
+    out.append("        \\midrule")
+    tot_files = sum(f for _, f, _, _ in stats)
+    tot_tests = sum(t for _, _, t, _ in stats)
+    out.append(f"        合计 & {tot_files} & {tot_tests} & \\\\")
+    return "\n".join(out)
+
+def gen_target_rows(previous: str) -> str:
+    """the rows of the table in chapter 15: target, files, coverage"""
+    desc = kept_texts(previous, TARGET_FILES_ROW)
+    rows = []
+    for name, path in integration_targets():
+        rows.append((name, len(target_files(path)), desc.get(name, PLACEHOLDER)))
+    report_missing("ch15-validation.tex", [(n, t) for n, _, t in rows])
+    width = max(11, max(len(n) for n, *_ in rows))
+    out = []
+    for name, files, text in rows:
+        pad = " " * (width - len(name))
+        out.append(f"        \\code{{{name}}}{pad} & {files} & {text} \\\\")
+    return "\n".join(out)
 
 def write_if_changed(path: Path, content: str) -> bool:
     if path.exists() and path.read_text() == content:
@@ -116,16 +204,28 @@ def main() -> int:
     changed = write_if_changed(appd, gen_appendix())
     print(f"appD-modules.tex: {'rewritten' if changed else 'up to date'}")
 
-    ch13 = ROOT / "docs/chapters/ch13-engineering.tex"
-    text = ch13.read_text()
-    pattern = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), re.S)
-    if not pattern.search(text):
-        print("ch13-engineering.tex: generated markers not found", file=sys.stderr)
-        return 1
-    block = BEGIN + "\n" + gen_size_rows() + "\n" + END
-    new_text = pattern.sub(lambda _m: block, text, count=1)
-    changed = write_if_changed(ch13, new_text)
-    print(f"ch13-engineering.tex: {'rewritten' if changed else 'up to date'}")
+    # (file, [(begin marker, end marker, rows of the old block)])
+    jobs = [
+        (ROOT / "docs/chapters/ch13-engineering.tex",
+         [(BEGIN, END, lambda _old: gen_size_rows())]),
+        (ROOT / "docs/appendices/appE-tests.tex",
+         [(BEGIN_UNIT, END_UNIT, lambda _old: gen_unit_test_rows()),
+          (BEGIN_INT, END_INT, gen_integration_rows)]),
+        (ROOT / "docs/chapters/ch15-validation.tex",
+         [(BEGIN_TARGETS, END_TARGETS, gen_target_rows)]),
+    ]
+    for path, blocks in jobs:
+        text = path.read_text()
+        for begin, end, rows_of in blocks:
+            pattern = re.compile(re.escape(begin) + r".*?" + re.escape(end), re.S)
+            match = pattern.search(text)
+            if match is None:
+                print(f"{path.name}: marker {begin!r} not found", file=sys.stderr)
+                return 1
+            block = begin + "\n" + rows_of(match.group(0)) + "\n" + end
+            text = text[:match.start()] + block + text[match.end():]
+        changed = write_if_changed(path, text)
+        print(f"{path.name}: {'rewritten' if changed else 'up to date'}")
     return 0
 
 if __name__ == "__main__":
