@@ -1,7 +1,9 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/types/ret.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : retarded component container
+//
 
 //!
 //! *Remarks* : *Retarded Green's Function*
@@ -90,15 +92,27 @@ use crate::types::triangular_row_offset;
 /// `j = 0..=tstp`, block index `triangular_row_offset(tstp) + j`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RetComp {
+    /// Last real time step `nt`.
     pub nt: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Number of elements of one block, `size1 * size2`.
     block: usize,
+
+    /// The stored blocks, contiguous.
     data: Vec<Complex>,
 }
 
 impl RetComp {
     /// Full triangle for `nt` (rows 0..=nt).
+    ///
+    /// `size1` is the row size of the orbital blocks, `size2` the column size
+    /// of the orbital blocks and `v` the initial value of every element.
     pub fn new(nt: usize, size1: usize, size2: usize, v: Complex) -> RetComp {
         let block = size1 * size2;
         RetComp {
@@ -155,6 +169,8 @@ impl RetComp {
     }
 
     /// Element write of block `k` at `(a, b_orb)`.
+    ///
+    /// `v` is the new element value.
     #[inline]
     pub fn set(&mut self, k: usize, a: usize, b_orb: usize, v: Complex) {
         assert!(
@@ -212,9 +228,8 @@ impl RetComp {
         self.block_mut(k)
     }
 
-    /// Unchecked read of block `ret(i, j)`, for the hot kernel loops:
-    /// same as [`Self::raw_block_at`] with `debug_assert` validation
-    /// only (the slice bounds still guard against out-of-range data).
+    /// Unchecked read of the block `ret(i, j)` for the hot kernel loops: the
+    /// arguments are validated by `debug_assert` only.
     #[inline]
     pub(crate) fn raw_block_unchecked(&self, i: i64, j: i64) -> &[Complex] {
         debug_assert!((0..=self.nt as i64).contains(&i) && (0..=i).contains(&j));
@@ -222,7 +237,8 @@ impl RetComp {
         &self.data[k..k + self.block]
     }
 
-    /// Unchecked write of block `ret(i, j)`: see [`Self::raw_block_unchecked`].
+    /// Unchecked write of the block `ret(i, j)`; the arguments are validated by
+    /// `debug_assert` only.
     #[inline]
     pub(crate) fn raw_block_unchecked_mut(&mut self, i: i64, j: i64) -> &mut [Complex] {
         debug_assert!((0..=self.nt as i64).contains(&i) && (0..=i).contains(&j));
@@ -235,9 +251,10 @@ impl RetComp {
 mod tests {
     use super::*;
 
+    /// Construction, block count and equality.
     #[test]
     fn ret_comp_constructors() {
-        // ntime = 201 points -> nt = 200, triangle 201*202/2
+        // nt = 200: 201 rows, 201 * 202 / 2 blocks
         let v = Complex::new(0.25, -0.5);
         let r1 = RetComp::new(200, 2, 2, v);
         assert_eq!(r1.nblocks(), 201 * 202 / 2);
@@ -246,6 +263,7 @@ mod tests {
         assert!(!r1.equal(&RetComp::new(200, 2, 2, Complex::ZERO)));
     }
 
+    /// The block index follows the triangular row offsets.
     #[test]
     fn triangle_index_matches_offsets() {
         let r = RetComp::new(4, 1, 1, Complex::ZERO);
@@ -255,6 +273,7 @@ mod tests {
         assert_eq!(r.idx(4, 4), 14);
     }
 
+    /// A row slice spans all blocks of the time step.
     #[test]
     fn row_slices_span_the_row() {
         let mut r = RetComp::new(3, 1, 2, Complex::ZERO);
@@ -265,6 +284,7 @@ mod tests {
         assert_eq!(r.get(r.idx(2, 0), 0, 0), Complex::ONE);
     }
 
+    /// A block of the non-stored triangle is rejected.
     #[test]
     #[should_panic(expected = "out of range")]
     fn ret_rejects_upper_triangle() {
