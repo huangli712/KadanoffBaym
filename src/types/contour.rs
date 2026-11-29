@@ -1,20 +1,24 @@
-// Project : KadanoffBaym
+//
+// Project : KadanoffBaym (Code name: 苏堤)
 // File    : src/types/contour.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : L-shape Kadanoff-Baym contour
 //
-// INDEX CONVENTION (0-based throughout; the point counts
-// are shifted by -1 with respect to the 1-based convention):
-//
-//   1-based                      this Rust version
-//   -----------------------      -----------------------
-//   ntime  (points on [0,tmax])  nt    = ntime - 1  (max tstp)
-//   ntau   (points on [0,beta])  ntau  = ntau_1based - 1 (intervals)
-//   tstp n (1-based, 1..ntime)   tstp  = n - 1      (0..=nt, 0-based)
-//   mat index i (1-based)        0..=ntau
-//   Matsubara flag tstp = 0      tstp = -1 (MATSUBARA)
-//
-// Hence: real-time points = nt + 1, tau points = ntau + 1,
-// dt = tmax / nt, dtau = beta / ntau.
+
+//!
+//! INDEX CONVENTION (0-based throughout; the point counts
+//! are shifted by -1 with respect to the 1-based convention):
+//!
+//!   1-based                      this Rust version
+//!   -----------------------      -----------------------
+//!   ntime  (points on [0,tmax])  nt    = ntime - 1  (max tstp)
+//!   ntau   (points on [0,beta])  ntau  = ntau_1based - 1 (intervals)
+//!   tstp n (1-based, 1..ntime)   tstp  = n - 1      (0..=nt, 0-based)
+//!   mat index i (1-based)        0..=ntau
+//!   Matsubara flag tstp = 0      tstp = -1 (MATSUBARA)
+//!
+//! Hence: real-time points = nt + 1, tau points = ntau + 1,
+//! dt = tmax / nt, dtau = beta / ntau.
 
 //!
 //! *Remarks* : *Kadanoff-Baym Contour*
