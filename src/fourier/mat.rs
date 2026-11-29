@@ -330,6 +330,15 @@ mod tests {
     use crate::linalg::DenseMat;
     use crate::types::{Contour, ContourGreen};
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     /// U = [[1, i], [i, 1]] / sqrt(2)
     fn rotation_matrix() -> DenseMat {
         let s = Complex::new(1.0 / 2.0f64.sqrt(), 0.0);
@@ -381,7 +390,7 @@ mod tests {
             let x = matsubara_ft(m, g, &raw, sign, beta, order);
             let om = get_omega(m, beta, sign);
             let ex = Complex::ONE / Complex::new(-eps, om);
-            err = err.max((x[0] - ex).abs() / ex.abs());
+            err = nan_max(err, (x[0] - ex).abs() / ex.abs());
         }
         err
     }

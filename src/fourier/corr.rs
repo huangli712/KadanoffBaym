@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn coefficients_zero_and_large_theta() {
-        // W(0) = 1 and the boundary terms vanish as theta -> 0
+        // W(0) = 1
         let (c, a) = dft_coefficients_cubic(0.0);
         assert!((c - 1.0).abs() < 1e-15);
         // the real parts of the cubic boundary terms at theta = 0
@@ -244,9 +244,38 @@ mod tests {
         assert!((c1 - 1.0).abs() < 1e-15);
         assert!((a1[0].re + 0.5).abs() < 1e-15 && a1[0].im.abs() < 1e-15);
         assert!(a1[1] == Complex::ZERO);
-        // large theta: W oscillates but stays finite
-        let (c3, _) = dft_coefficients_cubic(1.7);
-        assert!(c3.is_finite());
+        // large theta: the corrected DFT stays exact for a cubic on a unit
+        // grid (theta = omega delta = 1.7)
+        let (w, n) = (1.7f64, 8usize);
+        let f = |t: f64| Complex::new(t * t * t + 2.0 * t * t - t + 0.5, 0.0);
+        let mut sum = Complex::ZERO;
+        for r in 0..=n {
+            sum += Complex::from_polar(1.0, w * r as f64) * f(r as f64);
+        }
+        let ep = [
+            f(0.0),
+            f(1.0),
+            f(2.0),
+            f(3.0),
+            f(5.0),
+            f(6.0),
+            f(7.0),
+            f(8.0),
+        ];
+        let (endcor, corfac) = dft_boundary_correction(w, 1.0, 0.0, n as f64, &ep);
+        let got = sum.scale(corfac) + endcor;
+        // exact antiderivative of e^{i w t} p(t) for the cubic p
+        let iw = Complex::new(0.0, w);
+        let dp = |t: f64| Complex::new(3.0 * t * t + 4.0 * t - 1.0, 0.0);
+        let d2p = |t: f64| Complex::new(6.0 * t + 4.0, 0.0);
+        let d3p = Complex::new(6.0, 0.0);
+        let anti = |t: f64| {
+            Complex::from_polar(1.0, w * t)
+                * (f(t) / iw - dp(t) / (iw * iw) + d2p(t) / (iw * iw * iw)
+                    - d3p / (iw * iw * iw * iw))
+        };
+        let want = anti(n as f64) - anti(0.0);
+        assert!((got - want).abs() < 1e-9, "{got} vs {want}");
     }
 
     #[test]

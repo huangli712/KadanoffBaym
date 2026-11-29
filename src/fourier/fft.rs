@@ -133,7 +133,11 @@ fn factorize(n: usize) -> Option<Vec<usize>> {
             r /= p;
         }
     }
-    if r == 1 { Some(factors) } else { None }
+    if r == 1 {
+        Some(factors)
+    } else {
+        None
+    }
 }
 
 /// Twiddle factors and roots of unity of the stages.
@@ -614,6 +618,15 @@ pub fn dft_direct(x: &[Complex], direction: FftDirection) -> Vec<Complex> {
 mod tests {
     use super::*;
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     fn splitmix(state: &mut u64) -> u64 {
         *state = state.wrapping_add(0x9E3779B97F4A7C15);
         let mut z = *state;
@@ -647,7 +660,7 @@ mod tests {
                 let want = dft_direct(&x, dir);
                 let mut err = 0.0f64;
                 for (g, w) in got.iter().zip(&want) {
-                    err = err.max((*g - *w).abs());
+                    err = nan_max(err, (*g - *w).abs());
                 }
                 assert!(err < 1e-13 * n as f64, "n {n} dir {dir:?}: {err}");
             }
@@ -665,7 +678,7 @@ mod tests {
                 let want = dft_direct(&x, dir);
                 let mut err = 0.0f64;
                 for (g, w) in got.iter().zip(&want) {
-                    err = err.max((*g - *w).abs());
+                    err = nan_max(err, (*g - *w).abs());
                 }
                 assert!(err < 1e-12 * n as f64, "n {n} dir {dir:?}: {err}");
             }

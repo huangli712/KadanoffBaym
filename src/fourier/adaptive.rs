@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn adft_func_gaussian() {
-        // int_{-5}^{5} e^{i w t} e^{-t^2} dt = sqrt(pi) e^{-w^2 / 4}
+        // int_{-5}^{5} e^{i w t} e^{-t^2} dt approximates sqrt(pi) e^{-w^2 / 4}
         // (the truncation error of the gaussian tails is ~1e-11)
         for w in [0.0f64, 1.0, 2.7] {
             let (res, err) = adft_func(|t| (-(t * t)).exp(), w, -5.0, 5.0, 18, 40);
@@ -218,9 +218,10 @@ mod tests {
                 "panel {i} not contiguous"
             );
         }
-        // limit = 1: a single panel
+        // limit = 1: a single panel spanning the whole interval
         let p1 = adft_sample(fz, -1.0, 3.0, 18, 1, 0.0, 16);
         assert_eq!(p1.a.len(), 1);
+        assert_eq!((p1.a[0], p1.b[0]), (-1.0, 3.0));
     }
 
     #[test]
