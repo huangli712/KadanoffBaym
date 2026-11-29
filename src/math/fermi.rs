@@ -49,7 +49,11 @@
 pub(crate) fn fermi(beta: f64, omega: f64) -> f64 {
     let arg = omega * beta;
     if arg.abs() > 100.0 {
-        if arg > 0.0 { 0.0 } else { 1.0 }
+        if arg > 0.0 {
+            0.0
+        } else {
+            1.0
+        }
     } else {
         1.0 / (1.0 + arg.exp())
     }
@@ -93,8 +97,11 @@ mod tests {
                 "omega={omega}: {got} vs {direct}"
             );
         }
-        // Stability: huge arguments stay finite.
-        assert!(fermi_tau(5.0, 4.9, 200.0).is_finite());
-        assert!(fermi_tau(5.0, 1.0, -200.0).is_finite());
+        // Stability: the huge arguments take the other branch and give the
+        // finite values e^{-20} and e^{-200}
+        let e20 = (-20.0f64).exp();
+        assert!((fermi_tau(5.0, 4.9, 200.0) - e20).abs() / e20 < 1e-12);
+        let e200 = (-200.0f64).exp();
+        assert!((fermi_tau(5.0, 1.0, -200.0) - e200).abs() / e200 < 1e-12);
     }
 }

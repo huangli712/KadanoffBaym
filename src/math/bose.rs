@@ -113,7 +113,10 @@ mod tests {
                 "omega={omega}: {got} vs {direct}"
             );
         }
-        assert!(bose_tau(5.0, 4.9, 200.0).is_finite());
-        assert!(bose_tau(5.0, 1.0, -200.0).is_finite());
+        // the huge arguments give e^{-20} and -e^{-200}
+        let e20 = (-20.0f64).exp();
+        assert!((bose_tau(5.0, 4.9, 200.0) - e20).abs() / e20 < 1e-12);
+        let e200 = (-200.0f64).exp();
+        assert!((bose_tau(5.0, 1.0, -200.0) + e200).abs() / e200 < 1e-12);
     }
 }
