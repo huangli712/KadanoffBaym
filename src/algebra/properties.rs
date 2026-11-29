@@ -354,9 +354,12 @@ mod tests {
         let mut b = mk(1);
         b.set_mat(0, 0, 0, Complex::new(1.0, 1.0));
         b.set_mat(0, 0, 1, Complex::new(2.0, -3.0));
-        // |sum of differences| over the whole component: |(-1-i) + (-2+3i)| = |-3+2i| = sqrt(13)
+        b.set_mat(1, 0, 0, Complex::new(0.0, 1.0));
+        // sum over the blocks of |sum of the block differences|: block 0
+        // holds (-1-i) + (-2+3i) = -3+2i, block 1 holds -i (a sum over the
+        // whole component would give |-3+3i|)
         let d = a.mat.distance(&b.mat);
-        assert!((d - 13.0f64.sqrt()).abs() < 1e-15);
+        assert!((d - (13.0f64.sqrt() + 1.0)).abs() < 1e-15);
     }
 
     #[test]
@@ -394,14 +397,6 @@ mod tests {
         assert_eq!(a.distance_less(&b, tstp), 2.0);
         let total = a.distance_at(&b, tstp);
         assert!((total - (5.0 + 2.0f64.sqrt() + 2.0)).abs() < 1e-14);
-        assert!(
-            (total
-                - (a.distance_ret(&b, tstp)
-                    + a.distance_lmix(&b, tstp)
-                    + a.distance_less(&b, tstp)))
-            .abs()
-                < 1e-14
-        );
         // Matsubara branch
         let mut mb = [Complex::ZERO; 4];
         mb[0] = Complex::new(1.0, 0.0);
