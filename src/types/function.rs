@@ -1,7 +1,9 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/types/function.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : single-time function
+//
 
 //!
 //! *Remarks* : *Contour-Based Functions*
@@ -29,15 +31,27 @@ use crate::types::MATSUBARA;
 /// Matsubara value (`cf[0]` <-> `get(MATSUBARA)`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TimeFunction {
+    /// Last real time step `nt`.
     pub nt: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Number of elements of one block, `size1 * size2`.
     block: usize,
+
+    /// The time rows `0..=nt`, followed by the Matsubara slot.
     data: Vec<Complex>,
 }
 
 impl TimeFunction {
-    /// Constructor : `nt >= 0`, all elements set to `v`.
+    /// Constructor: the `nt + 2` blocks, every element set to `v`.
+    ///
+    /// `size1` is the row size of the orbital blocks and `size2` the column
+    /// size of the orbital blocks.
     pub fn new(nt: usize, size1: usize, size2: usize, v: Complex) -> TimeFunction {
         let block = size1 * size2;
         TimeFunction {
@@ -50,6 +64,9 @@ impl TimeFunction {
     }
 
     /// Zero-initialized constructor.
+    ///
+    /// `nt` is the number of real time intervals, `size1` the row size of the
+    /// orbital blocks and `size2` the column size of the orbital blocks.
     pub fn zeros(nt: usize, size1: usize, size2: usize) -> TimeFunction {
         TimeFunction::new(nt, size1, size2, Complex::ZERO)
     }
@@ -94,6 +111,8 @@ impl TimeFunction {
     }
 
     /// Element write at `(tstp, a, b)`.
+    ///
+    /// `v` is the new element value.
     #[inline]
     pub fn set(&mut self, tstp: i64, a: usize, b: usize, v: Complex) {
         assert!(
@@ -130,12 +149,14 @@ mod tests {
 
     use crate::algebra::smul_c;
 
+    /// The elements of the matrix in row-major order.
     fn to_vec(m: &DenseMat) -> Vec<Complex> {
         (0..m.nrows() * m.ncols())
             .map(|q| m.get(q / m.ncols(), q % m.ncols()))
             .collect()
     }
 
+    /// The Matsubara slot is stored apart from the time rows and round-trips.
     #[test]
     fn time_function_matsubara_slot() {
         let mut cf = TimeFunction::new(3, 1, 1, Complex::ZERO);
@@ -263,9 +284,10 @@ mod tests {
         }
     }
 
+    /// Storage size, compatibility and distance of two equal functions.
     #[test]
     fn time_function_layout_and_compat() {
-        // ntime = 101 points -> nt = 100, so (nt + 2) blocks x 4 elements
+        // nt = 100: (nt + 2) blocks of 4 elements
         let cf1 = TimeFunction::new(100, 2, 2, Complex::ZERO);
         let cf2 = TimeFunction::new(100, 2, 2, Complex::ZERO);
         assert_eq!(cf1.raw().len(), 408);
@@ -274,9 +296,11 @@ mod tests {
         assert_eq!(cf1.distance(&cf2), 0.0);
     }
 
+    /// Functions on the same grid are equal; functions on different grids are
+    /// not.
     #[test]
     fn time_function_constructors() {
-        // ntime = 201 points -> nt = 200
+        // nt = 200
         let cf1 = TimeFunction::new(200, 2, 2, Complex::ZERO);
         let cf2 = TimeFunction::new(200, 2, 2, Complex::ZERO);
         let cf3 = TimeFunction::new(200, 2, 2, Complex::ZERO);
