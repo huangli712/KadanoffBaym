@@ -186,6 +186,15 @@ pub fn vie2_timestep_ws(
 mod tests {
     use super::*;
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     use crate::complex::Complex;
     use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign, TimeFunction};
@@ -254,22 +263,29 @@ mod tests {
 
         let mut e_mat = 0.0f64;
         for kk in 0..q.mat.raw().len() {
-            e_mat = e_mat.max((g.mat.raw()[kk] - q.mat.raw()[kk]).abs());
+            e_mat = nan_max(e_mat, (g.mat.raw()[kk] - q.mat.raw()[kk]).abs());
         }
         assert!(e_mat < 1e-7, "mat {e_mat}");
         let mut e = 0.0f64;
         for i in 0..=(nt as i64) {
             for j in 0..=i {
                 for kk in 0..4 {
-                    e = e.max((g.ret.raw_block_at(i, j)[kk] - q.ret.raw_block_at(i, j)[kk]).abs());
-                    e = e
-                        .max((g.less.raw_block_at(j, i)[kk] - q.less.raw_block_at(j, i)[kk]).abs());
+                    e = nan_max(
+                        e,
+                        (g.ret.raw_block_at(i, j)[kk] - q.ret.raw_block_at(i, j)[kk]).abs(),
+                    );
+                    e = nan_max(
+                        e,
+                        (g.less.raw_block_at(j, i)[kk] - q.less.raw_block_at(j, i)[kk]).abs(),
+                    );
                 }
             }
             for m in 0..=(ntau as i64) {
                 for kk in 0..4 {
-                    e = e
-                        .max((g.lmix.raw_block_at(i, m)[kk] - q.lmix.raw_block_at(i, m)[kk]).abs());
+                    e = nan_max(
+                        e,
+                        (g.lmix.raw_block_at(i, m)[kk] - q.lmix.raw_block_at(i, m)[kk]).abs(),
+                    );
                 }
             }
         }
@@ -330,27 +346,38 @@ mod tests {
 
         let mut e = 0.0f64;
         for kk in 0..g1.mat.raw().len() {
-            e = e.max((g1.mat.raw()[kk] - g2.mat.raw()[kk]).abs());
+            e = nan_max(e, (g1.mat.raw()[kk] - g2.mat.raw()[kk]).abs());
         }
         for i in 0..=(nt as i64) {
             for j in 0..=i {
                 for kk in 0..4 {
-                    e = e
-                        .max((g1.ret.raw_block_at(i, j)[kk] - g2.ret.raw_block_at(i, j)[kk]).abs());
-                    e = e.max(
+                    e = nan_max(
+                        e,
+                        (g1.ret.raw_block_at(i, j)[kk] - g2.ret.raw_block_at(i, j)[kk]).abs(),
+                    );
+                    e = nan_max(
+                        e,
                         (g1.less.raw_block_at(j, i)[kk] - g2.less.raw_block_at(j, i)[kk]).abs(),
                     );
                 }
             }
             for m in 0..=(ntau as i64) {
                 for kk in 0..4 {
-                    e = e.max(
+                    e = nan_max(
+                        e,
                         (g1.lmix.raw_block_at(i, m)[kk] - g2.lmix.raw_block_at(i, m)[kk]).abs(),
                     );
                 }
             }
         }
         assert!(e < 1e-9, "zero singular parts vs plain differ by {e}");
+        // the singular part of the solution stays zero
+        for t in -1..=(nt as i64) {
+            assert!(
+                gsing.block(t).iter().all(|z| z.abs() < 1e-14),
+                "gsing at {t}"
+            );
+        }
     }
 
     /// The Dyson equation is a VIE2 with `F = -G0 * Sigma`,
@@ -399,21 +426,25 @@ mod tests {
 
         let mut e = 0.0f64;
         for kk in 0..g1.mat.raw().len() {
-            e = e.max((g1.mat.raw()[kk] - g2.mat.raw()[kk]).abs());
+            e = nan_max(e, (g1.mat.raw()[kk] - g2.mat.raw()[kk]).abs());
         }
         for i in 0..=(nt as i64) {
             for j in 0..=i {
                 for kk in 0..4 {
-                    e = e
-                        .max((g1.ret.raw_block_at(i, j)[kk] - g2.ret.raw_block_at(i, j)[kk]).abs());
-                    e = e.max(
+                    e = nan_max(
+                        e,
+                        (g1.ret.raw_block_at(i, j)[kk] - g2.ret.raw_block_at(i, j)[kk]).abs(),
+                    );
+                    e = nan_max(
+                        e,
                         (g1.less.raw_block_at(j, i)[kk] - g2.less.raw_block_at(j, i)[kk]).abs(),
                     );
                 }
             }
             for m in 0..=(ntau as i64) {
                 for kk in 0..4 {
-                    e = e.max(
+                    e = nan_max(
+                        e,
                         (g1.lmix.raw_block_at(i, m)[kk] - g2.lmix.raw_block_at(i, m)[kk]).abs(),
                     );
                 }
@@ -425,8 +456,8 @@ mod tests {
     #[test]
     fn vie2_timestep_ws_matches_fresh_workspace() {
         // one shared workspace across the loop == fresh convenience
-        // wrappers per step (the cached `f_0 * F^M` blocks must not
-        // change the numbers)
+        // wrappers per step (this path passes no cached `f_0 * F^M`
+        // blocks, so the reused scratch buffers must not change the numbers)
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
         let (c, _h, h0, sigma) = setup(nt, ntau);
         let mut q = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);

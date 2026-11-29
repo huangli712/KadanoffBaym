@@ -572,7 +572,7 @@ mod tests {
     use super::*;
 
     use crate::linalg::DenseMat;
-    use crate::types::{Contour, Sign, TimeFunction};
+    use crate::types::{Contour, Sign};
 
     use crate::equilibrium::from_ham;
 
@@ -586,14 +586,6 @@ mod tests {
             vec![Complex::new(-0.4, 0.0), Complex::new(0.0, 0.1)],
             vec![Complex::new(0.0, -0.1), Complex::new(0.6, 0.0)],
         ]);
-        let mut hh = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
-        for t in -1..=nt {
-            for i in 0..2 {
-                for j in 0..2 {
-                    hh.set(t, i, j, h0.get(i, j));
-                }
-            }
-        }
         let mk = |from: bool| {
             let mut g = PseudoGreen::new(&c, Sign::Fermi, Complex::ZERO);
             if from {

@@ -361,6 +361,19 @@ mod tests {
     use crate::equilibrium::from_ham;
     use crate::variants::{forward, init_from_green_herm};
 
+    /// The leading row of `m` is the time step `t` of the contour
+    /// function `src` (`forward` zeroes it).
+    fn refill(m: &mut MovingGreen, src: &ContourGreen, t: i64, tc: i64) {
+        for d in 0..=tc {
+            m.ret
+                .mblock_mut(0, d)
+                .copy_from_slice(src.ret_raw_block(t, t - d));
+            m.less
+                .mblock_mut(0, d)
+                .copy_from_slice(src.less_raw_block(t - d, t));
+        }
+    }
+
     /// One workspace across the loop equals a fresh workspace per step.
     #[test]
     fn vie2_moving_timestep_matches_fresh_workspace() {
@@ -395,8 +408,15 @@ mod tests {
             for g in [&mut g1, &mut g2, &mut f, &mut fcc, &mut q] {
                 forward(g);
             }
+            // refill the frontier rows of the inputs from the full functions
+            let t = g1.tstp;
+            for (m, src) in [(&mut f, &fc), (&mut fcc, &fc), (&mut q, &qc)] {
+                refill(m, src, t, tc);
+            }
         }
         assert_eq!(g1.ret.raw(), g2.ret.raw());
         assert_eq!(g1.less.raw(), g2.less.raw());
+        // the last solved row (now delti = 1) is non-zero
+        assert!(g1.ret.mblock(1, 1).iter().any(|z| z.abs() > 1e-6));
     }
 }
