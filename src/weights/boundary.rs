@@ -1,14 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/weights/boundary.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : boundary convolution weights: the analytic `R` integral,
 //           the rcorr-style table, and the exact `i128` fraction to `f64`
 //           rounding the table needs (its operands exceed `2^53`)
+//
 
 use crate::weights::poly;
 use crate::weights::rational::Rational;
 
-/// Boundary convolution weights `Wc[m-1][i][j]` for `m = 1..k-1`,
-/// row-major `(k-1) * (k+1) * (k+1)`; empty for `k = 1`:
+/// Boundary convolution weights `Wc[m][i][j]` for `m = 1..k-1`, row-major
+/// `(k-1) * (k+1) * (k+1)` and empty for `k = 1`:
 /// `Wc[m][i][j] = sum_{a,b} Wi[a][i] Wi[b][j] R(m, a, b)` with the analytic
 /// integral
 ///
@@ -18,15 +21,10 @@ use crate::weights::rational::Rational;
 ///            = \frac{m^{a+b+1} a!\, b!}{(a+b+1)!},
 /// ```
 ///
-/// (the sympy result of `integrate((m-x)**a*x**b, (x, 0, m))`, with the
-/// Gamma functions replaced by factorials: `a` and `b` are non-negative
-/// integers, the loop indices, so `Gamma(a+1) = a!`, `Gamma(b+1) = b!`,
-/// and `Gamma(a+b+2) = (a+b+1)!`).
-///
-/// The sum is exact: every term is reduced, the numerators are accumulated
-/// over the least common multiple of the denominators (the largest
-/// intermediate integer is `1.7e23` at `k = 10`, well within `i128`), and
-/// the fraction is converted with a single rounding by [`ratio_to_f64`].
+/// where `a` and `b` are non-negative integers. The sum is exact: every term is
+/// reduced, the numerators are accumulated over the least common multiple of
+/// the denominators (the largest intermediate integer is `1.7e23` at `k = 10`,
+/// within `i128`), and the fraction is converted with a single rounding.
 pub(super) fn calc_boundary_convolution(k: i64) -> Vec<f64> {
     let n = (k + 1) as usize;
     let wi = poly::vandermonde_inverse(n);
@@ -57,7 +55,8 @@ pub(super) fn calc_boundary_convolution(k: i64) -> Vec<f64> {
                         let r = &r_table[a * n + b];
                         let (x, y) = (&wi[a * n + i], &wi[b * n + j]);
                         let t = Rational::new(x.num * y.num * r.num, x.den * y.den * r.den);
-                        // t.den > 0: bring both fractions to the least common denominator
+                        // t.den > 0: bring both fractions to the least common
+                        // denominator
                         let g = Rational::gcd(den, t.den);
                         num = num * (t.den / g) + t.num * (den / g);
                         den = den / g * t.den;
@@ -726,6 +725,8 @@ mod tests {
         (219094447348157483, 17030314057236480000, 0x3f8a58f2ca922ffe),
     ];
 
+    /// The boundary convolution table is finite for every order from 1 to 10
+    /// and does not overflow in debug builds.
     #[test]
     fn tables_are_finite_up_to_order_ten() {
         // debug builds panic on an i128 overflow: the exact sum must stay
@@ -738,6 +739,8 @@ mod tests {
         }
     }
 
+    /// Every entry equals the integral of the product of two Lagrange basis
+    /// polynomials.
     #[test]
     fn weights_are_the_convolutions_of_the_lagrange_basis() {
         // independent of the formula R(m, a, b): Wc[m][i][j] is the
@@ -785,6 +788,8 @@ mod tests {
         }
     }
 
+    /// For operands below `2^53` the single rounding equals the plain `f64`
+    /// division.
     #[test]
     fn ratio_to_f64_matches_the_division_below_2_53() {
         // below 2^53 both operands are exact in f64 and the division rounds
@@ -821,6 +826,7 @@ mod tests {
         assert_eq!(ratio_to_f64(0, -7).to_bits(), 0.0f64.to_bits());
     }
 
+    /// Operands beyond `2^53` are rounded once to hard-coded reference values.
     #[test]
     fn ratio_to_f64_rounds_once_beyond_2_53() {
         // returns how many cases the division of the converted operands
@@ -844,12 +850,14 @@ mod tests {
         );
     }
 
+    /// A zero denominator is rejected.
     #[test]
     #[should_panic(expected = "ratio_to_f64: zero denominator")]
     fn ratio_to_f64_rejects_a_zero_denominator() {
         let _ = ratio_to_f64(1, 0);
     }
 
+    /// Selected entries of the order-10 table equal a high-precision reference.
     #[test]
     fn order_ten_entries_match_the_high_precision_reference() {
         // Wc[m][i][j] of the k = 10 table: the correctly rounded exact values

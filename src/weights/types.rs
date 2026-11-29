@@ -1,50 +1,250 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/weights/types.rs
-// Purpose : weight structs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the weight tables: polynomial interpolation, differentiation
+//           and integration, backward differentiation, Gregory integration
+//           and boundary convolution
+//
+
+//!
+//! *Remarks* : *Polynomial Interpolation*
+//!
+//! Consider a function ``y(t)`` which takes the values ``y_j`` at the points
+//! ``t_j = jh`` of an equidistant mesh ``j = 0, 1, \cdots, k`` with time
+//! step ``h``. We denote the 𝑘th order polynomial ``\tilde{y}(t)`` passing
+//! through the points ``y(jh) = y_j``,
+//!
+//! ```math
+//! \begin{equation}
+//! \tilde{y}(jh) = y_j, \quad j = 0, \cdots, k,
+//! \end{equation}
+//! ```
+//!
+//! by ``\mathcal{P}^{(k)}[y_0,\cdots,y_k](t)``. The interpolation can be
+//! cast into the matrix form,
+//!
+//! ```math
+//! \begin{equation}
+//! \mathcal{P}^{(k)}[y_0,\cdots,y_k](t)
+//!     =
+//!     \sum^{k}_{a,l=0}h^{-a}t^{a}P^{(k)}_{al}y_l,
+//! \end{equation}
+//! ```
+//!
+//! where
+//!
+//! ```math
+//! \begin{equation}
+//! P^{(k)}_{al} = (M^{-1})_{al},
+//! \end{equation}
+//! ```
+//!
+//! with
+//!
+//! ```math
+//! \begin{equation}
+//! M_{ja} = j^a.
+//! \end{equation}
+//! ```
+//!
+//! *Remarks* : *Polynomial Differentiation*
+//!
+//! An approximation for the derivative ``dy/dt`` of a function can be
+//! obtained by taking the exact derivative of the polynomial approximant:
+//!
+//! ```math
+//! \begin{equation}
+//! \frac{dy}{dt} \Big|_{t = mh}
+//!     \approx
+//!     \frac{d}{dt} \mathcal{P}^{(k)}[y_0,\cdots,y_k](mh).
+//! \end{equation}
+//! ```
+//!
+//! We thus arrive at an approximative formula for polynomial differentiation
+//!
+//! ```math
+//! \begin{equation}
+//! \frac{dy}{dt}\Big |_{t = mh}
+//!     \approx
+//!     h^{-1} \sum^{k}_{l = 0} D^{(k)}_{ml}y_l,
+//! \end{equation}
+//! ```
+//!
+//! with
+//!
+//! ```math
+//! \begin{equation}
+//! D^{(k)}_{ml} = \sum^{k}_{a=1} P^{(k)}_{al}am^{a-1}.
+//! \end{equation}
+//! ```
+//!
+//! *Remarks* : *Polynomial Integration*
+//!
+//! In some cases, the polynomial interpolation formula is also used to get
+//! an approximation to an integral. For 0 ≤ 𝑚 ≤ 𝑛 ≤ 𝑘,
+//!
+//! ```math
+//! \begin{equation}
+//! \int^{nh}_{mh} dt\ y(t)
+//!     \approx
+//!     \int^{nh}_{mh} dt\ \mathcal{P}^{(k)}[y_0,\cdots,y_k](t).
+//! \end{equation}
+//! ```
+//!
+//! We thus use the following approximate relation for polynomial integration
+//!
+//! ```math
+//! \begin{equation}
+//! \int^{nh}_{mh} dt\ y(t)
+//!     \approx
+//!     h \sum^{k}_{l=0} I^{(k)}_{mnl}y_l,
+//! \end{equation}
+//! ```
+//!
+//! with
+//!
+//! ```math
+//! \begin{equation}
+//! I^{(k)}_{mnl}
+//!     =
+//!     \sum^{k}_{a=0} P^{(k)}_{al} \frac{n^{a+1} - m^{a+1}}{a+1}.
+//! \end{equation}
+//! ```
+//!
+//! *Remarks* : *Backward Differentiation*
+//!
+//! Consider a function ``y(t)`` which takes the values ``y_j`` at the points
+//! ``t_j = jh`` of an equidistant mesh ``j = 0, \cdots, n`` with 𝑛 ≥ 𝑘. The
+//! backward differentiation formula (`BDF`) of order 𝑘 approximates the
+//! derivative ``dy/dt`` at ``t = nh`` using the function values
+//! ``y_n, y_{n-1}, \cdots, y_{n-k}``. It is defined via the linear relation:
+//!
+//! ```math
+//! \begin{equation}
+//! \frac{dy}{dt}\Big |_{nh}
+//!     \approx
+//!     h^{-1} \sum^{k}_{j=0} a^{(k)}_{j} y_{n-j}.
+//! \end{equation}
+//! ```
+//!
+//! Here the coefficients for the 𝑘-th order formula are obtained by the
+//! derivative ``\tilde{y}'(t=0)`` of the 𝑘-th order polynomial interpolation
+//! ``\tilde{y}(t)`` defined by the values ``\tilde{y}(jh) = y_{n-j}``,
+//!
+//! ```math
+//! \begin{equation}
+//! \frac{dy}{dt}\Big |_{nh}
+//!     \approx
+//!     -\frac{d}{dt} \mathcal{P}^{(k)}[y_n, y_{n-1}, \cdots, y_{n-k}](t=0).
+//! \end{equation}
+//! ```
+//!
+//! Note that the minus sign is due to the reversed order of the interpolated
+//! points. Therefore, the coefficients of the `BDF` are directly related to
+//! the coefficients for polynomial differentiation:
+//!
+//! ```math
+//! \begin{equation}
+//! a^{(k)}_j = -D^{(k)}_{0j}.
+//! \end{equation}
+//! ```
+//!
+//! *Remarks* : *Gregory Integration*
+//!
+//! The solution of the Volterra integral equations (`VIEs`) is based on a
+//! combination of backward differentiation formulae with so-called Gregory
+//! quadrature rules for the integration. The 𝑘th order Gregory quadrature
+//! rule on a linear mesh is defined by the following equation:
+//!
+//! ```math
+//! \begin{equation}
+//! \mathcal{I}_n
+//!     =
+//!     \int^{nh}_0 dt\ y(t)
+//!     \approx
+//!     h \sum^{\max(n,k)}_{j=0} \Omega^{(k)}_{nj}y_j.
+//! \end{equation}
+//! ```
+//!
+//! The matrix form of the integration weights ``\Omega^{(k)}_{nj}`` is as
+//! follows:
+//!
+//! ```math
+//! \begin{equation}
+//! \Omega^{(k)}_{nj} =
+//! \begin{pmatrix}
+//! \sigma^{(k)}_{00} & \cdots & \sigma^{(k)}_{0k} & 0 & 0 &&&&& \\
+//! \vdots && \vdots &&&&&&& \\
+//! \sigma^{(k)}_{k0} & \cdots & \sigma^{(k)}_{kk} & 0 & 0 &&&&& \\
+//! \Sigma^{(k)}_{00} & \cdots & \Sigma^{(k)}_{0k} & \omega^{(k)}_0 & 0 &&&&& \\
+//! \vdots && \vdots && \ddots & \ddots &&&& \\
+//! \Sigma^{(k)}_{k0} & \cdots & \Sigma^{(k)}_{kk} & \omega^{(k)}_k &
+//! \cdots & \omega^{(k)}_0 & 0 &&& \\
+//! \omega^{(k)}_0 & \cdots & \omega^{(k)}_k & 1 & \omega^{(k)}_k &
+//! \cdots & \omega^{(k)}_0 & 0 && \\
+//! \omega^{(k)}_0 & \cdots & \omega^{(k)}_k & 1 & 1 & \omega^{(k)}_k &
+//! \cdots & \omega^{(k)}_0 & 0 & \\
+//! \omega^{(k)}_0 & \cdots & \omega^{(k)}_k & 1 & 1 & 1 & \omega^{(k)}_k &
+//! \cdots & \omega^{(k)}_0 & 0 \\
+//! \end{pmatrix}
+//! \end{equation}
+//! ```
+//!
+//! Clearly, there are five cases for ``\Omega^{k}_{nj}``. The calculation of
+//! the 𝑘th order Gregory integration weights ``\sigma^{(k)}``,
+//! ``\Sigma^{(k)}``, and ``\omega^{(k)}`` is described in the calculator.
+//!
+//! *Remarks* : *Boundary Convolution*
+//!
+//! Here, we introduce a 𝑘th order accurate approximation for a special kind
+//! of convolution integral, which appears in the context of imaginary time
+//! convolutions. Consider the following convolution integral:
+//!
+//! ```math
+//! \begin{equation}
+//! c(t) = \int^{t}_0 dt'\ F(t-t')G(t')
+//! \end{equation}
+//! ```
+//!
+//! between two functions 𝐹 and 𝐺 which are only defined for 𝑡 > 0, and can
+//! not be continued into a differentiable function on the domain 𝑡 < 0. On
+//! an equidistant mesh with ``t = mh`` and ``m < k``, the integration range
+//! includes less than 𝑘 points, and the functions must be continued outside
+//! the given integration range in order to obtain a 𝑘th order accurate
+//! approximation.
+//!
+//! We use the approximation
+//!
+//! ```math
+//! \begin{equation}
+//! c(mh) = \int^{mh}_0 dt'\
+//!     \mathcal{P}^{(k)}[F_0,\cdots,F_k](mh-t')
+//!     \mathcal{P}^{(k)}[G_0,\cdots,G_k](t').
+//! \end{equation}
+//! ```
+//!
+//! Finally, we have
+//!
+//! ```math
+//! \begin{equation}
+//! \int^{mh}_0 dt'\ F(t-t')G(t') =
+//!     h\sum^{k}_{r,s = 0}F_r G_s R^{(k)}_{mrs},
+//! \end{equation}
+//! ```
+//!
+//! where
+//!
+//! ```math
+//! \begin{equation}
+//! R^{(k)}_{mrs} = \sum^{k}_{a,b = 0} P^{(k)}_{ar} P^{(k)}_{bs}
+//!     \int^{m}_{0} dx\ (m-x)^a x^b.
+//! \end{equation}
+//! ```
+//!
 
 use crate::weights::{backward, boundary, gregory, poly};
 
-///
-/// *Remarks* : *Polynomial Interpolation*
-///
-/// Consider a function ``y(t)`` which takes the values ``y_j`` at the points
-/// ``t_j = jh`` of an equidistant mesh ``j = 0, 1, \cdots, k`` with time
-/// step ``h``. We denote the 𝑘th order polynomial ``\tilde{y}(t)`` passing
-/// through the points ``y(jh) = y_j``,
-///
-/// ```math
-/// \begin{equation}
-/// \tilde{y}(jh) = y_j, \quad j = 0, \cdots, k,
-/// \end{equation}
-/// ```
-///
-/// by ``\mathcal{P}^{(k)}[y_0,\cdots,y_k](t)``. The interpolation can be
-/// cast into the matrix form,
-///
-/// ```math
-/// \begin{equation}
-/// \mathcal{P}^{(k)}[y_0,\cdots,y_k](t)
-///     =
-///     \sum^{k}_{a,l=0}h^{-a}t^{a}P^{(k)}_{al}y_l,
-/// \end{equation}
-/// ```
-///
-/// where
-///
-/// ```math
-/// \begin{equation}
-/// P^{(k)}_{al} = (M^{-1})_{al},
-/// \end{equation}
-/// ```
-///
-/// with
-///
-/// ```math
-/// \begin{equation}
-/// M_{ja} = j^a.
-/// \end{equation}
-/// ```
-///
 /// Weights for polynomial interpolation, `W` row-major `(k+1)^2`.
 #[derive(Clone, Debug)]
 pub struct PolynomialInterpolationWeights {
@@ -52,10 +252,12 @@ pub struct PolynomialInterpolationWeights {
     pub k: i64,
 
     /// Weight matrix.
+    /// Weight matrix `W`, row-major `(k+1) x (k+1)`.
     pub w: Vec<f64>,
 }
 
 impl PolynomialInterpolationWeights {
+    /// Build the weights of order `k` (0 to 10); panics otherwise.
     pub fn new(k: i64) -> Self {
         assert!(
             (0..=10).contains(&k),
@@ -74,46 +276,18 @@ impl PolynomialInterpolationWeights {
     }
 }
 
-///
-/// *Remarks* : *Polynomial Differentiation*
-///
-/// An approximation for the derivative ``dy/dt`` of a function can be
-/// obtained by taking the exact derivative of the polynomial approximant:
-///
-/// ```math
-/// \begin{equation}
-/// \frac{dy}{dt} \Big|_{t = mh}
-///     \approx
-///     \frac{d}{dt} \mathcal{P}^{(k)}[y_0,\cdots,y_k](mh).
-/// \end{equation}
-/// ```
-///
-/// We thus arrive at an approximative formula for polynomial differentiation
-///
-/// ```math
-/// \begin{equation}
-/// \frac{dy}{dt}\Big |_{t = mh}
-///     \approx
-///     h^{-1} \sum^{k}_{l = 0} D^{(k)}_{ml}y_l,
-/// \end{equation}
-/// ```
-///
-/// with
-///
-/// ```math
-/// \begin{equation}
-/// D^{(k)}_{ml} = \sum^{k}_{a=1} P^{(k)}_{al}am^{a-1}.
-/// \end{equation}
-/// ```
-///
 /// Weights for polynomial differentiation, `W` row-major `(k+1)^2`.
 #[derive(Clone, Debug)]
 pub struct PolynomialDifferentiationWeights {
+    /// Order (0 <= k <= 10).
     pub k: i64,
+
+    /// Weight matrix `W`, row-major `(k+1) x (k+1)`.
     pub w: Vec<f64>,
 }
 
 impl PolynomialDifferentiationWeights {
+    /// Build the weights of order `k` (0 to 10); panics otherwise.
     pub fn new(k: i64) -> Self {
         assert!(
             (0..=10).contains(&k),
@@ -132,49 +306,19 @@ impl PolynomialDifferentiationWeights {
     }
 }
 
-///
-/// *Remarks* : *Polynomial Integration*
-///
-/// In some cases, the polynomial interpolation formula is also used to get
-/// the approximation to an integral. For 0 ≤ 𝑚 ≤ 𝑛 ≤ 𝑘,
-///
-/// ```math
-/// \begin{equation}
-/// \int^{nh}_{mh} dt\ y(t)
-///     \approx
-///     \int^{nh}_{mh} dt\ \mathcal{P}^{(k)}[y_0,\cdots,y_k](t).
-/// \end{equation}
-/// ```
-///
-/// We thus use the following approximate relation for polynomial integration
-///
-/// ```math
-/// \begin{equation}
-/// \int^{nh}_{mh} dt\ y(t)
-///     \approx
-///     h \sum^{k}_{l=0} I^{(k)}_{mnl}y_l,
-/// \end{equation}
-/// ```
-///
-/// with
-///
-/// ```math
-/// \begin{equation}
-/// I^{(k)}_{mnl}
-///     =
-///     \sum^{k}_{a=0} P^{(k)}_{al} \frac{n^{a+1} - m^{a+1}}{a+1}.
-/// \end{equation}
-/// ```
-///
 /// Weights for polynomial integration, `W` row-major `(k+1)^3` indexed
 /// as `(m * (k+1) + n) * (k+1) + l`.
 #[derive(Clone, Debug)]
 pub struct PolynomialIntegrationWeights {
+    /// Order (0 <= k <= 10).
     pub k: i64,
+
+    /// Weight array `W`, indexed as `(m * (k+1) + n) * (k+1) + l`.
     pub w: Vec<f64>,
 }
 
 impl PolynomialIntegrationWeights {
+    /// Build the weights of order `k` (0 to 10); panics otherwise.
     pub fn new(k: i64) -> Self {
         assert!(
             (0..=10).contains(&k),
@@ -194,54 +338,19 @@ impl PolynomialIntegrationWeights {
     }
 }
 
-///
-/// *Remarks* : *Backward Differentiation*
-///
-/// Consider a function ``y(t)`` which takes the values ``y_j`` at the points
-/// ``t_j = jh`` of an equidistant mesh ``j = 0, \cdots, n`` with 𝑛 ≥ 𝑘. The
-/// backward differentiation formula (`BDF`) of order 𝑘 approximates the
-/// derivative ``dy/dt`` at ``t = nh`` using the function values ``y_n,
-/// y_{n-1}, \cdots, y_{n-k}``. It is defined via the linear relation:
-///
-/// ```math
-/// \begin{equation}
-/// \frac{dy}{dt}\Big |_{nh}
-///     \approx
-///     h^{-1} \sum^{k}_{j=0} a^{(k)}_{j} y_{n-j}.
-/// \end{equation}
-/// ```
-///
-/// Here the coefficients for the 𝑘-th order formula are obtained by the
-/// derivative ``\tilde{y}'(t=0)`` of the 𝑘-th order polynomial interpolation
-/// ``\tilde{y}(t)`` defined by the values ``\tilde{y}(jh) = y_{n-j}``,
-///
-/// ```math
-/// \begin{equation}
-/// \frac{dy}{dt}\Big |_{nh}
-///     \approx
-///     -\frac{d}{dt} \mathcal{P}^{(k)}[y_n, y_{n-1}, \cdots, y_{n-k}](t=0).
-/// \end{equation}
-/// ```
-///
-/// Note that the minus sign is due to the reversed order of the interpolated
-/// points. Therefore, the coefficients of the `BDF` are directly related to
-/// the coefficients for polynomial differentiation:
-///
-/// ```math
-/// \begin{equation}
-/// a^{(k)}_j = -D^{(k)}_{0j}.
-/// \end{equation}
-/// ```
-///
 /// Weights for backward differentiation, `W` of length `k + 2`
 /// (the stored `k` is the user order plus one).
 #[derive(Clone, Debug)]
 pub struct BackwardDifferentiationWeights {
+    /// Order plus one: the stored `k` is the user order plus one.
     pub k: i64,
+
+    /// Weight vector `W` of length `k + 1`.
     pub w: Vec<f64>,
 }
 
 impl BackwardDifferentiationWeights {
+    /// Build the weights of the user order `k` (0 to 10); panics otherwise.
     pub fn new(k: i64) -> Self {
         assert!(
             (0..=10).contains(&k),
@@ -262,60 +371,26 @@ impl BackwardDifferentiationWeights {
     }
 }
 
-///
-/// *Remarks* : *Gregory Integration*
-///
-/// The solution of the Volterra integral equations (`VIEs`) is based on a
-/// combination of backward differentiation formulae with so-called Gregory
-/// quadrature rules for the integration. The 𝑘th order Gregory quadrature
-/// rule on a linear mesh is defined by the following equation:
-///
-/// ```math
-/// \begin{equation}
-/// \mathcal{I}_n
-///     =
-///     \int^{nh}_0 dt\ y(t)
-///     \approx
-///     h \sum^{\max(n,k)}_{j=0} \Omega^{(k)}_{nj}y_j.
-/// \end{equation}
-/// ```
-///
-/// The matrix form of the integration weights ``\Omega^{(k)}_{nj}`` is as
-/// follows:
-///
-/// ```math
-/// \begin{equation}
-/// \Omega^{(k)}_{nj} =
-/// \begin{pmatrix}
-/// \sigma^{(k)}_{00} & \cdots & \sigma^{(k)}_{0k} & 0 & 0 &&&&& \\
-/// \vdots && \vdots &&&&&&& \\
-/// \sigma^{(k)}_{k0} & \cdots & \sigma^{(k)}_{kk} & 0 & 0 &&&&& \\
-/// \Sigma^{(k)}_{00} & \cdots & \Sigma^{(k)}_{0k} & \omega^{(k)}_0 & 0 &&&&& \\
-/// \vdots && \vdots && \ddots & \ddots &&&& \\
-/// \Sigma^{(k)}_{k0} & \cdots & \Sigma^{(k)}_{kk} & \omega^{(k)}_k & \cdots & \omega^{(k)}_0 & 0 &&& \\
-/// \omega^{(k)}_0 & \cdots & \omega^{(k)}_k & 1 & \omega^{(k)}_k & \cdots & \omega^{(k)}_0 & 0 && \\
-/// \omega^{(k)}_0 & \cdots & \omega^{(k)}_k & 1 & 1 &\omega^{(k)}_k & \cdots & \omega^{(k)}_0 & 0 & \\
-/// \omega^{(k)}_0 & \cdots & \omega^{(k)}_k & 1 & 1 & 1 &\omega^{(k)}_k & \cdots & \omega^{(k)}_0 & 0 \\
-/// \end{pmatrix}
-/// \end{equation}
-/// ```
-///
-/// Clearly, there are five cases for ``\Omega^{k}_{nj}``. Later, we will
-/// introduce how to calculate the 𝑘th order Gregory integration weights
-/// ``\sigma^{(k)}``, ``\Sigma^{(k)}``, and ``\omega^{(k)}``.
-///
 /// Weights for Gregory integration: starting weights `sigma` and full
 /// rows `big_s` (row-major `(k+1)^2`) plus the tail corrections `omega`
 /// (length `k + 1`).
 #[derive(Clone, Debug)]
 pub struct GregoryIntegrationWeights {
+    /// Order (0 <= k <= 10).
     pub k: i64,
+
+    /// Starting weights `sigma`, row-major `(k+1) x (k+1)`.
     pub sigma: Vec<f64>,
+
+    /// Full rows `Sigma`, row-major `(k+1) x (k+1)`.
     pub big_s: Vec<f64>,
+
+    /// Tail corrections `omega`, length `k + 1`.
     pub omega: Vec<f64>,
 }
 
 impl GregoryIntegrationWeights {
+    /// Build the weights of order `k` (0 to 10); panics otherwise.
     pub fn new(k: i64) -> Self {
         assert!(
             (0..=10).contains(&k),
@@ -363,54 +438,6 @@ impl GregoryIntegrationWeights {
     }
 }
 
-///
-/// *Remarks* : *Boundary Convolution*
-///
-/// Here, we introduce a 𝑘th order accurate approximation for a special kind
-/// of convolution integral, which appears in the context of imaginary time
-/// convolutions. Consider the following convolution integral:
-///
-/// ```math
-/// \begin{equation}
-/// c(t) = \int^{t}_0 dt'\ F(t-t')G(t')
-/// \end{equation}
-/// ```
-///
-/// between two functions 𝐹 and 𝐺 which are only defined for 𝑡 > 0, and can
-/// not be continued into a differentiable function on the domain 𝑡 < 0. On
-/// an equidistant mesh with ``t = mh`` and ``m < k``, the integration range
-/// includes less than 𝑘 points, and the functions must be continued outside
-/// the given integration range in order to obtain an 𝑘th order accurate
-/// approximation.
-///
-/// We use the approximation
-///
-/// ```math
-/// \begin{equation}
-/// c(mh) = \int^{mh}_0 dt'\
-///     \mathcal{P}^{(k)}[F_0,\cdots,F_k](mh-t')
-///     \mathcal{P}^{(k)}[G_0,\cdots,G_k](t').
-/// \end{equation}
-/// ```
-///
-/// Finally, we have
-///
-/// ```math
-/// \begin{equation}
-/// \int^{mh}_0 dt'\ F(t-t')G(t') =
-///     h\sum^{k}_{r,s = 0}F_r G_s R^{(k)}_{mrs},
-/// \end{equation}
-/// ```
-///
-/// where
-///
-/// ```math
-/// \begin{equation}
-/// R^{(k)}_{mrs} = \sum^{k}_{a,b = 0} P^{(k)}_{ar} P^{(k)}_{bs}
-///     \int^{m}_{0} dx\ (m-x)^a x^b.
-/// \end{equation}
-/// ```
-///
 /// Weights for boundary convolution, `W` row-major
 /// `(k-1) * (k+1) * (k+1)` indexed as `((m-1) * (k+1) + i) * (k+1) + j`;
 /// empty for `k = 1`.
@@ -418,10 +445,13 @@ impl GregoryIntegrationWeights {
 pub struct BoundaryConvolutionWeights {
     /// Order (1 <= k <= 10).
     pub k: i64,
+
+    /// Weight array `W`, indexed as `((m-1) * (k+1) + i) * (k+1) + j`.
     pub w: Vec<f64>,
 }
 
 impl BoundaryConvolutionWeights {
+    /// Build the weights of order `k` (1 to 10); panics otherwise.
     pub fn new(k: i64) -> Self {
         assert!(
             (1..=10).contains(&k),
@@ -449,6 +479,8 @@ mod tests {
 
     use crate::math::fermi_tau;
 
+    /// The polynomial interpolation of the sampled cosine reproduces it
+    /// at the midpoints of the mesh.
     #[test]
     fn interpolation_weights_cosine() {
         let k = 5usize;
@@ -474,6 +506,8 @@ mod tests {
         assert!(err < eps, "err = {err}");
     }
 
+    /// The polynomial derivative of the sampled cosine is its derivative
+    /// at the mesh points.
     #[test]
     fn differentiation_weights_cosine() {
         let k = 5usize;
@@ -493,6 +527,8 @@ mod tests {
         assert!(err < eps, "err = {err}");
     }
 
+    /// The polynomial integral of the sampled cosine over every interval of the
+    /// mesh is exact to order 5.
     #[test]
     fn integration_weights_cosine() {
         let k = 5usize;
@@ -515,6 +551,8 @@ mod tests {
         assert!(err < eps, "err = {err}");
     }
 
+    /// The backward differentiation formula of user order 5 applied to the
+    /// cosine.
     #[test]
     fn bdf_weights_cosine() {
         let k = 5usize;
@@ -534,6 +572,7 @@ mod tests {
         );
     }
 
+    /// The Gregory rule integrates the cosine and the exponential to order 5.
     #[test]
     fn gregory_weights_cosine_exp() {
         let k = 5usize;
@@ -565,6 +604,8 @@ mod tests {
         assert!(err2 < eps, "err2 = {err2}");
     }
 
+    /// The boundary convolution of two Fermi functions reproduces stored
+    /// reference values.
     #[test]
     fn boundary_weights_reference_values() {
         let k = 5usize;
@@ -584,7 +625,7 @@ mod tests {
         // reference values of R(m) for m = 1..=4
         let r_exact = [0.0, 0.0137659, 0.0274638, 0.0410948, 0.0546598];
         let mut err = 0.0;
-        // for i = 1:k-1 -> m = i, BCW[i-1, j, l] (0-based m-1)
+        // i = 1..=k-1 -> m = i, BCW[i-1, j, l] (0-based m-1)
         for (i, re) in r_exact.iter().enumerate().take(k).skip(1) {
             let mut r_approx = 0.0;
             for (j, aj) in a.iter().enumerate().take(k + 1) {
