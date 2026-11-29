@@ -1,11 +1,14 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/weights/integrator.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : bundle of all weight tables for a given solver order
+//
 
 //!
 //! *Remarks* : *Weight Bundle*
 //!
-//! [`Integrator`] bundles the six weight tables of one solver order `k`:
+//! The bundle holds the six weight tables of one solver order `k`:
 //! polynomial interpolation and differentiation, polynomial integration,
 //! backward differentiation, Gregory integration, and boundary convolution.
 //!
@@ -22,12 +25,25 @@ use crate::weights::PolynomialInterpolationWeights;
 /// Bundle of all weight tables for a given solver order `k`.
 #[derive(Clone)]
 pub struct Integrator {
+    /// Solver order `k` (1 to 5).
     pub k: i64,
+
+    /// Polynomial interpolation weights.
     pub piw: PolynomialInterpolationWeights,
+
+    /// Polynomial differentiation weights.
     pub pdw: PolynomialDifferentiationWeights,
+
+    /// Polynomial integration weights.
     pub xiw: PolynomialIntegrationWeights,
+
+    /// Backward differentiation weights, of order `k + 1`.
     pub bdw: BackwardDifferentiationWeights,
+
+    /// Gregory integration weights.
     pub giw: GregoryIntegrationWeights,
+
+    /// Boundary convolution weights.
     pub bcw: BoundaryConvolutionWeights,
 }
 
@@ -38,6 +54,7 @@ impl Integrator {
     /// built once and later calls return a clone of the cached bundle.
     pub fn new(k: i64) -> Self {
         assert!((1..=5).contains(&k), "Integrator: 1 <= k <= 5, got {k}");
+        /// The bundles built so far, indexed by the order.
         static CACHE: OnceLock<Mutex<[Option<Integrator>; 6]>> = OnceLock::new();
         let cache = CACHE.get_or_init(|| Mutex::new([None, None, None, None, None, None]));
         let mut slot = cache.lock().unwrap();
@@ -62,6 +79,8 @@ impl Integrator {
 mod tests {
     use super::*;
 
+    /// Repeated construction returns equal tables that do not share their
+    /// storage.
     #[test]
     fn cached_construction_returns_equal_tables() {
         let a = Integrator::new(5);

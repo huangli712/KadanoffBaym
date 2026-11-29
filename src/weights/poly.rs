@@ -1,7 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/weights/poly.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : polynomial interpolation / differentiation / integration
 //           weight calculators
+//
 
 use crate::weights::rational::Rational;
 
@@ -63,9 +66,9 @@ pub(super) fn calc_poly_differentiation(k: i64) -> Vec<f64> {
     wd
 }
 
-/// Polynomial integration weights `Wt[m][n][l]` ,
-/// row-major `(k+1)^3` indexed as `(m * (k+1) + n) * (k+1) + l`, summed
-/// exactly from the interpolation weights.
+/// Polynomial integration weights `Wt[m][n][l]`, row-major `(k+1)^3` indexed as
+/// `(m * (k+1) + n) * (k+1) + l`, summed exactly from the interpolation
+/// weights.
 pub(super) fn calc_poly_integration(k: i64) -> Vec<f64> {
     let n = (k + 1) as usize;
     let wi = vandermonde_inverse(n);
@@ -90,13 +93,16 @@ pub(super) fn calc_poly_integration(k: i64) -> Vec<f64> {
 mod tests {
     use super::*;
 
+    /// The exact inverse times the Vandermonde matrix is the identity for
+    /// the sizes 1 to 12.
     #[test]
     fn vandermonde_inverse_is_the_exact_inverse() {
         for n in 1..=12usize {
             let inv = vandermonde_inverse(n);
             for i in 0..n {
                 for l in 0..n {
-                    // (M * M^{-1})_{i l} = sum_j i^j (M^{-1})_{j l} = delta_{i l}
+                    // (M * M^{-1})_{i l} = sum_j i^j (M^{-1})_{j l}
+                    //                    = delta_{i l}
                     let mut acc = Rational::from_int(0);
                     for j in 0..n {
                         let v = &inv[j * n + l];
@@ -112,10 +118,11 @@ mod tests {
         }
     }
 
+    /// The order-5 interpolation table equals its exact rational values
+    /// rounded once.
     #[test]
     fn interpolation_weights_are_correctly_rounded() {
-        // k = 5: the LU-based table used to miss these entries by up to
-        // 1.8e-13; the exact values are small fractions
+        // k = 5: the exact values are small fractions, one rounding per entry
         let wi = calc_poly_interpolation(5);
         // row-major `(p, l)`, generated with exact rational arithmetic
         let exact: Vec<(i128, i128)> = vec![
