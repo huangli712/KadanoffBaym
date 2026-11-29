@@ -104,45 +104,56 @@ mod tests {
     #[test]
     fn submatrix_selection() {
         let (mut src, _) = two_greens();
-        // additionally fill (1,0) so the selection is visible
+        // additionally fill the (1,0) and (1,1) elements so that both
+        // columns of the selection are visible
         for n in 0..=2 {
             src.set_mat(n, 1, 0, Complex::new(-(n as f64), 0.0));
             src.set_lmix(n, n, 1, 0, Complex::new(-(1000.0 + n as f64), 0.0));
+            src.set_lmix(n, n, 1, 1, Complex::new(2000.0 + n as f64, 0.0));
         }
         for tstp in 0..=2 {
             for j in 0..=tstp {
                 let v = Complex::new(-(10.0 * tstp as f64 + j as f64), -0.5);
+                let w = Complex::new(20.0 * tstp as f64 + j as f64, 0.25);
                 src.set_ret(tstp, j, 1, 0, v);
+                src.set_ret(tstp, j, 1, 1, w);
                 src.set_less(j, tstp, 1, 0, v);
+                src.set_less(j, tstp, 1, 1, w);
             }
         }
-        let sub = submatrix(&src, &[1, 0], &[0]);
-        assert_eq!((sub.size1, sub.size2), (2, 1));
-        // row order follows `rows`: row 0 of sub = orbital 1, row 1 = orbital 0
+        // row 0 of the selection is orbital 1, its columns are the
+        // orbitals 0 and 1 in this order
+        let sub = submatrix(&src, &[1], &[0, 1]);
+        assert_eq!((sub.size1, sub.size2), (1, 2));
         assert_eq!(sub.get_mat(2, 0, 0), Complex::new(-2.0, 0.0));
-        assert_eq!(sub.get_mat(2, 1, 0), Complex::new(102.0, 0.0));
-        // the real-time components follow the same map
+        assert_eq!(sub.get_mat(2, 0, 1), Complex::new(103.0, 0.0));
         assert_eq!(sub.get_ret(2, 1, 0, 0), Complex::new(-21.0, -0.5));
-        assert_eq!(sub.get_ret(2, 1, 1, 0), Complex::new(21.0, 0.5));
+        assert_eq!(sub.get_ret(2, 1, 0, 1), Complex::new(41.0, 0.25));
         assert_eq!(sub.get_less(1, 2, 0, 0), Complex::new(-21.0, -0.5));
-        assert_eq!(sub.get_less(1, 2, 1, 0), Complex::new(21.0, 0.5));
+        assert_eq!(sub.get_less(1, 2, 0, 1), Complex::new(41.0, 0.25));
         assert_eq!(sub.get_lmix(2, 2, 0, 0), Complex::new(-1002.0, 0.0));
-        assert_eq!(sub.get_lmix(2, 2, 1, 0), Complex::new(1022.0, 0.0));
-        // set_submatrix back into a bigger object
-        let mut back = ContourGreen::new(
-            &Contour::new(2, 2, 2, 2, 1.0, 1.0),
-            Sign::Fermi,
-            Complex::ZERO,
-        );
-        set_submatrix(&mut back, &[1, 0], &[0], &sub);
-        assert_eq!(back.get_mat(2, 1, 0), Complex::new(-2.0, 0.0));
-        assert_eq!(back.get_mat(2, 0, 0), Complex::new(102.0, 0.0));
-        assert_eq!(back.get_ret(2, 1, 1, 0), Complex::new(-21.0, -0.5));
-        assert_eq!(back.get_ret(2, 1, 0, 0), Complex::new(21.0, 0.5));
-        assert_eq!(back.get_lmix(2, 2, 1, 0), Complex::new(-1002.0, 0.0));
-        assert_eq!(back.get_less(1, 2, 0, 0), Complex::new(21.0, 0.5));
-        // the orbitals outside the selection stay zero
-        assert_eq!(back.get_mat(2, 1, 1), Complex::ZERO);
-        assert_eq!(back.get_ret(2, 1, 1, 1), Complex::ZERO);
+        assert_eq!(sub.get_lmix(2, 2, 0, 1), Complex::new(2002.0, 0.0));
+        // set_submatrix into a pre-filled object with the columns reversed
+        let sentinel = Complex::new(7.0, -7.0);
+        let mut back =
+            ContourGreen::new(&Contour::new(2, 2, 2, 2, 1.0, 1.0), Sign::Fermi, sentinel);
+        set_submatrix(&mut back, &[1], &[1, 0], &sub);
+        assert_eq!(back.get_mat(2, 1, 1), Complex::new(-2.0, 0.0));
+        assert_eq!(back.get_mat(2, 1, 0), Complex::new(103.0, 0.0));
+        assert_eq!(back.get_ret(2, 1, 1, 1), Complex::new(-21.0, -0.5));
+        assert_eq!(back.get_ret(2, 1, 1, 0), Complex::new(41.0, 0.25));
+        assert_eq!(back.get_less(1, 2, 1, 1), Complex::new(-21.0, -0.5));
+        assert_eq!(back.get_less(1, 2, 1, 0), Complex::new(41.0, 0.25));
+        assert_eq!(back.get_lmix(2, 2, 1, 1), Complex::new(-1002.0, 0.0));
+        assert_eq!(back.get_lmix(2, 2, 1, 0), Complex::new(2002.0, 0.0));
+        // the other orbital keeps the sentinel everywhere
+        for z in [
+            back.get_mat(2, 0, 0),
+            back.get_ret(2, 1, 0, 0),
+            back.get_less(1, 2, 0, 0),
+            back.get_lmix(2, 2, 0, 0),
+        ] {
+            assert_eq!(z, sentinel);
+        }
     }
 }

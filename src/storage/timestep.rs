@@ -96,19 +96,23 @@ mod tests {
         (c, g)
     }
 
-    /// Set/get round trip of a timestep object at every time step.
+    /// Set/get round trip of a timestep object at every time step; every
+    /// row still matches once all the later rows are written.
     #[test]
     fn timestep_round_trip() {
         let nt = 50i64;
         let (c, g1) = free_green(nt, 50, 0.01, 10.0);
         let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut err = 0.0;
         for tstp in -1..=nt {
             let a = timestep_at(&g1, if tstp == MATSUBARA { 0 } else { tstp });
             set_timestep_at(&mut g2, &a);
+        }
+        let mut err = 0.0;
+        for tstp in -1..=nt {
             err += g1.distance_at(&g2, tstp);
         }
         assert!(err < 1e-6, "err {err}");
+        assert!(g1.mat.equal(&g2.mat));
     }
 
     /// A time-step slice written into an all-zero object reproduces the
@@ -132,8 +136,9 @@ mod tests {
                 }
             }
             // the later rows stay zero
+            let zero = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
             for t in (tstp + 1)..=nt {
-                assert!(g1.distance_at(&into, t) > 0.0, "tstp {tstp} row {t}");
+                assert_eq!(zero.distance_at(&into, t), 0.0, "tstp {tstp} row {t}");
             }
         }
     }
