@@ -105,7 +105,7 @@ use crate::weights::Integrator;
 
 use crate::types::MATSUBARA;
 
-use crate::convolution::check::{check_conv_args, check_conv_shapes};
+use crate::convolution::check::{check_conv_args, check_conv_grids, check_conv_shapes};
 use crate::convolution::f_times_b;
 use crate::linalg::{mul_acc, mul_acc_c, mul_acc_c2_u, mul_acc_c4, mul_acc_c4_u, mul_acc_cd};
 use crate::types::{adjoint_block_into, triangular_row_offset};
@@ -1004,6 +1004,7 @@ fn incr_convolution_lmix_rmix_impl(
 ) {
     assert!(tstp >= 0);
     assert!(beta > 0.0);
+    check_conv_grids(&[("A", a), ("Bcc", bcc)]);
     let f0 = f.map(|cf| cf.block(MATSUBARA));
     conv_lmix_rmix_kernel(
         comp,
@@ -1089,6 +1090,7 @@ pub fn incr_lmix_rmix_buf(
         bcc.size1,
         bcc.size2
     );
+    check_conv_grids(&[("A", a), ("Bcc", bcc)]);
     // the rows 0..=tstp are needed, each holding one (a.size1 x bcc.size1) block
     assert!(
         buf.len() > tstp as usize,
@@ -1387,6 +1389,7 @@ pub fn incr_less_adv_buf(
         bcc.size1,
         bcc.size2
     );
+    check_conv_grids(&[("A", a), ("Acc", acc), ("B", b), ("Bcc", bcc)]);
     // the rows 0..=tstp are needed, each holding one (a.size1 x b.size2) block
     assert!(
         buf.len() > tstp as usize,
@@ -1646,7 +1649,7 @@ mod tests {
     }
 
     #[test]
-    fn c1_part_constant_exact() {
+    fn ret_less_kernel_exact() {
         let (c, g, acc) = setup(8, 4);
         let integ = Integrator::new(3);
         let h = 0.1;
@@ -1678,7 +1681,7 @@ mod tests {
     }
 
     #[test]
-    fn c2_part_constant_exact() {
+    fn less_adv_kernel_exact() {
         let (c, g, acc) = setup(8, 4);
         let integ = Integrator::new(3);
         let h = 0.1;
@@ -1700,19 +1703,19 @@ mod tests {
                 false,
             );
         }
-        // hand-traced values of the discretized formula for the toy
-        // +-1 fill (dagger partners negate)
-        assert!((cg.get_less(0, 1, 0, 0) - Complex::new(-h, 0.0)).abs() < 1e-12);
-        assert!((cg.get_less(1, 1, 0, 0) - Complex::new(-h, 0.0)).abs() < 1e-12);
-        assert!(
-            (cg.get_less(3, 5, 0, 0) - Complex::new(-5.0 * h, 0.0)).abs() < 1e-12,
-            "{}",
-            cg.get_less(3, 5, 0, 0)
-        );
+        // hand-traced closed form of the discretized formula for the toy
+        // +-1 fill (dagger partners negate): C^<(t_m, t_n) = -t_n
+        for n in 1..=8 {
+            for m in 0..=n {
+                let want = Complex::new(-(n as f64) * h, 0.0);
+                let got = cg.get_less(m, n, 0, 0);
+                assert!((got - want).abs() < 1e-12, "({m},{n}): {got} vs {want}");
+            }
+        }
     }
 
     #[test]
-    fn c3_part_is_pure_imaginary_structure() {
+    fn lmix_rmix_kernel_exact() {
         let (c, g, _acc) = setup(4, 20);
         let integ = Integrator::new(3);
         let beta = 1.0;
