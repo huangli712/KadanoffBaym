@@ -1,20 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/types/pseudo.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : pseudo-particle Green's functions
 //
-// The pseudo-particle Green's function has the same storage layout as
-// the standard one (`mat`, `ret`, `lmix`, `less`). However, the real
-// time triangle `ret` stores the greater component G^{>}(t, t') (with
-// t >= t'), instead of G^{R} = G^{>} - G^{<}. There is no advanced
-// component. `PseudoGreen` is separated from `ContourGreen`, so that a
-// pseudo-particle object can not be passed to the standard Matsubara
-// or left-mixing algorithms by mistake.
-//
-// The standard real-time start kernels (`dyson_start_ret`,
-// `vie2_start_ret`, ...) are convention agnostic: the pseudo solvers
-// transfer the object into a scratch `ContourGreen` once per public
-// driver call (the pseudo character is purely semantic, the storage is
-// identical), run all the kernels, and copy back.
 
 //!
 //! *Remarks* : *Pseudo-Particle Green's Functions*
@@ -39,19 +28,40 @@ use crate::types::{LessComp, LmixComp, MatComp, RetComp, Sign};
 /// component stores the **greater** Green's function.
 #[derive(Clone)]
 pub struct PseudoGreen {
+    /// Particle statistics.
     pub sign: Sign,
+
+    /// Last real time step `nt`.
     pub nt: usize,
+
+    /// Number of imaginary time intervals `ntau`.
     pub ntau: usize,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// Matsubara component.
     pub mat: MatComp,
+
+    /// The greater component `G^>`, stored in the retarded triangle.
     pub ret: RetComp,
+
+    /// Left-mixing component.
     pub lmix: LmixComp,
+
+    /// Lesser component `G^<`.
     pub less: LessComp,
 }
 
 impl PseudoGreen {
-    /// Standard constructor.
+    /// Constructor: every element set to `v`; the contour must have square
+    /// blocks.
+    ///
+    /// `c` is the contour and `sign` the statistics (`Sign::Fermi` or
+    /// `Sign::Bose`).
     pub fn new(c: &Contour, sign: Sign, v: Complex) -> PseudoGreen {
         assert!(c.size1 == c.size2, "the Green's function must be square");
         let (nt, ntau) = (c.nt as usize, c.ntau as usize);
@@ -69,8 +79,8 @@ impl PseudoGreen {
         }
     }
 
-    /// Transfer into a scratch `ContourGreen` (one clone per driver
-    /// call, see the module remarks).
+    /// A `ContourGreen` with copies of the four components; the pseudo-particle
+    /// semantics are not carried over.
     pub fn to_contour(&self) -> ContourGreen {
         ContourGreen {
             sign: self.sign,
@@ -98,6 +108,8 @@ impl PseudoGreen {
 mod tests {
     use super::*;
 
+    /// Construction, fill value, statistics, and the storage sizes of the
+    /// standard object.
     #[test]
     fn pseudo_green_constructors() {
         // 6 real-time points and 7 tau points -> nt = 5, ntau = 6, 2x2
@@ -121,6 +133,7 @@ mod tests {
         assert_eq!(g.mat.raw().len(), f.mat.raw().len());
     }
 
+    /// Non-square blocks are rejected.
     #[test]
     #[should_panic(expected = "the Green's function must be square")]
     fn rejects_non_square_blocks() {
