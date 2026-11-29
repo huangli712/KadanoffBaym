@@ -115,21 +115,16 @@ pub fn smul_c<T: Algebra>(a: &T, alpha: Complex) -> T {
 mod tests {
     use super::*;
 
-    use crate::linalg::{Adjoint, DenseMat};
+    use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign};
 
     use crate::types::MATSUBARA;
 
-    use crate::equilibrium::from_ham;
     use crate::storage::timestep_at;
 
     /// `alpha * a` (new object), real scalar.
     fn smul_f64<T: Algebra>(a: &T, alpha: f64) -> T {
         smul_c(a, Complex::new(alpha, 0.0))
-    }
-
-    fn dm(m: &DenseMat, q: usize) -> Complex {
-        m.get(q / 2, q % 2)
     }
 
     /// Blueprint `algebra_block(seed)` as a row-major 2x2 block.
@@ -351,8 +346,45 @@ mod tests {
             let t_row = if tstp == MATSUBARA { 0 } else { tstp };
             sum_reference.incr_by_step(tstp, &timestep_at(&b, t_row), Complex::ONE);
         }
-        let mut difference_reference = a.clone();
-        difference_reference.incr_by(&smul_f64(&b, -1.0));
+        // the difference against an element-wise reference: the in-place
+        // route (scale `b` by -1, then add `a`) shares its kernels with `sub`
+        let mut difference_reference = b.clone();
+        for q in 0..=c.ntau {
+            for (x, (p, r)) in difference_reference
+                .mat_raw_block_mut(q)
+                .iter_mut()
+                .zip(a.mat_raw_block(q).iter().zip(b.mat_raw_block(q)))
+            {
+                *x = *p - *r;
+            }
+        }
+        for i in 0..=c.nt {
+            for j in 0..=i {
+                for (x, (p, r)) in difference_reference
+                    .ret_raw_block_mut(i, j)
+                    .iter_mut()
+                    .zip(a.ret_raw_block(i, j).iter().zip(b.ret_raw_block(i, j)))
+                {
+                    *x = *p - *r;
+                }
+                for (x, (p, r)) in difference_reference
+                    .less_raw_block_mut(j, i)
+                    .iter_mut()
+                    .zip(a.less_raw_block(j, i).iter().zip(b.less_raw_block(j, i)))
+                {
+                    *x = *p - *r;
+                }
+            }
+            for q in 0..=c.ntau {
+                for (x, (p, r)) in difference_reference
+                    .lmix_raw_block_mut(i, q)
+                    .iter_mut()
+                    .zip(a.lmix_raw_block(i, q).iter().zip(b.lmix_raw_block(i, q)))
+                {
+                    *x = *p - *r;
+                }
+            }
+        }
         let mut complex_reference = a.clone();
         let mut real_reference = a.clone();
         for tstp in -1..=c.nt {
@@ -449,201 +481,5 @@ mod tests {
         // originals untouched
         assert!(a.equal(&a_original));
         assert!(b.equal(&b_original));
-    }
-
-    /// Element-wise algebra and scalar multiplication over the whole object.
-    #[test]
-    fn green_incr_smul_cf_multiply() {
-        let (nt, ntau) = (50i64, 50i64);
-        let (dt, beta) = (0.01f64, 10.0f64);
-        let wz = Complex::new(0.5, -0.3);
-        let wr = 0.7f64;
-        let mut h1 = DenseMat::zeros(2);
-        h1.set(0, 0, Complex::new(-0.4, 0.0));
-        h1.set(1, 1, Complex::new(0.6, 0.0));
-        h1.set(0, 1, Complex::new(0.0, 0.1));
-        h1.set(1, 0, Complex::new(0.0, -0.1));
-        let mut h2 = DenseMat::zeros(2);
-        h2.set(0, 0, Complex::new(0.2, 0.0));
-        h2.set(1, 1, Complex::new(-0.5, 0.0));
-        h2.set(0, 1, Complex::new(0.0, 0.3));
-        h2.set(1, 0, Complex::new(0.0, -0.3));
-        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * dt, beta);
-        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g1, 0.0, &h1, beta, dt);
-        from_ham(&mut g2, 0.0, &h2, beta, dt);
-        // reference G3 = G1 + wz * G2
-        let g3 = add(&g1, &smul_c(&g2, wz));
-
-        // incr_by_step through time-step slices reproduces the reference
-        let mut g4 = g1.clone();
-        let mut err = 0.0;
-        for tstp in -1..=nt {
-            let t_row = if tstp == MATSUBARA { 0 } else { tstp };
-            let s2 = timestep_at(&g2, t_row);
-            g4.incr_by_step(tstp, &s2, wz);
-            err += g3.distance_at(&g4, tstp);
-        }
-        assert!(err < 1e-6, "incr slice err {err}");
-        let mut g4 = g1.clone();
-        let mut err = 0.0;
-        for tstp in -1..=nt {
-            // per-step weighted incr on the row scope
-            match tstp {
-                MATSUBARA => {
-                    for q in 0..=ntau {
-                        let v: Vec<Complex> = g4
-                            .mat_raw_block(q)
-                            .iter()
-                            .zip(g2.mat_raw_block(q))
-                            .map(|(x, y)| *x + wz * *y)
-                            .collect();
-                        g4.mat_raw_block_mut(q).copy_from_slice(&v);
-                    }
-                }
-                _ => {
-                    for j in 0..=tstp {
-                        let v: Vec<Complex> = g4
-                            .ret_raw_block(tstp, j)
-                            .iter()
-                            .zip(g2.ret_raw_block(tstp, j))
-                            .map(|(x, y)| *x + wz * *y)
-                            .collect();
-                        g4.ret_raw_block_mut(tstp, j).copy_from_slice(&v);
-                        let v: Vec<Complex> = g4
-                            .less_raw_block(j, tstp)
-                            .iter()
-                            .zip(g2.less_raw_block(j, tstp))
-                            .map(|(x, y)| *x + wz * *y)
-                            .collect();
-                        g4.less_raw_block_mut(j, tstp).copy_from_slice(&v);
-                    }
-                    for m in 0..=ntau {
-                        let v: Vec<Complex> = g4
-                            .lmix_raw_block(tstp, m)
-                            .iter()
-                            .zip(g2.lmix_raw_block(tstp, m))
-                            .map(|(x, y)| *x + wz * *y)
-                            .collect();
-                        g4.lmix_raw_block_mut(tstp, m).copy_from_slice(&v);
-                    }
-                }
-            }
-            err += g3.distance_at(&g4, tstp);
-        }
-        assert!(err < 1e-6, "incr per-step err {err}");
-
-        // smul with complex and real weights
-        for w in [wz, Complex::new(wr, 0.0)] {
-            let mut g4 = g1.clone();
-            let mut err = 0.0;
-            for tstp in -1..=nt {
-                g4.smul_at(tstp, w);
-                let mut g5 = timestep_at(&g1, if tstp == MATSUBARA { 0 } else { tstp });
-                g5.smul(w);
-                err += match tstp {
-                    MATSUBARA => {
-                        let mut e = 0.0;
-                        for q in 0..=ntau {
-                            for (d, s) in g4.mat_raw_block(q).iter().zip(g5.mat_raw_block(q)) {
-                                e += (*d - *s).abs();
-                            }
-                            // block-wise reference
-                            for (d, s) in g4.mat_raw_block(q).iter().zip(g1.mat_raw_block(q)) {
-                                let want = *s * w;
-                                e += (*d - want).abs();
-                            }
-                        }
-                        e
-                    }
-                    _ => {
-                        let mut e = 0.0;
-                        for j in 0..=tstp {
-                            for (d, s) in g4
-                                .ret_raw_block(tstp, j)
-                                .iter()
-                                .zip(g5.ret_raw_block(tstp, j))
-                            {
-                                e += (*d - *s).abs();
-                            }
-                            for (d, s) in g4
-                                .less_raw_block(j, tstp)
-                                .iter()
-                                .zip(g5.less_raw_block(j, tstp))
-                            {
-                                e += (*d - *s).abs();
-                            }
-                            // block-wise reference
-                            for (d, s) in g4
-                                .ret_raw_block(tstp, j)
-                                .iter()
-                                .zip(g1.ret_raw_block(tstp, j))
-                            {
-                                e += (*d - *s * w).abs();
-                            }
-                            for (d, s) in g4
-                                .less_raw_block(j, tstp)
-                                .iter()
-                                .zip(g1.less_raw_block(j, tstp))
-                            {
-                                e += (*d - *s * w).abs();
-                            }
-                        }
-                        e
-                    }
-                };
-            }
-            assert!(err < 1e-6, "smul err {err}");
-        }
-
-        // normal (non-conjugate) Cf multiplication regression
-        let mut f = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
-        let blk = [
-            Complex::new(1.0, 0.1),
-            Complex::new(0.0, 0.2),
-            Complex::new(0.3, 0.0),
-            Complex::new(-0.5, 0.0),
-        ];
-        for t in -1..=nt {
-            f.block_mut(t).copy_from_slice(&blk);
-        }
-        let tstp = 5i64;
-        let mut a = g1.clone();
-        a.lmul_cf_at(tstp, &f, Adjoint::No);
-        let fm = DenseMat::from_vec(2, 2, blk.to_vec());
-        for j in 0..=tstp {
-            let want = fm.mat_mul(&DenseMat::from_vec(
-                2,
-                2,
-                g1.ret_raw_block(tstp, j).to_vec(),
-            ));
-            let got = DenseMat::from_vec(2, 2, a.ret_raw_block(tstp, j).to_vec());
-            for q in 0..4 {
-                assert!((dm(&got, q) - dm(&want, q)).abs() < 1e-13);
-            }
-            let want = DenseMat::from_vec(2, 2, g1.less_raw_block(j, tstp).to_vec());
-            let want = fm.mat_mul(&want);
-            let got = DenseMat::from_vec(2, 2, a.less_raw_block(j, tstp).to_vec());
-            for q in 0..4 {
-                assert!((dm(&got, q) - dm(&want, q)).abs() < 1e-13);
-            }
-        }
-        let mut a = g1.clone();
-        a.rmul_cf_at(tstp, &f, Adjoint::No);
-        for j in 0..=tstp {
-            let src = DenseMat::from_vec(2, 2, g1.ret_raw_block(tstp, j).to_vec());
-            let want = src.mat_mul(&fm);
-            let got = DenseMat::from_vec(2, 2, a.ret_raw_block(tstp, j).to_vec());
-            for q in 0..4 {
-                assert!((dm(&got, q) - dm(&want, q)).abs() < 1e-13);
-            }
-            let src = DenseMat::from_vec(2, 2, g1.less_raw_block(j, tstp).to_vec());
-            let want = src.mat_mul(&fm);
-            let got = DenseMat::from_vec(2, 2, a.less_raw_block(j, tstp).to_vec());
-            for q in 0..4 {
-                assert!((dm(&got, q) - dm(&want, q)).abs() < 1e-13);
-            }
-        }
     }
 }

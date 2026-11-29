@@ -676,7 +676,7 @@ mod tests {
 
     #[test]
     fn mat_block_lmul_rmul_adjoint() {
-        // B = [[2,0],[0,3]], M = [[1,1],[0,1]]
+        // B = [[2,0],[0,3]], M = [[1,i],[0,1]], M' = [[1,0],[-i,1]]
         let mut a = mk(1);
         let set_b = |a: &mut ContourGreen| {
             a.set_mat(0, 0, 0, Complex::new(2.0, 0.0));
@@ -685,22 +685,27 @@ mod tests {
             a.set_mat(0, 1, 1, Complex::new(3.0, 0.0));
         };
         let mut m = DenseMat::identity(2);
-        m.set(0, 1, Complex::new(1.0, 0.0));
-        // lmul Normal: M*B -> (0,1) = M(0,0)B(0,1) + M(0,1)B(1,1) = 3
+        m.set(0, 1, Complex::new(0.0, 1.0));
+        // lmul Normal: M*B = [[2, 3i],[0, 3]]
         set_b(&mut a);
         a.mat.lmul(&m, Adjoint::No);
-        assert_eq!(a.get_mat(0, 0, 1), Complex::new(3.0, 0.0));
         assert_eq!(a.get_mat(0, 0, 0), Complex::new(2.0, 0.0));
-        // lmul Adjoint: M† = [[1,0],[1,1]] -> (1,0) = M†(1,0)B(0,0) = 2
+        assert_eq!(a.get_mat(0, 0, 1), Complex::new(0.0, 3.0));
+        // lmul Adjoint: M'*B = [[2, 0],[-2i, 3]]
         set_b(&mut a);
         a.mat.lmul(&m, Adjoint::Yes);
-        assert_eq!(a.get_mat(0, 1, 0), Complex::new(2.0, 0.0));
+        assert_eq!(a.get_mat(0, 1, 0), Complex::new(0.0, -2.0));
         assert_eq!(a.get_mat(0, 1, 1), Complex::new(3.0, 0.0));
-        // rmul Normal: B*M -> (0,1) = B(0,0)M(0,1) = 2
+        // rmul Normal: B*M = [[2, 2i],[0, 3]]
         set_b(&mut a);
         a.mat.rmul(&m, Adjoint::No);
-        assert_eq!(a.get_mat(0, 0, 1), Complex::new(2.0, 0.0));
+        assert_eq!(a.get_mat(0, 0, 1), Complex::new(0.0, 2.0));
         assert_eq!(a.get_mat(0, 1, 1), Complex::new(3.0, 0.0));
+        // rmul Adjoint: B*M' = [[2, 0],[-3i, 3]]
+        set_b(&mut a);
+        a.mat.rmul(&m, Adjoint::Yes);
+        assert_eq!(a.get_mat(0, 1, 0), Complex::new(0.0, -3.0));
+        assert_eq!(a.get_mat(0, 0, 1), Complex::ZERO);
     }
 
     #[test]
@@ -758,7 +763,7 @@ mod tests {
                     for m in 0..=5 {
                         let want = DenseMat::from_vec(2, 2, g.mat_raw_block(m).to_vec());
                         let got = DenseMat::from_vec(2, 2, a.mat_raw_block(m).to_vec());
-                        // w * f[0]' * G.mat
+                        // w * f[MATSUBARA]' * G.mat
                         let fadj = adjoint_of_block(f.block(MATSUBARA));
                         let wantm = fadj.mat_mul(&want);
                         for q in 0..4 {
@@ -868,6 +873,33 @@ mod tests {
                     }
                 }
             }
+            // slice agrees
+            let row = timestep_at(&a, if tstp == MATSUBARA { 0 } else { tstp });
+            {
+                // compare only the components the distance covers
+                let mut e = 0.0f64;
+                if tstp == MATSUBARA {
+                    for q in 0..=5 {
+                        e += block_sqdist(row.mat_raw_block(q), gslice.mat_raw_block(q));
+                    }
+                } else {
+                    for j in 0..=tstp {
+                        e +=
+                            block_sqdist(row.ret_raw_block(tstp, j), gslice.ret_raw_block(tstp, j));
+                        e += block_sqdist(
+                            row.less_raw_block(j, tstp),
+                            gslice.less_raw_block(j, tstp),
+                        );
+                    }
+                    for m in 0..=5 {
+                        e += block_sqdist(
+                            row.lmix_raw_block(tstp, m),
+                            gslice.lmix_raw_block(tstp, m),
+                        );
+                    }
+                }
+                assert!(e <= 1e-28, "slice mismatch at tstp {tstp}: {e}");
+            }
         }
         // scaling f by w scales the result by w (checked on one element)
         let mut a = g.clone();
@@ -895,5 +927,69 @@ mod tests {
         let mut g = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
         let f = TimeFunction::new(6, 2, 3, Complex::ZERO);
         g.rmul_cf_at(2, &f, Adjoint::Yes);
+    }
+
+    /// Normal (non-conjugate) mode of the Cf multiplication: the factor
+    /// multiplies from the left and from the right, other rows untouched.
+    #[test]
+    fn cf_multiply_normal_mode() {
+        // grid: 51 x 51 points
+        let (nt, ntau, dt, beta) = (50i64, 50i64, 0.01f64, 10.0f64);
+        let mut h1 = DenseMat::zeros(2);
+        h1.set(0, 0, Complex::new(-0.4, 0.0));
+        h1.set(1, 1, Complex::new(0.6, 0.0));
+        h1.set(0, 1, Complex::new(0.0, 0.1));
+        h1.set(1, 0, Complex::new(0.0, -0.1));
+        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * dt, beta);
+        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut g1, 0.0, &h1, beta, dt);
+        let mut f = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
+        let blk = [
+            Complex::new(1.0, 0.1),
+            Complex::new(0.0, 0.2),
+            Complex::new(0.3, 0.0),
+            Complex::new(-0.5, 0.0),
+        ];
+        for t in -1..=nt {
+            f.block_mut(t).copy_from_slice(&blk);
+        }
+        let fm = DenseMat::from_vec(2, 2, blk.to_vec());
+        let tstp = 5i64;
+        let mut left = g1.clone();
+        left.lmul_cf_at(tstp, &f, Adjoint::No);
+        let mut right = g1.clone();
+        right.rmul_cf_at(tstp, &f, Adjoint::No);
+        for j in 0..=tstp {
+            let ret = DenseMat::from_vec(2, 2, g1.ret_raw_block(tstp, j).to_vec());
+            let less = DenseMat::from_vec(2, 2, g1.less_raw_block(j, tstp).to_vec());
+            let gl = DenseMat::from_vec(2, 2, left.ret_raw_block(tstp, j).to_vec());
+            let gr = DenseMat::from_vec(2, 2, right.ret_raw_block(tstp, j).to_vec());
+            let ll = DenseMat::from_vec(2, 2, left.less_raw_block(j, tstp).to_vec());
+            let lr = DenseMat::from_vec(2, 2, right.less_raw_block(j, tstp).to_vec());
+            for q in 0..4 {
+                assert!(
+                    (elem(&gl, q) - elem(&fm.mat_mul(&ret), q)).abs() < 1e-13,
+                    "ret left ({tstp}, {j})"
+                );
+                assert!(
+                    (elem(&gr, q) - elem(&ret.mat_mul(&fm), q)).abs() < 1e-13,
+                    "ret right ({tstp}, {j})"
+                );
+                assert!(
+                    (elem(&ll, q) - elem(&fm.mat_mul(&less), q)).abs() < 1e-13,
+                    "less left ({j}, {tstp})"
+                );
+                assert!(
+                    (elem(&lr, q) - elem(&less.mat_mul(&fm), q)).abs() < 1e-13,
+                    "less right ({j}, {tstp})"
+                );
+            }
+        }
+        for t in -1..=nt {
+            if t != tstp {
+                assert_eq!(left.distance_at(&g1, t), 0.0, "left row {t}");
+                assert_eq!(right.distance_at(&g1, t), 0.0, "right row {t}");
+            }
+        }
     }
 }

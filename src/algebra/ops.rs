@@ -624,8 +624,11 @@ fn slice_smul(dst: &mut [Complex], a: Complex) {
 mod tests {
     use super::*;
 
+    use crate::linalg::DenseMat;
     use crate::types::{Contour, Sign};
 
+    use crate::algebra::{add, smul_c};
+    use crate::equilibrium::from_ham;
     use crate::storage::timestep_at;
 
     struct Rng(u64);
@@ -650,6 +653,11 @@ mod tests {
     fn mk(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
+    }
+
+    /// Sum of the element-wise distances of two blocks.
+    fn dist(a: &[Complex], b: &[Complex]) -> f64 {
+        a.iter().zip(b).map(|(x, y)| (*x - *y).abs()).sum()
     }
 
     fn fill(g: &mut ContourGreen) {
@@ -708,7 +716,7 @@ mod tests {
         b.memcpy_from_at(2, &a);
         assert_eq!(b.get_ret(2, 1, 0, 1), Complex::new(3.0, 0.0));
         assert_eq!(b.get_mat(2, 0, 0), Complex::ZERO); // mat untouched
-        // Matsubara scope
+                                                       // Matsubara scope
         let mut c = mk(2);
         c.memcpy_from_at(MATSUBARA, &a);
         assert_eq!(c.get_mat(1, 0, 0), Complex::new(1.0, 1.0));
@@ -838,5 +846,89 @@ mod tests {
         let cr = Contour::new(4, 5, 2, 3, 0.4, 1.0);
         let mut gr = ContourGreen::new(&cr, Sign::Fermi, Complex::ZERO);
         gr.mat.force_matsubara_hermitian();
+    }
+
+    /// The per-step operations reproduce the whole-object algebra:
+    /// `incr_by_step` with a weight adds the sliced rows and `smul_at`
+    /// scales its row like the block-wise product.
+    #[test]
+    fn per_step_ops_match_whole_object() {
+        // grid: 51 x 51 points, two non-commuting Hamiltonians
+        let (nt, ntau, dt, beta) = (50i64, 50i64, 0.01f64, 10.0f64);
+        let wz = Complex::new(0.5, -0.3);
+        let mut h1 = DenseMat::zeros(2);
+        h1.set(0, 0, Complex::new(-0.4, 0.0));
+        h1.set(1, 1, Complex::new(0.6, 0.0));
+        h1.set(0, 1, Complex::new(0.0, 0.1));
+        h1.set(1, 0, Complex::new(0.0, -0.1));
+        let mut h2 = DenseMat::zeros(2);
+        h2.set(0, 0, Complex::new(0.2, 0.0));
+        h2.set(1, 1, Complex::new(-0.5, 0.0));
+        h2.set(0, 1, Complex::new(0.0, 0.3));
+        h2.set(1, 0, Complex::new(0.0, -0.3));
+        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * dt, beta);
+        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut g1, 0.0, &h1, beta, dt);
+        from_ham(&mut g2, 0.0, &h2, beta, dt);
+        let g3 = add(&g1, &smul_c(&g2, wz));
+
+        // incr_by_step adds the time-step slices of g2
+        let mut g4 = g1.clone();
+        let mut err = 0.0;
+        for tstp in -1..=nt {
+            let t_row = if tstp == MATSUBARA { 0 } else { tstp };
+            let s2 = timestep_at(&g2, t_row);
+            g4.incr_by_step(tstp, &s2, wz);
+            err += g3.distance_at(&g4, tstp);
+        }
+        assert!(err < 1e-6, "incr_by_step err {err}");
+
+        // smul_at at every step equals the scaled slice and the
+        // block-wise product with the weight
+        for w in [wz, Complex::new(0.7, 0.0)] {
+            let scaled = |b: &[Complex]| -> Vec<Complex> { b.iter().map(|s| *s * w).collect() };
+            let mut g4 = g1.clone();
+            let mut err = 0.0;
+            for tstp in -1..=nt {
+                g4.smul_at(tstp, w);
+                let mut g5 = timestep_at(&g1, if tstp == MATSUBARA { 0 } else { tstp });
+                g5.smul(w);
+                if tstp == MATSUBARA {
+                    for q in 0..=ntau {
+                        let (got, sl, orig) = (
+                            g4.mat_raw_block(q),
+                            g5.mat_raw_block(q),
+                            g1.mat_raw_block(q),
+                        );
+                        err += dist(got, sl) + dist(got, &scaled(orig));
+                    }
+                } else {
+                    for j in 0..=tstp {
+                        let (got, sl, orig) = (
+                            g4.ret_raw_block(tstp, j),
+                            g5.ret_raw_block(tstp, j),
+                            g1.ret_raw_block(tstp, j),
+                        );
+                        err += dist(got, sl) + dist(got, &scaled(orig));
+                        let (got, sl, orig) = (
+                            g4.less_raw_block(j, tstp),
+                            g5.less_raw_block(j, tstp),
+                            g1.less_raw_block(j, tstp),
+                        );
+                        err += dist(got, sl) + dist(got, &scaled(orig));
+                    }
+                    for m in 0..=ntau {
+                        let (got, sl, orig) = (
+                            g4.lmix_raw_block(tstp, m),
+                            g5.lmix_raw_block(tstp, m),
+                            g1.lmix_raw_block(tstp, m),
+                        );
+                        err += dist(got, sl) + dist(got, &scaled(orig));
+                    }
+                }
+            }
+            assert!(err < 1e-6, "smul_at err {err}");
+        }
     }
 }
