@@ -98,15 +98,6 @@ impl PseudoGreen {
 mod tests {
     use super::*;
 
-    /// Exact storage equality of two pseudo greens.
-    fn eq_pseudo(a: &PseudoGreen, b: &PseudoGreen) -> bool {
-        a.sign == b.sign
-            && a.mat.raw() == b.mat.raw()
-            && a.ret.raw() == b.ret.raw()
-            && a.lmix.raw() == b.lmix.raw()
-            && a.less.raw() == b.less.raw()
-    }
-
     #[test]
     fn pseudo_green_constructors() {
         // 6 real-time points and 7 tau points -> nt = 5, ntau = 6, 2x2
@@ -118,15 +109,10 @@ mod tests {
         assert!(g.sign == Sign::Fermi);
         assert!(PseudoGreen::new(&cc, Sign::Bose, Complex::ZERO).sign == Sign::Bose);
         let gv = PseudoGreen::new(&cc, Sign::Fermi, Complex::new(0.0, 0.5));
-        assert!(gv.mat.block(2).iter().all(|z| *z == Complex::new(0.0, 0.5)));
-        assert!(eq_pseudo(
-            &gv,
-            &PseudoGreen::new(&cc, Sign::Fermi, Complex::new(0.0, 0.5))
-        ));
-        assert!(!eq_pseudo(
-            &gv,
-            &PseudoGreen::new(&cc, Sign::Fermi, Complex::new(0.0, 0.4))
-        ));
+        // every element of every component carries the fill value
+        for raw in [gv.mat.raw(), gv.ret.raw(), gv.lmix.raw(), gv.less.raw()] {
+            assert!(raw.iter().all(|z| *z == Complex::new(0.0, 0.5)));
+        }
         // the storage is the same as that of the standard Green
         let f = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
         assert_eq!(g.ret.raw().len(), f.ret.raw().len());

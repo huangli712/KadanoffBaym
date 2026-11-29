@@ -268,17 +268,25 @@ mod tests {
         let g = SteadyGrid::new(nt, h1);
         assert!(g.h == h1 && g.nft == nt);
         assert!((g.dw - PI / ((nt / 2) as f64 * h1)).abs() < 1e-10);
-        let expect =
-            |g: &SteadyGrid, m: i64, s: f64| (if m < g.nft / 2 { m } else { m - g.nft }) as f64 * s;
-        for gg in [g, g.set_h(h2), g.set_dw(dw2)] {
+        // every grid: the first half of the modes runs forward, the second
+        // half holds the negative ones, with the step derived from the
+        // setting (not read back from the object)
+        let expect = |m: i64, s: f64| (if m < nt / 2 { m } else { m - nt }) as f64 * s;
+        // grid, (time step, frequency step)
+        let dw1 = PI / ((nt / 2) as f64 * h1);
+        for (gg, (hs, fs)) in [
+            (g, (h1, dw1)),
+            (g.set_h(h2), (h2, PI / ((nt / 2) as f64 * h2))),
+            (g.set_dw(dw2), (PI / ((nt / 2) as f64 * dw2), dw2)),
+        ] {
             let mut st = 0.0;
             let mut sf = 0.0;
             for m in 0..nt {
-                st += (gg.time_at(m) - expect(&gg, m, gg.h)).abs();
-                sf += (gg.freq_at(m) - expect(&gg, m, gg.dw)).abs();
+                st += (gg.time_at(m) - expect(m, hs)).abs();
+                sf += (gg.freq_at(m) - expect(m, fs)).abs();
             }
-            assert!((st / nt as f64) < 1e-10);
-            assert!((sf / nt as f64) < 1e-10);
+            assert!((st / nt as f64) < 1e-10, "time step {hs}");
+            assert!((sf / nt as f64) < 1e-10, "frequency step {fs}");
         }
         assert!(g.set_h(h2).h == h2);
         assert!(g.set_dw(dw2).dw == dw2);
@@ -291,6 +299,26 @@ mod tests {
         assert_eq!(g.time_at(8), -8.0 * 0.25);
         assert_eq!(g.time_at(15), -0.25);
         assert_eq!(g.freq_at(8), -8.0 * g.dw);
+    }
+
+    #[test]
+    fn steady_function_layout() {
+        let a = SteadyFunction::new(16, 2);
+        assert!(a.nft == 16 && a.size1 == 2 && a.size2 == 2);
+        assert_eq!(a.time.len(), 2 * 2 * 16);
+        assert_eq!(a.freq.len(), 2 * 2 * 16);
+    }
+
+    #[test]
+    fn steady_function_block_slices() {
+        let mut a = SteadyFunction::new(4, 2);
+        // the block slices span the 2x2 orbital block and alias the storage
+        assert_eq!(a.block(FftDomain::Time, 3).len(), 4);
+        assert_eq!(a.block(FftDomain::Freq, 0).len(), 4);
+        a.block_mut(FftDomain::Time, 0)
+            .copy_from_slice(&[Complex::ONE; 4]);
+        assert!(a.time[..4].iter().all(|z| *z == Complex::ONE));
+        assert_eq!(a.block(FftDomain::Time, 0)[3], Complex::ONE);
     }
 
     #[test]
@@ -333,5 +361,12 @@ mod tests {
     #[should_panic(expected = "dw must be positive, got 0")]
     fn rejects_zero_freq_step() {
         let _ = SteadyGrid::new(16, 0.25).set_dw(0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "out of 0..")]
+    fn rejects_mode_out_of_range() {
+        let a = SteadyFunction::new(4, 2);
+        let _ = a.block(FftDomain::Time, 4);
     }
 }

@@ -457,6 +457,27 @@ mod tests {
     #[test]
     #[should_panic(expected = "moving payload overflow")]
     fn rejects_payload_overflow() {
-        let _ = MovingGreen::new(i64::MAX / 2, 2, Sign::Fermi);
+        let _ = MovingGreen::new((1i64 << (usize::BITS / 2)) - 1, 1, Sign::Fermi);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn rejects_ret_block_uninitialized() {
+        let g = MovingGreen::new(3, 2, Sign::Fermi);
+        let _ = g.ret_block(1, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn rejects_less_block_uninitialized() {
+        let g = MovingGreen::new(3, 2, Sign::Fermi);
+        let _ = g.less_block(1, 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "not initialized")]
+    fn rejects_time_function_forward_uninitialized() {
+        let mut f = MovingTimeFunction::new(3, 2);
+        f.forward();
     }
 }
