@@ -149,6 +149,15 @@ mod tests {
 
     use crate::equilibrium::from_ham;
 
+    /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
+    fn nan_max(a: f64, b: f64) -> f64 {
+        if b.is_nan() || b > a {
+            b
+        } else {
+            a
+        }
+    }
+
     fn const_hamiltonian(nt: usize) -> (TimeFunction, DenseMat) {
         let mut h = TimeFunction::new(nt, 2, 2, Complex::ZERO);
         let m = DenseMat::from_rows(&[
@@ -192,7 +201,7 @@ mod tests {
 
         let mut e_mat = 0.0f64;
         for q in 0..want.mat.raw().len() {
-            e_mat = e_mat.max((g.mat.raw()[q] - want.mat.raw()[q]).abs());
+            e_mat = nan_max(e_mat, (g.mat.raw()[q] - want.mat.raw()[q]).abs());
         }
         let mut e_ret = 0.0f64;
         let mut e_lmix = 0.0f64;
@@ -200,16 +209,20 @@ mod tests {
         for i in 0..=(nt as i64) {
             for j in 0..=i {
                 for q in 0..4 {
-                    e_ret = e_ret
-                        .max((g.ret.raw_block_at(i, j)[q] - want.ret.raw_block_at(i, j)[q]).abs());
-                    e_less = e_less.max(
+                    e_ret = nan_max(
+                        e_ret,
+                        (g.ret.raw_block_at(i, j)[q] - want.ret.raw_block_at(i, j)[q]).abs(),
+                    );
+                    e_less = nan_max(
+                        e_less,
                         (g.less.raw_block_at(j, i)[q] - want.less.raw_block_at(j, i)[q]).abs(),
                     );
                 }
             }
             for m in 0..=(ntau as i64) {
                 for q in 0..4 {
-                    e_lmix = e_lmix.max(
+                    e_lmix = nan_max(
+                        e_lmix,
                         (g.lmix.raw_block_at(i, m)[q] - want.lmix.raw_block_at(i, m)[q]).abs(),
                     );
                 }
@@ -219,5 +232,27 @@ mod tests {
         assert!(e_ret < 1e-6, "ret {e_ret}");
         assert!(e_lmix < 1e-6, "lmix {e_lmix}");
         assert!(e_less < 1e-6, "less {e_less}");
+    }
+
+    /// One workspace across the loop equals a fresh workspace per step.
+    #[test]
+    fn dyson_timestep_ws_matches_fresh_workspace() {
+        let (nt, ntau, beta, h, k) = (12i64, 16i64, 4.0f64, 0.05, 3i64);
+        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
+        let (hh, h0) = const_hamiltonian(nt as usize);
+        let mut sigma = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut sigma, 0.0, &h0, beta, h);
+        let integ = Integrator::new(k);
+        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        for g in [&mut g1, &mut g2] {
+            dyson_start(g, 0.0, &hh, &sigma, beta, h, k);
+        }
+        let mut dws = DysonWorkspace::new(k, 2, ntau as usize);
+        for tstp in (k + 1)..=nt {
+            dyson_timestep(tstp, &mut g1, 0.0, &hh, &sigma, beta, h, k);
+            dyson_timestep_ws(tstp, &mut g2, 0.0, &hh, &sigma, beta, h, &integ, &mut dws);
+        }
+        assert!(g1.equal(&g2));
     }
 }
