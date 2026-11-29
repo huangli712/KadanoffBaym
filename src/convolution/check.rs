@@ -14,6 +14,23 @@ use crate::types::MATSUBARA;
 
 // ---- standard convolution ----
 
+/// The partner objects hold the transposed blocks: `acc` has `a.size2`
+/// rows and `a.size1` columns, `bcc` has `b.size2` rows and `b.size1`
+/// columns.
+pub(super) fn check_partner(name: &str, p: (usize, usize), of: (usize, usize)) {
+    assert!(
+        p.0 == of.1 && p.1 == of.0,
+        "convolution: {} {}x{} does not match its partner {}x{} ({}x{} blocks needed)",
+        name,
+        p.0,
+        p.1,
+        of.0,
+        of.1,
+        of.1,
+        of.0
+    );
+}
+
 /// Shape contract of `C = A * f * B` (of `C = A * B` without `f`): the
 /// columns of `A` match the rows of `f` (of `B` without `f`), the columns
 /// of `f` match the rows of `B`, and `C` has the rows of `A` and the
@@ -44,25 +61,23 @@ pub(super) fn check_conv_shapes(
     );
 }
 
-/// The partner objects hold the transposed blocks: `acc` has `a.size2`
-/// rows and `a.size1` columns, `bcc` has `b.size2` rows and `b.size1`
-/// columns.
-pub(super) fn check_partner(name: &str, p: (usize, usize), of: (usize, usize)) {
+/// The operands of one convolution live on one contour: the same numbers
+/// `nt` and `ntau` of real and imaginary time steps. The `(name, object)`
+/// pairs name the offenders in the message.
+pub(super) fn check_conv_grids(objs: &[(&str, &ContourGreen)]) {
     assert!(
-        p.0 == of.1 && p.1 == of.0,
-        "convolution: {} {}x{} does not match its partner {}x{} ({}x{} blocks needed)",
-        name,
-        p.0,
-        p.1,
-        of.0,
-        of.1,
-        of.1,
-        of.0
+        objs.iter()
+            .all(|(_, g)| g.nt == objs[0].1.nt && g.ntau == objs[0].1.ntau),
+        "convolution: the objects must share one real and imaginary time grid: {}",
+        objs.iter()
+            .map(|(name, g)| format!("{name} (nt {}, ntau {})", g.nt, g.ntau))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
 }
 
-/// [`check_conv_shapes`] and the partner checks, for the usual argument
-/// list of the convolution entry points.
+/// [`check_conv_shapes`], the partner checks and [`check_conv_grids`], for
+/// the usual argument list of the convolution entry points.
 pub(super) fn check_conv_args(
     c: (usize, usize),
     a: &ContourGreen,
@@ -79,6 +94,7 @@ pub(super) fn check_conv_args(
     );
     check_partner("Acc", (acc.size1, acc.size2), (a.size1, a.size2));
     check_partner("Bcc", (bcc.size1, bcc.size2), (b.size1, b.size2));
+    check_conv_grids(&[("A", a), ("Acc", acc), ("B", b), ("Bcc", bcc)]);
 }
 
 /// Shape contract of the Matsubara convolution `C = A * B`: one common

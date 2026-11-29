@@ -590,19 +590,35 @@ mod tests {
 
     use crate::equilibrium::from_ham;
 
+    /// One fermionic level at energy `eps` and `mu = 0`: `G^M(tau) =
+    /// -e^{-eps tau} / (1 + e^{-beta eps})`.
+    fn level(nt: i64, ntau: i64, beta: f64, h: f64, eps: f64) -> (Contour, ContourGreen) {
+        let cc = Contour::new(nt, ntau, 1, 1, 1.0, beta);
+        let mut h0 = DenseMat::zeros(1);
+        h0.set(0, 0, Complex::new(eps, 0.0));
+        let mut g = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
+        from_ham(&mut g, 0.0, &h0, beta, h);
+        (cc, g)
+    }
+
     #[test]
     fn bubble1_free_mat() {
-        let (nt, ntau) = (2i64, 10i64);
-        let (beta, h) = (1.0, 0.1);
-        let cc = Contour::new(nt, ntau, 1, 1, 1.0, beta);
-        let mut g = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g, 0.0, &DenseMat::zeros(1), beta, h);
+        // B enters with the reversed Matsubara index: C^M(tau) =
+        // -sign_B G^M(tau) G^M(beta - tau); for one level this is
+        // e^{-beta eps} / (1 + e^{-beta eps})^2, the same for every tau
+        let (nt, ntau, beta, h) = (2i64, 10i64, 1.0, 0.1);
+        let eps = -0.4f64;
+        let (cc, g) = level(nt, ntau, beta, h, eps);
+        let fe = 1.0 / (1.0 + (-beta * eps).exp());
+        for m in 0..=ntau {
+            let tau = m as f64 * beta / ntau as f64;
+            let want = -(-eps * tau).exp() * fe;
+            assert!((g.get_mat(m, 0, 0) - want).abs() < 1e-14, "fixture m {m}");
+        }
         let mut c = ContourGreen::new(&cc, Sign::Bose, Complex::ZERO);
         bubble1_herm(MATSUBARA, &mut c, 0, 0, &g, 0, 0, &g, 0, 0);
-        let ntau_r = c.ntau as i64;
-        for m in 0..=ntau_r {
-            // -sign_B = +1 (B fermionic)
-            let want = g.get_mat(m, 0, 0) * g.get_mat(ntau_r - m, 0, 0);
+        let want = (-beta * eps).exp() * fe * fe;
+        for m in 0..=ntau {
             let got = c.get_mat(m, 0, 0);
             assert!((got - want).abs() < 1e-14, "m {m}: {got} vs {want}");
         }
@@ -610,29 +626,41 @@ mod tests {
 
     #[test]
     fn bubble2_free_components() {
-        // H = 0 free GF, bubble2 at (0,0): C^M = -A^M B^M etc.
-        let (nt, ntau) = (4i64, 10i64);
-        let (beta, h) = (1.0, 0.1);
-        let cc = Contour::new(nt, ntau, 1, 1, 1.0, beta);
-        let mut g = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g, 0.0, &DenseMat::zeros(1), beta, h);
+        // one level: C^M(tau) = -G^M(tau)^2 = -e^{-2 eps tau} / (1 + e^{-beta eps})^2
+        let (nt, ntau, beta, h) = (4i64, 10i64, 1.0, 0.1);
+        let eps = -0.4f64;
+        let (cc, g) = level(nt, ntau, beta, h, eps);
         let mut c = ContourGreen::new(&cc, Sign::Bose, Complex::ZERO);
         bubble2_herm(MATSUBARA, &mut c, 0, 0, &g, 0, 0, &g, 0, 0);
-        // C^M = -G^M G^M = -(1/4) (real)
+        let fe = 1.0 / (1.0 + (-beta * eps).exp());
         for m in 0..=ntau {
-            let want = -(g.get_mat(m, 0, 0) * g.get_mat(m, 0, 0));
+            let tau = m as f64 * beta / ntau as f64;
+            let want = -(-2.0 * eps * tau).exp() * fe * fe;
             let got = c.get_mat(m, 0, 0);
             assert!((got - want).abs() < 1e-14, "m {m}: {got} vs {want}");
         }
+        // real time: C^R = i (G^> G^> - G^< G^<), C^< = i G^< G^<,
+        // C^rangle = i G^rangle G^rangle
         bubble2_herm(3, &mut c, 0, 0, &g, 0, 0, &g, 0, 0);
+        let i_c = Complex::new(0.0, 1.0);
         for m in 0..=3 {
-            let want_les = Complex::new(0.0, 1.0) * g.get_less(m, 3, 0, 0) * g.get_less(m, 3, 0, 0);
-            let got = c.get_less(m, 3, 0, 0);
-            assert!((got - want_les).abs() < 1e-14);
-            let want_lmix =
-                Complex::new(0.0, 1.0) * g.get_lmix(3, m, 0, 0) * g.get_lmix(3, m, 0, 0);
-            let got = c.get_lmix(3, m, 0, 0);
-            assert!((got - want_lmix).abs() < 1e-14);
+            // the lesser at (3, m) from its stored partner: G^<(t_3, t_m) = -[G^<(t_m, t_3)]*
+            let les = -g.get_less(m, 3, 0, 0).conj();
+            let gtr = les + g.get_ret(3, m, 0, 0);
+            let want_ret = i_c * (gtr * gtr - les * les);
+            assert!((c.get_ret(3, m, 0, 0) - want_ret).abs() < 1e-14, "ret {m}");
+            let lm = g.get_less(m, 3, 0, 0);
+            assert!(
+                (c.get_less(m, 3, 0, 0) - i_c * lm * lm).abs() < 1e-14,
+                "less {m}"
+            );
+        }
+        for m in 0..=ntau {
+            let lm = g.get_lmix(3, m, 0, 0);
+            assert!(
+                (c.get_lmix(3, m, 0, 0) - i_c * lm * lm).abs() < 1e-14,
+                "lmix {m}"
+            );
         }
     }
 }

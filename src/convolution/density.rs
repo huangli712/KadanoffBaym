@@ -242,7 +242,7 @@ mod tests {
     use crate::equilibrium::from_ham;
 
     #[test]
-    fn free_density_matrix_diagonal_matches_mat() {
+    fn free_density_diagonal_matches_full_convolution() {
         // H = 0, A = B = G: rho(t) = -i [G*G]^<(t,t). Cross-check the
         // real-time branch against the full convolution's diagonal.
         let (nt, ntau) = (6i64, 20i64);
