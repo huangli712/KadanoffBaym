@@ -1,18 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/types/moving.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the moving (truncated) window types
 //
-// A moving function stores the retarded and lesser components on a
-// window of `tc + 1` time steps. The leading time step is `tstp`. The
-// block `(delti, deltj)`, `0 <= delti, deltj <= tc`, contains
-// G^{R/<}(t0 - delt_i, t0 - delt_i - delt_j). Every component owns one
-// contiguous array of the size (tc + 1) * (tc + 1) blocks; the logical
-// row `delti` is stored in the physical row
-// `(head + delti) % (tc + 1)`, so that moving the window forward only
-// rotates `head`. The Matsubara and mixing components are not stored.
-//
-// Index convention: the leading time step `tstp` is the 0-based real
-// time step; the 1-based step n0 maps to n0 - 1.
 
 //!
 //! *Remarks* : *Moving (Truncated) Window*
@@ -26,11 +17,13 @@
 //! G^{<}(t_0 - \delta_i, t_0 - \delta_i - \delta_j).
 //! ```
 //!
-//! Every component owns one contiguous array of the size
-//! `(ndim1, ndim2, tc + 1, tc + 1)`, the last two indices are `deltj + 1`
-//! and the physical row. The logical row `delti` is stored in the physical
-//! row `(head + delti) mod (tc + 1)`, so that moving the window forward only
+//! Every component owns one contiguous array of `(tc + 1) * (tc + 1)` blocks of
+//! `ndim1 x ndim2`.
+//!
+//! The logical row `delti` is stored in the physical row
+//! `(head + delti) mod (tc + 1)`, so that moving the window forward only
 //! rotates `head`. The Matsubara and mixing components are not stored.
+//!
 
 use crate::complex::Complex;
 use crate::types::Sign;
@@ -44,15 +37,28 @@ use crate::types::neg_adjoint_block_into;
 /// `(physical_row(delti) * (tc + 1) + deltj) * block`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RingComp {
+    /// Window width `tc`: the window holds `tc + 1` time steps.
     pub tc: i64,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
     /// Ring-buffer slot of the newest row (rotated by `rotate_forward`).
     head: i64,
+
+    /// The payload: `tc + 1` physical rows of `tc + 1` blocks.
     pub(crate) data: Vec<Complex>,
 }
 
 impl RingComp {
+    /// Constructor: every element set to `v`; panics on a negative `tc` or a
+    /// payload that overflows.
+    ///
+    /// `size1` is the row size of the orbital blocks and `size2` the column
+    /// size of the orbital blocks.
     pub fn new(tc: i64, size1: usize, size2: usize, v: Complex) -> Self {
         let n =
             check_payload(tc, size1, size2, (tc + 1) as usize).expect("moving payload overflow");
@@ -65,14 +71,17 @@ impl RingComp {
         }
     }
 
+    /// Number of elements of one block.
     pub fn block(&self) -> usize {
         self.size1 * self.size2
     }
 
+    /// The whole payload.
     pub fn raw(&self) -> &[Complex] {
         &self.data
     }
 
+    /// The whole payload, mutable.
     pub fn raw_mut(&mut self) -> &mut [Complex] {
         &mut self.data
     }
@@ -91,7 +100,7 @@ impl RingComp {
         &self.data[p * (self.tc + 1) as usize * b..(p + 1) * (self.tc + 1) as usize * b]
     }
 
-    /// Mutable row view.
+    /// The logical row `delti`, mutable.
     pub fn mrow_mut(&mut self, delti: i64) -> &mut [Complex] {
         let p = self.mrow_index(delti);
         let b = self.block();
@@ -112,7 +121,7 @@ impl RingComp {
         &self.data[off..off + b]
     }
 
-    /// Mutable block view.
+    /// The block `(delti, deltj)`, mutable.
     pub fn mblock_mut(&mut self, delti: i64, deltj: i64) -> &mut [Complex] {
         assert!(
             0 <= delti && delti <= self.tc && 0 <= deltj && deltj <= self.tc,
@@ -148,16 +157,28 @@ impl RingComp {
     }
 }
 
-/// Row component of a moving time step: the `(tc + 1)` blocks `G(t, t - deltj)`.
+/// Row component of a moving time step: the `tc + 1` blocks `G(t, t - deltj)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowComp {
+    /// Window width `tc`.
     pub tc: i64,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// The payload: `tc + 1` blocks.
     pub(crate) data: Vec<Complex>,
 }
 
 impl RowComp {
+    /// Constructor: every element set to `v`; panics on a negative `tc` or a
+    /// payload that overflows.
+    ///
+    /// `size1` is the row size of the orbital blocks and `size2` the column
+    /// size of the orbital blocks.
     pub fn new(tc: i64, size1: usize, size2: usize, v: Complex) -> Self {
         let n = check_payload(tc, size1, size2, 1).expect("moving row payload overflow");
         RowComp {
@@ -168,10 +189,12 @@ impl RowComp {
         }
     }
 
+    /// The whole payload.
     pub fn raw(&self) -> &[Complex] {
         &self.data
     }
 
+    /// The whole payload, mutable.
     pub fn raw_mut(&mut self) -> &mut [Complex] {
         &mut self.data
     }
@@ -188,6 +211,7 @@ impl RowComp {
         &self.data[off..off + b]
     }
 
+    /// The block `deltj`, mutable.
     pub fn mblock_mut(&mut self, deltj: i64) -> &mut [Complex] {
         assert!(
             0 <= deltj && deltj <= self.tc,
@@ -208,20 +232,34 @@ impl RowComp {
 /// views can be detected.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovingGreen {
+    /// Window width `tc`.
     pub tc: i64,
+
+    /// The 0-based real time step of the leading row.
     pub tstp: i64,
+
     /// Whether the object carries data (`init_from_*` / `forward`).
     initialized: bool,
+
     /// Statistical sign of the Green's function.
     pub sign: Sign,
+
     /// Incremented on every window move; lets stale views be detected.
     generation: u64,
+
+    /// Retarded component.
     pub ret: RingComp,
+
+    /// Lesser component.
     pub less: RingComp,
 }
 
 impl MovingGreen {
     /// Constructor: an uninitialized moving Green's function.
+    ///
+    /// `tc` is the window width (the window spans `tc + 1` time steps), `ndim`
+    /// the block size (`ndim x ndim`) and `sign` the statistics (`Sign::Fermi`
+    /// or `Sign::Bose`).
     pub fn new(tc: i64, ndim: usize, sign: Sign) -> Self {
         assert!(tc >= 0, "tc must be >= 0, got {tc}");
         assert!(ndim >= 1, "ndim must be >= 1, got {ndim}");
@@ -272,7 +310,8 @@ impl MovingGreen {
         }
     }
 
-    /// Hermitian-reconstructed lesser block `G^{<}(t_n, t_m)`.
+    /// The Hermitian-reconstructed lesser block `G^{<}(t_n, t_m)`: `n >= m`
+    /// reads the stored block, `n < m` returns `-G^{<}(t_m, t_n)^dagger`.
     pub fn less_block(&self, n: i64, m: i64) -> Vec<Complex> {
         assert!(self.initialized, "the moving object is not initialized");
         assert!(m >= 0, "({n}, {m}) outside the moving window");
@@ -291,15 +330,28 @@ impl MovingGreen {
 /// `G^{R/<}(t, t - deltj)` for `deltj = 0, .., tc`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovingGreenTimeStep {
+    /// Window width `tc`.
     pub tc: i64,
+
+    /// The real time step `t`.
     pub tstp: i64,
+
+    /// Particle statistics.
     pub sign: Sign,
+
+    /// Retarded row.
     pub ret: RowComp,
+
+    /// Lesser row.
     pub less: RowComp,
 }
 
 impl MovingGreenTimeStep {
-    /// Constructor.
+    /// Constructor at the time step `tstp`, every element zero.
+    ///
+    /// `tc` is the window width (the window spans `tc + 1` time steps), `ndim`
+    /// the block size (`ndim x ndim`) and `sign` the statistics (`Sign::Fermi`
+    /// or `Sign::Bose`).
     pub fn new(tc: i64, ndim: usize, tstp: i64, sign: Sign) -> Self {
         assert!(tc >= 0, "tc must be >= 0, got {tc}");
         assert!(ndim >= 1, "ndim must be >= 1, got {ndim}");
@@ -318,19 +370,32 @@ impl MovingGreenTimeStep {
 /// `(head + delti) % (tc + 1)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovingTimeFunction {
+    /// Window width `tc`.
     pub tc: i64,
+
+    /// The 0-based real time step of the leading slot.
     pub tstp: i64,
+
     /// Whether the object carries data (`init_from_*` / `forward`).
     initialized: bool,
+
     /// Ring-buffer slot of the newest time step (rotated by `forward`).
     head: i64,
+
+    /// Number of rows of one block.
     pub size1: usize,
+
+    /// Number of columns of one block.
     pub size2: usize,
+
+    /// The payload: `tc + 1` slots.
     pub(crate) data: Vec<Complex>,
 }
 
 impl MovingTimeFunction {
-    /// Constructor: uninitialized.
+    /// Constructor: an uninitialized function of `ndim x ndim` blocks.
+    ///
+    /// `tc` is the largest window index (the window spans `tc + 1` time steps).
     pub fn new(tc: i64, ndim: usize) -> Self {
         assert!(tc >= 0, "tc must be >= 0, got {tc}");
         assert!(ndim >= 1, "ndim must be >= 1, got {ndim}");
@@ -366,14 +431,17 @@ impl MovingTimeFunction {
         self.head = head;
     }
 
+    /// The whole payload.
     pub fn raw(&self) -> &[Complex] {
         &self.data
     }
 
+    /// The whole payload, mutable.
     pub fn raw_mut(&mut self) -> &mut [Complex] {
         &mut self.data
     }
 
+    /// Physical slot of the logical slot `delti`.
     fn slot_index(&self, delti: i64) -> usize {
         debug_assert!(0 <= delti && delti <= self.tc);
         ((self.head + delti).rem_euclid(self.tc + 1)) as usize
@@ -390,7 +458,7 @@ impl MovingTimeFunction {
         &self.data[off..off + b]
     }
 
-    /// Mutable slot view.
+    /// The slot `delti`, mutable.
     pub fn fslot_mut(&mut self, delti: i64) -> &mut [Complex] {
         assert!(
             0 <= delti && delti <= self.tc,
@@ -425,6 +493,7 @@ fn check_payload(tc: i64, ndim1: usize, ndim2: usize, nrow: usize) -> Option<usi
 mod tests {
     use super::*;
 
+    /// Payload sizes, statistics, and the uninitialized state.
     #[test]
     fn moving_sizes_and_flags() {
         let g = MovingGreen::new(4, 2, Sign::Fermi);
@@ -442,24 +511,28 @@ mod tests {
         );
     }
 
+    /// A negative window width is rejected.
     #[test]
     #[should_panic(expected = "tc must be >= 0, got -1")]
     fn rejects_negative_tc() {
         let _ = MovingGreen::new(-1, 2, Sign::Fermi);
     }
 
+    /// A zero block size is rejected.
     #[test]
     #[should_panic(expected = "ndim must be >= 1, got 0")]
     fn rejects_zero_size() {
         let _ = MovingGreen::new(3, 0, Sign::Fermi);
     }
 
+    /// A payload that overflows is rejected.
     #[test]
     #[should_panic(expected = "moving payload overflow")]
     fn rejects_payload_overflow() {
         let _ = MovingGreen::new((1i64 << (usize::BITS / 2)) - 1, 1, Sign::Fermi);
     }
 
+    /// The retarded block of an uninitialized window is rejected.
     #[test]
     #[should_panic(expected = "not initialized")]
     fn rejects_ret_block_uninitialized() {
@@ -467,6 +540,7 @@ mod tests {
         let _ = g.ret_block(1, 1);
     }
 
+    /// The lesser block of an uninitialized window is rejected.
     #[test]
     #[should_panic(expected = "not initialized")]
     fn rejects_less_block_uninitialized() {
@@ -474,6 +548,7 @@ mod tests {
         let _ = g.less_block(1, 1);
     }
 
+    /// The forward move of an uninitialized moving function is rejected.
     #[test]
     #[should_panic(expected = "not initialized")]
     fn rejects_time_function_forward_uninitialized() {
