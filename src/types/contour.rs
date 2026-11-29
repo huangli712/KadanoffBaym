@@ -1,5 +1,5 @@
 //
-// Project : KadanoffBaym (Code name: 苏堤)
+// Project : 苏堤
 // File    : src/types/contour.rs
 // Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : L-shape Kadanoff-Baym contour
@@ -19,6 +19,7 @@
 //!
 //! Hence: real-time points = nt + 1, tau points = ntau + 1,
 //! dt = tmax / nt, dtau = beta / ntau.
+//!
 
 //!
 //! *Remarks* : *Kadanoff-Baym Contour*
