@@ -1,5 +1,5 @@
 // Project : KadanoffBaym
-// File    : util/reference/read.rs
+// File    : util/read.rs
 // Purpose : the ref-v1 reader: the row and file types, and the
 //           strict validation of the metadata block, the single rows,
 //           and the completeness of the stored domain

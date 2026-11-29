@@ -1,5 +1,5 @@
 // Project : KadanoffBaym
-// File    : util/reference/schema.rs
+// File    : util/schema.rs
 // Purpose : the ref-v1 schema tables (data kinds, metadata keys,
 //           components) and the index classes of the per-case sets
 //

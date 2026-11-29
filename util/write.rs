@@ -1,5 +1,5 @@
 // Project : KadanoffBaym
-// File    : util/reference/write.rs
+// File    : util/write.rs
 // Purpose : the ref-v1 writer (schema round-trip tests only)
 //
 
@@ -11,7 +11,7 @@ use super::read::RefRow;
 
 use super::schema::REF_COLUMNS;
 
-use super::super::format::fmt_e17;
+use kadanoffbaym::io::fmt_e17;
 
 /// Write a ref-v1 file (schema round-trip tests only).
 pub fn write_ref(

@@ -1,5 +1,5 @@
 // Project : KadanoffBaym
-// File    : util/reference/error.rs
+// File    : util/error.rs
 // Purpose : parse/validation error of the ref-v1 reader with the
 //           file path and the 1-based line number
 //

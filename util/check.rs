@@ -1,5 +1,5 @@
 // Project : KadanoffBaym
-// File    : util/reference/check.rs
+// File    : util/check.rs
 // Purpose : the index-domain validation of one ref-v1 row, one
 //           validator per data kind
 //
