@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/less.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : lesser convolution kernels
+//
 
 //!
 //! ### *Convolution* : ``G^{<}`` *Component*
@@ -96,6 +99,23 @@
 //! \end{equation}
 //! ```
 //!
+//! *Remarks* : *Partial Lesser Convolutions*
+//!
+//! The lesser component of `A ∗ f ∗ B` consists of three terms:
+//!
+//! ```math
+//! \begin{equation}
+//! C^{<} = A^{R} \ast f \ast B^{<} + A^{<} \ast f \ast B^{A}
+//!       + A^{\rceil} \ast f \ast B^{\lceil}.
+//! \end{equation}
+//! ```
+//!
+//! They are evaluated by `incr_convolution_ret_less`,
+//! `incr_convolution_less_adv`, and `incr_convolution_lmix_rmix`,
+//! respectively. In the time stepping of the Dyson and VIE2 equations, only
+//! the latter two terms enter the source term, while the first one belongs
+//! to the implicit linear system. None of them reads the target `C`.
+//!
 
 use crate::complex::Complex;
 use crate::convolution::{ConvWorkspace, FOp};
@@ -110,9 +130,7 @@ use crate::convolution::f_times_b;
 use crate::linalg::{mul_acc, mul_acc_c, mul_acc_c2_u, mul_acc_c4, mul_acc_c4_u, mul_acc_cd};
 use crate::types::{adjoint_block_into, triangular_row_offset};
 
-// ------------------------------------------------------------------
-// lesser convolution kernels
-// ------------------------------------------------------------------
+// --- lesser convolution kernels ---
 
 /// The `C_1` part: accumulate `s * [A^R * f * B^<](t_m, t_n)` into
 /// `tgt.less(m, n)` for `m` in `ms`.
@@ -260,7 +278,7 @@ fn conv_ret_less_col(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`conv_ret_less_col`].
+/// Scalar (`d = 1`) variant of `conv_ret_less_col`.
 ///
 /// Loop form tuned by instruction-level measurement: the target less
 /// column is sliced once per call (unit stride), the `A^R(m, j)` walk
@@ -297,7 +315,8 @@ fn conv_ret_less_col_d1(
     let arow = a.raw();
     let accr = acc.raw();
     let accrow_j = triangular_row_offset(j as usize);
-    // A^R(m, j) cursor: offset(m, j) = triangular_row_offset(m) + j, stride m + 1
+    // A^R(m, j) cursor: offset(m, j) = triangular_row_offset(m) + j,
+    // stride m + 1
     let mut aoff = triangular_row_offset(ms.0 as usize) + j as usize;
     // branch-tree split by m regime (ascending order, bit-identical):
     // m < j <= k reads the adjoint sigma branch, m in [j, k] the direct
@@ -463,7 +482,7 @@ fn conv_less_adv_col(
 }
 
 /// Fixed-size (`D x D`) form of the square branch of
-/// [`conv_less_adv_col`] (see `mul_acc_c2` / `mul_acc_c4`): the stored
+/// `conv_less_adv_col` (see `mul_acc_c2` / `mul_acc_c4`): the stored
 /// `A^<(m, j)` blocks for the direct branch (`m <= j`) are one contiguous
 /// row, the adjoint branch (`j < m`, plus the diagonal when `diagcc`)
 /// walks the `Acc^<(j, m)` column with a running cursor; each target
@@ -517,7 +536,7 @@ fn conv_less_adv_col_d<const D: usize, const N: usize>(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`conv_less_adv_col`]: the target column
+/// Scalar (`d = 1`) variant of `conv_less_adv_col`: the target column
 /// and the source column `A^<(m, j)` are sliced once (unit stride), the
 /// adjoint walk uses a running offset cursor.
 #[allow(clippy::too_many_arguments)]
@@ -622,7 +641,7 @@ pub(crate) fn conv_lmix_rmix_kernel(
 }
 
 /// Fixed-size (`D x D`) form of the square-f0 branch of
-/// [`conv_lmix_rmix_kernel`] (see `mul_acc_c2` / `mul_acc_c4`): rhs
+/// `conv_lmix_rmix_kernel` (see `mul_acc_c2` / `mul_acc_c4`): rhs
 /// precompute + contiguous `A^rangle` row walk per target block (m
 /// outer, j inner). Each target block still accumulates in ascending j
 /// with the same products, so the arithmetic is identical.
@@ -686,7 +705,7 @@ fn conv_lmix_rmix_kernel_d<const D: usize, const N: usize>(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`conv_lmix_rmix_kernel`].
+/// Scalar (`d = 1`) variant of `conv_lmix_rmix_kernel`.
 #[allow(clippy::too_many_arguments)]
 fn conv_lmix_rmix_kernel_d1(
     tgt: &mut LessComp,
@@ -732,32 +751,17 @@ pub(crate) fn incr_less_diagcc(n: i64, integ: &Integrator) -> bool {
     n <= 2 * integ.k + 2
 }
 
-// ------------------------------------------------------------------
-// green- and timestep-target drivers
-// ------------------------------------------------------------------
+// --- green- and timestep-target drivers ---
 
-///
-/// *Remarks* : *Partial Lesser Convolutions*
-///
-/// The lesser component of `A ∗ f ∗ B` consists of three terms:
-///
-/// ```math
-/// \begin{equation}
-/// C^{<} = A^{R} \ast f \ast B^{<} + A^{<} \ast f \ast B^{A}
-///       + A^{\rceil} \ast f \ast B^{\lceil}.
-/// \end{equation}
-/// ```
-///
-/// They are evaluated by `incr_convolution_ret_less`,
-/// `incr_convolution_less_adv`, and `incr_convolution_lmix_rmix`,
-/// respectively. In the time stepping of the Dyson and VIE2 equations, only
-/// the latter two terms enter the source term, while the first one belongs
-/// to the implicit linear system. None of them reads the target `C`.
-///
-///
 /// Increment `C^<(t', t)` (`t' <= t = tstp`) by
 /// `alpha * [A * f * B]^<`, the sum of the three partial lesser
 /// convolutions.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order), `beta` the inverse temperature and `h` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_less(
     tstp: i64,
@@ -775,7 +779,14 @@ pub fn incr_convolution_less(
     incr_convolution_less_impl(&mut c.less, tstp, a, acc, f, b, bcc, integ, beta, h, alpha);
 }
 
-/// [`incr_convolution_less`] with a `GreenTimeStep` target.
+/// `incr_convolution_less` with a `GreenTimeStep` target.
+///
+/// `tstp` is the time step, `c` the target `C`, `acc` the hermitian conjugate
+/// partner of `a`, `f` the optional time-dependent factor, `b` the second
+/// operand `B`, `bcc` the hermitian conjugate partner of `b`, `integ` the
+/// integrator (its order `k` is the quadrature order), `beta` the inverse
+/// temperature, `h` the real time step and `alpha` the prefactor of the
+/// increment.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_less_step(
     tstp: i64,
@@ -793,7 +804,7 @@ pub fn incr_convolution_less_step(
     incr_convolution_less_impl(&mut c.less, tstp, a, acc, f, b, bcc, integ, beta, h, alpha);
 }
 
-/// Shared body of [`incr_convolution_less`] / [`incr_convolution_less_step`].
+/// Shared body of `incr_convolution_less` / `incr_convolution_less_step`.
 #[allow(clippy::too_many_arguments)]
 fn incr_convolution_less_impl(
     comp: &mut LessComp,
@@ -859,7 +870,13 @@ fn incr_convolution_less_impl(
     );
 }
 
-/// Partial increment: [`incr_convolution_less_adv`].
+/// Partial increment: `incr_convolution_less_adv`.
+///
+/// `tstp` is the time step, `c` the target `C`, `a` the first operand `A`,
+/// `acc` the hermitian conjugate partner of `a`, `f` the optional time-
+/// dependent factor, `b` the second operand `B`, `bcc` the hermitian conjugate
+/// partner of `b`, `integ` the integrator (its order `k` is the quadrature
+/// order), `h` the real time step and `alpha` the prefactor of the increment.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_less_adv(
     tstp: i64,
@@ -876,7 +893,7 @@ pub fn incr_convolution_less_adv(
     incr_convolution_less_adv_impl(&mut c.less, tstp, a, acc, f, b, bcc, integ, h, alpha);
 }
 
-/// Partial slice-target increment: [`incr_convolution_less_adv`] with a
+/// Partial slice-target increment: `incr_convolution_less_adv` with a
 /// `GreenTimeStep` target.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn incr_convolution_less_adv_step(
@@ -894,8 +911,8 @@ pub(crate) fn incr_convolution_less_adv_step(
     incr_convolution_less_adv_impl(&mut c.less, tstp, a, acc, f, b, bcc, integ, h, alpha);
 }
 
-/// Shared body of [`incr_convolution_less_adv`] /
-/// [`incr_convolution_less_adv_step`].
+/// Shared body of `incr_convolution_less_adv` /
+/// `incr_convolution_less_adv_step`.
 #[allow(clippy::too_many_arguments)]
 fn incr_convolution_less_adv_impl(
     comp: &mut LessComp,
@@ -939,6 +956,12 @@ fn incr_convolution_less_adv_impl(
 
 /// Partial increment of the left-mixing/right-mixing term,
 /// `C^< += alpha * [A^⌉ * B^⌈]`.
+///
+/// `tstp` is the time step, `c` the target `C`, `a` the first operand `A`,
+/// `_acc` unused, `f` the optional time-dependent factor, `_b` unused, `bcc`
+/// the hermitian conjugate partner of `b`, `integ` the integrator (its order
+/// `k` is the quadrature order), `beta` the inverse temperature and `_h`
+/// unused.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_lmix_rmix(
     tstp: i64,
@@ -963,7 +986,7 @@ pub fn incr_convolution_lmix_rmix(
     incr_convolution_lmix_rmix_impl(&mut c.less, tstp, a, f, bcc, integ, beta, alpha);
 }
 
-/// Slice-target variant of [`incr_convolution_lmix_rmix`] with a
+/// Slice-target variant of `incr_convolution_lmix_rmix` with a
 /// `GreenTimeStep` target.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn incr_convolution_lmix_rmix_step(
@@ -989,8 +1012,8 @@ pub(crate) fn incr_convolution_lmix_rmix_step(
     incr_convolution_lmix_rmix_impl(&mut c.less, tstp, a, f, bcc, integ, beta, alpha);
 }
 
-/// Shared body of [`incr_convolution_lmix_rmix`] /
-/// [`incr_convolution_lmix_rmix_step`].
+/// Shared body of `incr_convolution_lmix_rmix` /
+/// `incr_convolution_lmix_rmix_step`.
 #[allow(clippy::too_many_arguments)]
 fn incr_convolution_lmix_rmix_impl(
     comp: &mut LessComp,
@@ -1019,7 +1042,14 @@ fn incr_convolution_lmix_rmix_impl(
     );
 }
 
-/// Partial increment: [`incr_convolution_ret_less`].
+/// Partial increment: `incr_convolution_ret_less`.
+///
+/// `tstp` is the time step, `c` the target `C`, `a` the first operand `A`,
+/// `acc` the hermitian conjugate partner of `a`, `f` the optional time-
+/// dependent factor, `b` the second operand `B`, `bcc` the hermitian conjugate
+/// partner of `b`, `integ` the integrator (its order `k` is the quadrature
+/// order), `_beta` unused, `h` the real time step and `alpha` the prefactor of
+/// the increment.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_ret_less(
     tstp: i64,
@@ -1057,13 +1087,18 @@ pub fn incr_convolution_ret_less(
     );
 }
 
-// ------------------------------------------------------------------
-// Scratch-buffer start-up kernels: the end-point solves accumulate into
-// a private row buffer instead of a stored Green's function.
-// ------------------------------------------------------------------
+// --- scratch-buffer start-up kernels ---
 
-/// Buffer-target variant of [`incr_convolution_lmix_rmix`]: for every
+// The end-point solves accumulate into a private row buffer instead of a
+// stored Green's function.
+
+/// Buffer-target variant of `incr_convolution_lmix_rmix`: for every
 /// `m` in `0..=tstp`, `buf[m] += alpha * [A^⌉ * B^⌈]`.
+///
+/// `a` is the first operand `A`, `f0` the Matsubara value of the factor, `bcc`
+/// the hermitian conjugate partner of `b`, `integ` the integrator (its order
+/// `k` is the quadrature order), `sign` the statistics (`Sign::Fermi` or
+/// `Sign::Bose`) and `beta` the inverse temperature.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_lmix_rmix_buf(
     buf: &mut [Vec<Complex>],
@@ -1091,7 +1126,8 @@ pub fn incr_lmix_rmix_buf(
         bcc.size2
     );
     check_conv_grids(&[("A", a), ("Bcc", bcc)]);
-    // the rows 0..=tstp are needed, each holding one (a.size1 x bcc.size1) block
+    // the rows 0..=tstp are needed, each holding one
+    // (a.size1 x bcc.size1) block
     assert!(
         buf.len() > tstp as usize,
         "incr_lmix_rmix_buf: the buffer needs the rows 0..={tstp}, got {}",
@@ -1307,7 +1343,7 @@ pub fn incr_lmix_rmix_buf(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`incr_lmix_rmix_buf`]: no adjoint block or
+/// Scalar (`d = 1`) variant of `incr_lmix_rmix_buf`: no adjoint block or
 /// product scratch is needed, the adjoint of a scalar is its conjugate.
 #[allow(clippy::too_many_arguments)]
 fn incr_lmix_rmix_buf_d1(
@@ -1351,8 +1387,14 @@ fn incr_lmix_rmix_buf_d1(
     }
 }
 
-/// Buffer-target variant of [`incr_convolution_less_adv`]:
+/// Buffer-target variant of `incr_convolution_less_adv`:
 /// `buf[m] += alpha * [Sigma^< * G^A](m, tstp)`.
+///
+/// `a` is the first operand `A`, `acc` the hermitian conjugate partner of `a`,
+/// `f` the optional time-dependent factor, `b` the second operand `B`, `bcc`
+/// the hermitian conjugate partner of `b`, `integ` the integrator (its order
+/// `k` is the quadrature order), `_beta` unused, `h` the real time step, `ws`
+/// the workspace and `diagcc` the start-up flag.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_less_adv_buf(
     buf: &mut [Vec<Complex>],
@@ -1451,6 +1493,9 @@ pub fn incr_less_adv_buf(
     }
 }
 
+/// Column kernel of the `A^{<} * f * B^{A}` term for a buffer target: adds
+/// `alpha` times the contribution of the column `j` (the block `b`) to every
+/// row of `buf`.
 #[allow(clippy::too_many_arguments)]
 fn conv_less_adv_col_buf(
     buf: &mut [Vec<Complex>],
@@ -1562,7 +1607,7 @@ fn conv_less_adv_col_buf(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`conv_less_adv_col_buf`].
+/// Scalar (`d = 1`) variant of `conv_less_adv_col_buf`.
 fn conv_less_adv_col_buf_d1(
     buf: &mut [Vec<Complex>],
     j: i64,
@@ -1596,7 +1641,9 @@ mod tests {
 
     use crate::types::Contour;
 
-    fn setup(nt: i64, ntau: i64) -> (Contour, ContourGreen, ContourGreen) {
+    /// A scalar contour, an object with distinct stored blocks, and its adjoint
+    /// partner.
+    fn scalar_contour_with_partner(nt: i64, ntau: i64) -> (Contour, ContourGreen, ContourGreen) {
         let c = Contour::new(nt, ntau, 1, 1, 1.0, 1.0);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         for i in 0..=nt {
@@ -1624,9 +1671,10 @@ mod tests {
         (c, g, acc)
     }
 
+    /// A vanishing `B` gives a vanishing convolution.
     #[test]
     fn zero_b_gives_zero() {
-        let (c, g, acc) = setup(6, 4);
+        let (c, g, acc) = scalar_contour_with_partner(6, 4);
         let zb = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let integ = Integrator::new(3);
         let mut cg = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -1648,9 +1696,10 @@ mod tests {
         }
     }
 
+    /// The kernel of the `A^R * f * B^<` term matches its analytic value.
     #[test]
     fn ret_less_kernel_exact() {
-        let (c, g, acc) = setup(8, 4);
+        let (c, g, acc) = scalar_contour_with_partner(8, 4);
         let integ = Integrator::new(3);
         let h = 0.1;
         let mut ws = ConvWorkspace::new(1, 1, 1, 1);
@@ -1680,9 +1729,10 @@ mod tests {
         }
     }
 
+    /// The kernel of the `A^< * f * B^A` term matches its analytic value.
     #[test]
     fn less_adv_kernel_exact() {
-        let (c, g, acc) = setup(8, 4);
+        let (c, g, acc) = scalar_contour_with_partner(8, 4);
         let integ = Integrator::new(3);
         let h = 0.1;
         let mut ws = ConvWorkspace::new(1, 1, 1, 1);
@@ -1714,9 +1764,10 @@ mod tests {
         }
     }
 
+    /// The kernel of the `A^mix * f * B^rmix` term matches its analytic value.
     #[test]
     fn lmix_rmix_kernel_exact() {
-        let (c, g, _acc) = setup(4, 20);
+        let (c, g, _acc) = scalar_contour_with_partner(4, 20);
         let integ = Integrator::new(3);
         let beta = 1.0;
         let dtau = beta / 20.0;

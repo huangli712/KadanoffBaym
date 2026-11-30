@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/lmix.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : left-mixing convolution kernels
+//
 
 //!
 //! ### *Convolution* : ``G^{⌉}`` *Component*
@@ -108,10 +111,15 @@ use crate::convolution::check::{check_conv_grids, check_conv_shapes, check_partn
 use crate::linalg::{mul_acc, mul_acc_c, mul_acc_c2_u, mul_acc_c4_u, mul_acc_cd};
 use crate::types::adjoint_block_into;
 
-/// The `C_1` part: accumulate `s * [A^R * f * B^⌉](t_n, tau_m)` into
-/// the lmix row `n`.
+/// The `C_1` part: accumulate `s * [A^R * f * B^⌉](t_n, tau_m)` into the lmix
+/// row `n`. A test-support export, exercised directly by the integration tests.
+///
+/// `tgt` is the target component, `a` the first operand `A`, `acc` the
+/// hermitian conjugate partner of `a`, `b` the second operand `B`, `integ` the
+/// integrator (its order `k` is the quadrature order), `ws` the workspace and
+/// `ms` the imaginary time range.
 #[allow(clippy::too_many_arguments)]
-#[doc(hidden)] // test-support export: exercised directly by the integration tests
+#[doc(hidden)]
 pub fn conv_ret_lmix_kernel(
     tgt: &mut LmixComp,
     row: i64,
@@ -254,9 +262,14 @@ fn conv_lmix_row_acc(
     }
 }
 
-/// Evaluate the `C_2 + C_3` parts into the lmix row `n` of `c`.
+/// Evaluate the `C_2 + C_3` parts into the lmix row `n` of `c`. A test-support
+/// export, exercised directly by the integration tests.
+///
+/// `a` is the first operand `A`, `b` the second operand `B`, `integ` the
+/// integrator (its order `k` is the quadrature order), `beta` the inverse
+/// temperature and `sign` the statistics (`Sign::Fermi` or `Sign::Bose`).
 #[allow(clippy::too_many_arguments)]
-#[doc(hidden)] // test-support export: exercised directly by the integration tests
+#[doc(hidden)]
 pub fn conv_lmix_mat(
     n: i64,
     c: &mut LmixComp,
@@ -316,9 +329,10 @@ pub(crate) fn conv_lmix_mat_loop(
     ms: (i64, i64),
 ) {
     let k = integ.k;
-    let ntau = a.ntau as i64; // Rust max tau index (N)
+    let ntau = a.ntau as i64; // the last tau index (N)
     let (s1, s2a) = (a.size1, a.size2);
-    // bt holds the (ntau + 1) contiguous (s2a x s2b) blocks
+    // bt holds the (ntau + 1) contiguous
+    // (s2a x s2b) blocks
     let nelb = bt.len() / (a.ntau + 1);
     let s2b = nelb.checked_div(s2a).unwrap_or(0);
     if s1 == 1 && s2a == 1 && s2b == 1 {
@@ -494,7 +508,7 @@ pub(crate) fn conv_lmix_mat_loop(
 }
 
 /// Square `D x D` block (`D = 2` or `4`, `N = D * D`) variant of
-/// [`conv_lmix_mat_loop`]:
+/// `conv_lmix_mat_loop`:
 /// the two former inlined size specializations in one body.
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
@@ -509,8 +523,9 @@ fn conv_lmix_mat_loop_d<const D: usize, const N: usize>(
     ms: (i64, i64),
 ) {
     let k = integ.k;
-    let ntau = a.ntau as i64; // Rust max tau index (N)
-                              // bt holds the (ntau + 1) contiguous (s2a x s2b) blocks
+    let ntau = a.ntau as i64; // the last tau index (N)
+    // bt holds the (ntau + 1) contiguous
+    // (s2a x s2b) blocks
     let nelb = bt.len() / (a.ntau + 1);
     // d = 2/4 specializations (see mul_acc_c2/c4)
     let pref = sign.as_i64() as f64 * s;
@@ -660,8 +675,8 @@ fn conv_lmix_mat_loop_d<const D: usize, const N: usize>(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`conv_lmix_mat_loop`]: dispatches to
-/// [`conv_lmix_mat_loop_d1_real`] when `s` is real and otherwise keeps
+/// Scalar (`d = 1`) variant of `conv_lmix_mat_loop`: dispatches to
+/// `conv_lmix_mat_loop_d1_real` when `s` is real and otherwise keeps
 /// the complex-scalar loop.
 #[allow(clippy::too_many_arguments)]
 fn conv_lmix_mat_loop_d1(
@@ -802,7 +817,7 @@ fn conv_lmix_mat_loop_d1(
     }
 }
 
-/// Real-scalar (`d = 1`, real `s`) variant of [`conv_lmix_mat_loop`].
+/// Real-scalar (`d = 1`, real `s`) variant of `conv_lmix_mat_loop`.
 ///
 /// Loop form tuned by instruction-level measurement: the `A^⌉(t_n, ·)`
 /// row is addressed through one hoisted base offset, and the five-case
@@ -945,6 +960,11 @@ fn conv_lmix_mat_loop_d1_real(
 
 /// Increment the lmix row `tstp` of `C` by `alpha * [A * f * B]^⌉`: the
 /// real-time part uses `f(t'')`, the imaginary-time part uses `f(0^-)`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `_bcc` unused, `integ`
+/// the integrator (its order `k` is the quadrature order), `beta` the inverse
+/// temperature and `h` the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_lmix(
     tstp: i64,
@@ -997,7 +1017,7 @@ pub(crate) fn incr_convolution_lmix_step(
     incr_convolution_lmix_impl(c, 0, tstp, a, acc, f, b, integ, beta, h, alpha, ws);
 }
 
-/// Shared body of [`incr_convolution_lmix`] and [`incr_convolution_lmix_step`]:
+/// Shared body of `incr_convolution_lmix` and `incr_convolution_lmix_step`:
 /// row `nrow` of `comp` receives the increment (the single-row target
 /// always uses row 0). `ws = None` builds a fresh workspace.
 #[allow(clippy::too_many_arguments)]
@@ -1099,6 +1119,7 @@ mod tests {
 
     use crate::types::Contour;
 
+    /// The kernel of the `C_1` part matches its analytic value.
     #[test]
     fn ret_lmix_kernel_exact() {
         // A^R = 1, B^⌉ = 1: C_1(t_n, tau) = Int_0^{t_n} 1 = n h
@@ -1152,6 +1173,7 @@ mod tests {
         }
     }
 
+    /// The kernel of the `C_2 + C_3` parts matches its analytic value.
     #[test]
     fn lmix_mat_kernel_exact() {
         // A^⌉ = 1, B^M = 1: C_23(tau) = xi * tau + (beta - tau)

@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/incr.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : incremental convolution driver
+//
 
 //!
 //! *Remarks* : *Incremental Convolution*
@@ -19,8 +22,8 @@
 //! integrals involve all the earlier time steps. If the contour function `f`
 //! is `None`, then `f = 1`.
 //!
-//! The real-time components are calculated by the same private kernels as
-//! those used in [`crate::convolution::convolution_timestep`].
+//! The real-time components are calculated by the same kernels as those of the
+//! single time-step driver of the full convolution.
 //!
 
 use crate::complex::Complex;
@@ -38,7 +41,14 @@ use crate::convolution::{incr_convolution_ret, incr_convolution_ret_step};
 
 /// Increment `C` at time step `tstp` by `alpha * [A * f * B]`.
 /// If `tstp == MATSUBARA`, only the Matsubara component is changed.
-/// Otherwise the retarded, left-mixing, and lesser components at `tstp` are changed.
+/// Otherwise the retarded, left-mixing, and lesser components at `tstp` are
+/// changed.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order), `beta` the inverse temperature and `h` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution(
     tstp: i64,
@@ -66,7 +76,14 @@ pub fn incr_convolution(
     }
 }
 
-/// [`incr_convolution`] with a `GreenTimeStep` target.
+/// `incr_convolution` with a `GreenTimeStep` target.
+///
+/// `tstp` is the time step, `c` the target `C`, `acc` the hermitian conjugate
+/// partner of `a`, `f` the optional time-dependent factor, `b` the second
+/// operand `B`, `bcc` the hermitian conjugate partner of `b`, `integ` the
+/// integrator (its order `k` is the quadrature order), `beta` the inverse
+/// temperature, `h` the real time step and `alpha` the prefactor of the
+/// increment.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_step(
     tstp: i64,
@@ -118,20 +135,22 @@ mod tests {
     use crate::equilibrium::from_ham;
     use crate::storage::timestep_at;
 
-    fn free(nt: i64, ntau: i64, beta: f64, h: f64) -> (Contour, ContourGreen) {
+    /// A free scalar Green's function on the given grid.
+    fn free_green(nt: i64, ntau: i64, beta: f64, h: f64) -> (Contour, ContourGreen) {
         let c = Contour::new(nt, ntau, 1, 1, nt as f64 * h, beta);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         from_ham(&mut g, 0.0, &DenseMat::zeros(1), beta, h);
         (c, g)
     }
 
+    /// The incremental convolution equals the full convolution.
     #[test]
     fn incr_equals_full_convolution() {
         // accumulating incr over every time step (on a zero target) must
         // reproduce the plain convolution in all four components
         let (nt, ntau) = (6i64, 20i64);
         let (beta, h) = (2.0, 0.05);
-        let (c, g) = free(nt, ntau, beta, h);
+        let (c, g) = free_green(nt, ntau, beta, h);
         let integ = Integrator::new(3);
         let mut ci = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         incr_convolution(
@@ -184,11 +203,13 @@ mod tests {
         }
     }
 
+    /// The single-time-step target equals the time step of the full-object
+    /// target.
     #[test]
     fn step_target_matches_green_target() {
         let (nt, ntau) = (5i64, 10i64);
         let (beta, h) = (1.0, 0.1);
-        let (c, g) = free(nt, ntau, beta, h);
+        let (c, g) = free_green(nt, ntau, beta, h);
         let integ = Integrator::new(2);
         let mut ci = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         incr_convolution(

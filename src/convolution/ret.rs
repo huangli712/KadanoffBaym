@@ -512,6 +512,12 @@ fn incr_convolution_ret_impl(
     assert!(tstp >= 0);
     assert!(h > 0.0);
     check_conv_args((comp.size1, comp.size2), a, acc, f, b, bcc);
+    assert!(
+        tstp <= comp.nt as i64 && tstp <= a.nt as i64,
+        "incr_convolution_ret: tstp {tstp} beyond the last time step (target {}, operands {})",
+        comp.nt,
+        a.nt
+    );
     let mut ws = ConvWorkspace::new(a.size1, a.size2, b.size1, b.size2);
     let fop = match f {
         Some(cf) => FOp::Cf(cf),
