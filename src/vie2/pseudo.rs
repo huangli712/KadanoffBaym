@@ -1,14 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/pseudo.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : pseudo-particle Volterra integral equation
+//
 
 //!
 //! *Remarks* : *Pseudo-Particle Volterra Integral Equation*
 //!
 //! The pseudo-particle VIE2 reads ``(1 + F) \ast G = Q``, where the
-//! convolution is the pseudo-particle one (see `crate::convolution::pseudo`).
+//! convolution is the pseudo-particle one.
 //!
-//! * Matsubara component. It is a causal Volterra equation,
+//! **Matsubara component**. It is a causal Volterra equation,
 //!
 //! ```math
 //! \begin{equation}
@@ -17,22 +20,22 @@
 //! \end{equation}
 //! ```
 //!
-//! **Left-mixing component in the start-up time steps.** Let
+//! **Left-mixing component** in the start-up time steps. Let
 //! ``X(l) = G^{\rceil}(t,\beta - l)``. Then
 //!
 //! ```math
 //! \begin{equation}
 //! X(l) = Q^{\rceil}(t,\beta - l)
 //!      - \int^{l}_{0} d\bar{l} X(\bar{l}) F^{cc,M}(l - \bar{l})
-//!      - \int^{t}_{0} d\bar{t} G^{>}(t,\bar{t}) F^{cc,\rceil}(\bar{t},\beta - l),
+//!      - \int^{t}_{0} d\bar{t} G^{>}(t,\bar{t})
+//!        F^{cc,\rceil}(\bar{t},\beta - l),
 //! \end{equation}
 //! ```
 //!
 //! with ``X(0) = \xi G^{>}(t,0)``.
 //!
-//! The greater (stored as `ret`) and lesser components in the start-up
-//! time steps are solved by the standard VIE2 kernels, see
-//! `crate::vie2::start`.
+//! The greater (stored as `ret`) and lesser components in the start-up time
+//! steps are solved by the standard VIE2 start-up kernels.
 //!
 //! For the later time steps (`tstp ≥ k + 2`), all the components are
 //! obtained by the incremental convolutions (the unknown components at the
@@ -61,6 +64,11 @@ use crate::vie2::start::{vie2_start_less, vie2_start_ret};
 
 /// Solve the pseudo-particle VIE2 at the Matsubara axis and at all the
 /// real time steps.
+///
+/// `g` is the Green's function solved for, `f` the kernel `F`, `fcc` the
+/// hermitian conjugate partner of `f`, `q` the source term `Q`, `integ` the
+/// integrator (its order `k` is the solver order), `beta` the inverse
+/// temperature and `hstep` the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_vie2(
     g: &mut PseudoGreen,
@@ -92,6 +100,11 @@ pub fn pseudo_vie2(
 }
 
 /// Solve the Matsubara component of the pseudo-particle VIE2.
+///
+/// `g` is the Green's function solved for, `f` the kernel `F`, `fcc` the
+/// hermitian conjugate partner of `f`, `q` the source term `Q`, `integ` the
+/// integrator (its order `k` is the solver order) and `beta` the inverse
+/// temperature.
 pub fn pseudo_vie2_mat(
     g: &mut PseudoGreen,
     f: &PseudoGreen,
@@ -110,6 +123,11 @@ pub fn pseudo_vie2_mat(
 }
 
 /// Solve the pseudo-particle VIE2 at the first `k + 1` real time steps.
+///
+/// `g` is the Green's function solved for, `f` the kernel `F`, `fcc` the
+/// hermitian conjugate partner of `f`, `q` the source term `Q`, `integ` the
+/// integrator (its order `k` is the solver order), `beta` the inverse
+/// temperature and `hstep` the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_vie2_start(
     g: &mut PseudoGreen,
@@ -136,8 +154,13 @@ pub fn pseudo_vie2_start(
 }
 
 /// Solve the pseudo-particle VIE2 at time step `tstp >= k + 2`. Pass one
-/// [`PseudoVie2Workspace`] built before the time-step loop to reuse the
+/// `PseudoVie2Workspace` built before the time-step loop to reuse the
 /// scratch buffers; `None` builds a fresh workspace for the call.
+///
+/// `g` is the Green's function solved for, `f` the kernel `F`, `fcc` the
+/// hermitian conjugate partner of `f`, `q` the source term `Q`, `integ` the
+/// integrator (its order `k` is the solver order), `beta` the inverse
+/// temperature, `hstep` the real time step and `pws` the workspace.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_vie2_timestep(
     tstp: i64,

@@ -1,9 +1,10 @@
-// Project : KadanoffBaym
-// File    : src/vie2/timestep.rs
-// Purpose : time stepping of the real time VIE2 components: the
-//           per-component kernels (the public drivers live in full.rs)
 //
-// All time indices are 0-based real times.
+// Project : SuDi (苏堤)
+// File    : src/vie2/timestep.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : time stepping of the real time VIE2 components: the
+//           per-component kernels
+//
 
 use crate::complex::Complex;
 use crate::convolution::FOp;
@@ -26,6 +27,11 @@ use crate::vie2::check::check_vie2;
 /// Time stepping of the retarded component: the right action equation
 /// `G^R + G^R * K^R = Q^R` with the kernel `K = Fcc` and its partner
 /// `Kcc = F`.
+///
+/// `tstp` is the time step, `g` the Green's function solved for, `kk` the
+/// kernel `K`, `kcc` the hermitian conjugate partner of `kk`, `q` the source
+/// term `Q`, `hstep` the real time step and `integ` the integrator (its order
+/// `k` is the solver order).
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_timestep_ret(
     tstp: i64,
@@ -40,7 +46,7 @@ pub fn vie2_timestep_ret(
     vie2_timestep_ret_ws(tstp, g, kk, kcc, q, hstep, integ, &mut ws);
 }
 
-/// Workspace-reusing core of [`vie2_timestep_ret`].
+/// Workspace-reusing core of `vie2_timestep_ret`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vie2_timestep_ret_ws(
     tstp: i64,
@@ -312,6 +318,11 @@ pub(crate) fn vie2_timestep_ret_ws(
 /// first so that its old values do not enter the source term, then
 /// `[1 + h Omega_{n0} F^R(n,n)] G^rangle(n, tau) = Q^rangle - [F*G]^rangle`
 /// is solved for the whole imaginary-time row.
+///
+/// `tstp` is the time step, `g` the Green's function solved for, `f` the kernel
+/// `F`, `fcc` the hermitian conjugate partner of `f`, `q` the source term `Q`,
+/// `beta` the inverse temperature, `hstep` the real time step and `integ` the
+/// integrator (its order `k` is the solver order).
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_timestep_lmix(
     tstp: i64,
@@ -327,7 +338,7 @@ pub fn vie2_timestep_lmix(
     vie2_timestep_lmix_ws(tstp, g, f, fcc, q, beta, hstep, integ, &mut ws);
 }
 
-/// Workspace-reusing core of [`vie2_timestep_lmix`].
+/// Workspace-reusing core of `vie2_timestep_lmix`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vie2_timestep_lmix_ws(
     tstp: i64,
@@ -412,6 +423,11 @@ pub(crate) fn vie2_timestep_lmix_ws(
 /// `G^{<}(n, j) = -G^{<}(j, n)^dagger` for `j < n`; the diagonal block
 /// `G^{<}(n, n)` is stored as it is solved (it is anti-hermitian only up
 /// to the discretization error).
+///
+/// `tstp` is the time step, `g` the Green's function solved for, `f` the kernel
+/// `F`, `fcc` the hermitian conjugate partner of `f`, `q` the source term `Q`,
+/// `beta` the inverse temperature, `hstep` the real time step and `integ` the
+/// integrator (its order `k` is the solver order).
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_timestep_less(
     tstp: i64,
@@ -427,7 +443,7 @@ pub fn vie2_timestep_less(
     vie2_timestep_less_ws(tstp, g, f, fcc, q, beta, hstep, integ, &mut ws);
 }
 
-/// Workspace-reusing core of [`vie2_timestep_less`].
+/// Workspace-reusing core of `vie2_timestep_less`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn vie2_timestep_less_ws(
     tstp: i64,

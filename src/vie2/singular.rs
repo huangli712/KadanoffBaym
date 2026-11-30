@@ -1,21 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/singular.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : VIE2 with a singular kernel term
 //
-// With `F(t,t') + F_delta(t) delta_C(t,t')` and
-// `Q(t,t') + Q_delta(t) delta_C(t,t')`, the singular part of the
-// solution is `G_delta = D^{-1} Q_delta` with `D = 1 + F_delta`, and
-// the regular part satisfies the ordinary VIE2 with the transformed
-// `F' = D^{-1} F`, `F'^{cc} = F^{cc} D^{-1}`, and
-// `Q' = D^{-1} [Q - F G_delta]`. Only the changed time steps are
-// re-transformed in the reusable workspace.
 
 //!
 //! *Remarks* : *VIE2 With Singular Kernel*
 //!
-//! Let the kernel contain a singular term, ``F(t,t') + F_{\delta}(t)
-//! \delta_{\mathcal{C}}(t,t')``, and the source term ``Q(t,t') +
-//! Q_{\delta}(t)\delta_{\mathcal{C}}(t,t')``. Let ``D(t) = 1 + F_{\delta}(t)``.
+//! Let the kernel contain the singular term
+//! ``F_{\delta}(t) \delta_{\mathcal{C}}(t,t')`` and the source term the
+//! singular term ``Q_{\delta}(t)\delta_{\mathcal{C}}(t,t')``. Let
+//! ``D(t) = 1 + F_{\delta}(t)``.
 //! The singular part of the solution is ``G_{\delta} = D^{-1} Q_{\delta}``,
 //! and the regular part satisfies the ordinary VIE2 with
 //!
@@ -29,17 +25,17 @@
 //! Only the data at time step `i` of ``F'``, ``F'^{cc}``, and ``Q'`` are
 //! needed to transform time step `i`, together with ``D^{-1}`` and
 //! ``G_{\delta}`` at the time steps ``\le i`` and at the Matsubara axis.
-//! Hence the transformed functions are kept in a reusable workspace
-//! (`Vie2SingularWorkspace`), and each call transforms only the time steps which
-//! may have changed:
+//! Hence the transformed functions are kept in a reusable workspace, and each
+//! call transforms only the time steps which may have changed:
 //!
-//! * `tstp = 0` -> The Matsubara axis.
+//! * `tstp <= k` (the start-up) -> The Matsubara axis and the time steps
+//!   `0, ⋯, k + 1`.
 //!
-//! * `1 ≤ tstp ≤ k + 1` -> The Matsubara axis and the time steps
-//!   `1, ⋯, k + 1` (all of them are involved in the start-up).
+//! * `tstp > k` -> The time step `tstp`, and the earlier time steps which
+//!   have not been transformed yet.
 //!
-//! * `tstp ≥ k + 2` -> The time step `tstp`, and the earlier time steps
-//!   which have not been transformed yet.
+//! After a change of the input objects, the Matsubara axis and the time
+//! steps `0, ⋯, n₂` are transformed again.
 //!
 //! The time steps after the current one are invalidated. The arithmetic per
 //! time step is the same as a full re-transformation of the time steps
@@ -60,7 +56,7 @@ use crate::storage::timestep_at;
 use crate::vie2::check::check_vie2;
 use crate::vie2::vie2_timestep;
 
-/// Reusable workspace of [`vie2_timestep_singular`]: it keeps the transformed
+/// Reusable workspace of `vie2_timestep_singular`: it keeps the transformed
 /// kernel and source term at the time steps up to `ndone` (`-1` for none)
 /// together with `D^{-1}` and the identity of the input objects.
 ///
@@ -126,6 +122,12 @@ impl Vie2SingularWorkspace {
 /// The singular part of the solution is written into `gsing` at the time
 /// steps which are transformed in this call. `fsing` must be hermitian.
 /// For time stepping pass the same workspace `ws` to all the calls.
+///
+/// `g` is the Green's function solved for, `f` the kernel `F`, `fcc` the
+/// hermitian conjugate partner of `f`, `q` the source term `Q`, `qsing` the
+/// singular source term, `integ` the integrator (its order `k` is the solver
+/// order), `beta` the inverse temperature, `h` the real time step and `method`
+/// the Matsubara solver.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_timestep_singular(
     tstp: i64,

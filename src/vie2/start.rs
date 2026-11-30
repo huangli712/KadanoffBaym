@@ -1,9 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/start.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : start-up of the real time VIE2 components at the first
 //           k + 1 time steps and the zeroth order bootstrap
 //
-// All time indices are 0-based real times.
 
 use crate::complex::Complex;
 use crate::convolution::{ConvWorkspace, FOp};
@@ -21,6 +22,10 @@ use crate::vie2::timestep::vie2_less_core;
 
 /// Solve the VIE2 for the first `k + 1` real time steps; the Matsubara
 /// component of `g` must be known.
+///
+/// `f` is the kernel `F`, `fcc` the hermitian conjugate partner of `f`, `q` the
+/// source term `Q`, `solve_order` the solver order `k`, `beta` the inverse
+/// temperature and `h` the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_start(
     g: &mut ContourGreen,
