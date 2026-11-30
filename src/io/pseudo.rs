@@ -174,7 +174,7 @@ mod tests {
     }
 
     /// Fill all the stored blocks with random numbers.
-    fn ps_fill_random(g: &mut PseudoGreen, state: &mut u64) {
+    fn fill_pseudo_randomly(g: &mut PseudoGreen, state: &mut u64) {
         let (nt, ntau) = (g.nt as i64, g.ntau as i64);
         let b = g.size1 * g.size2;
         for m in 0..=ntau {
@@ -226,7 +226,7 @@ mod tests {
         let cc = Contour::new(5, 6, 2, 2, 0.5, 2.0);
         let mut state = 13u64;
         let mut a = PseudoGreen::new(&cc, Sign::Bose, Complex::ZERO);
-        ps_fill_random(&mut a, &mut state);
+        fill_pseudo_randomly(&mut a, &mut state);
         let text = pseudo_green_to_string(&a);
         assert!(text.lines().next().unwrap().contains("Pseudo"));
         let mut b = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
