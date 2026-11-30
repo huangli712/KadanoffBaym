@@ -1,9 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/ret.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : retarded convolution kernels
+//
 
-//!
-//! ### *Convolution* : ``G^{R}`` *Component*
 //!
 //! *Remarks* : *Retarded Convolution*
 //!
@@ -190,7 +191,7 @@ fn conv_ret_kernel(
 }
 
 /// Fixed-size (`D x D`) form of the `n >= k` branch of
-/// [`conv_ret_kernel`] (see `mul_acc_c2` / `mul_acc_c4`).
+/// `conv_ret_kernel` (see `mul_acc_c2` / `mul_acc_c4`).
 #[allow(clippy::too_many_arguments)]
 fn conv_ret_kernel_d<const D: usize, const N: usize>(
     tgt: &mut RetComp,
@@ -254,7 +255,7 @@ fn conv_ret_kernel_d<const D: usize, const N: usize>(
     }
 }
 
-/// Scalar (`d = 1`) variant of [`conv_ret_kernel`] for `n >= k`.
+/// Scalar (`d = 1`) variant of `conv_ret_kernel` for `n >= k`.
 ///
 /// The inner loops walk the contiguous triangle rows with running
 /// offsets (cursor stepping) instead of re-deriving the block offset
@@ -456,6 +457,11 @@ pub(crate) fn conv_ret_row(
 }
 
 /// Increment the retarded row `tstp` of `C` by `alpha * [A * f * B]^R`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order) and `h` the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn incr_convolution_ret(
     tstp: i64,
@@ -472,7 +478,7 @@ pub fn incr_convolution_ret(
     incr_convolution_ret_impl(&mut c.ret, tstp, a, acc, f, b, bcc, integ, h, alpha);
 }
 
-/// [`incr_convolution_ret`] with a `GreenTimeStep` target.
+/// `incr_convolution_ret` with a `GreenTimeStep` target.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn incr_convolution_ret_step(
     tstp: i64,
@@ -533,10 +539,10 @@ mod tests {
 
     use crate::types::{Contour, Sign};
 
-    /// [`conv_ret_row`] with an optional time-dependent `f_t` (one block
+    /// `conv_ret_row` with an optional time-dependent `f_t` (one block
     /// per time step); test helper.
     #[allow(clippy::too_many_arguments)]
-    fn conv_ret(
+    fn conv_ret_row_with_f(
         n: i64,
         c: &mut ContourGreen,
         a: &ContourGreen,
@@ -559,6 +565,8 @@ mod tests {
         );
     }
 
+    /// The hermitian conjugate partner of `g`, stored in the triangle that `g`
+    /// does not store.
     fn dagger_partner(g: &ContourGreen) -> ContourGreen {
         // G-dagger partner: (G‡)^R(i,j) = -G^R(i,j) in the stored
         // triangle (tilde anti-hermiticity)
@@ -572,6 +580,7 @@ mod tests {
         acc
     }
 
+    /// The retarded kernel of a constant matches its analytic value.
     #[test]
     fn constant_retarded_kernel_exact() {
         // A^R = B^R = 1 (constant): C^R(t_n, t_m) = Int_{t_m}^{t_n} = (n-m) h.
@@ -617,6 +626,7 @@ mod tests {
         }
     }
 
+    /// A constant `f = 2` doubles the kernel result.
     #[test]
     fn f_t_weight_doubles_kernel() {
         // f(t) = 2 constant: C = 2 * (n-m) h
@@ -635,7 +645,7 @@ mod tests {
         let h = 0.1;
         let mut cgreen = ContourGreen::new(&c0, Sign::Fermi, Complex::ZERO);
         let acc = dagger_partner(&g);
-        conv_ret(
+        conv_ret_row_with_f(
             5,
             &mut cgreen,
             &g,

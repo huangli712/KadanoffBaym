@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/workspace.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : shared convolution workspace and block helpers
+//
 
 //!
 //! *Remarks* : *Block-Target Kernels*
@@ -31,6 +34,7 @@ use crate::linalg::mul_acc;
 /// The optional middle function `f` of the convolution kernels.
 #[derive(Clone, Copy)]
 pub enum FOp<'a> {
+    /// No middle function.
     None,
 
     /// One block per time step.
@@ -42,11 +46,14 @@ pub enum FOp<'a> {
 
 /// Workspace for the private convolution kernels: `a_times_f` stores
 /// `A f_j`, `f_times_b` stores `f_j B`, and `fbm` stores `f_0 B^M(tau_m)`
-/// for all imaginary time points. The two scratch matrices are
-/// reallocated on the first use with larger blocks, so the sizes passed to
-/// [`ConvWorkspace::new`] are initial sizes only.
+/// for all imaginary time points. The two scratch matrices are reallocated on
+/// the first use with larger blocks, so the sizes passed to the constructor are
+/// initial sizes only.
 pub struct ConvWorkspace {
+    /// The scratch matrix of the product `A f_j`.
     a_times_f: DenseMat,
+
+    /// The scratch matrix of the product `f_j B`.
     f_times_b: DenseMat,
 
     /// Cached `f_0 * B^M(tau_m)` blocks, flat and contiguous, used by the
@@ -61,6 +68,8 @@ pub struct ConvWorkspace {
 }
 
 impl ConvWorkspace {
+    /// Constructor with the initial block sizes `(s1a, s2a, s1b, s2b)` of the
+    /// scratch matrices.
     pub fn new(s1a: usize, s2a: usize, s1b: usize, s2b: usize) -> Self {
         Self {
             a_times_f: DenseMat::zeros_shape(s1a, s1b),
