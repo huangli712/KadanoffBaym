@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/math/dos.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : densities of states
+//
 
 use std::f64::consts::PI;
 
@@ -9,14 +12,21 @@ use std::f64::consts::PI;
 /// normalized to 1, zero outside `[lo, hi]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BetheDos {
+    /// Lower edge of the band.
     pub lo: f64,
+
+    /// Upper edge of the band.
     pub hi: f64,
+
+    /// Half the half-bandwidth, `(hi - lo) / 4`.
     pub v: f64,
+
+    /// Center of the band, `(lo + hi) / 2`.
     pub e0: f64,
 }
 
 impl BetheDos {
-    /// Default constructor (semicircle on `[-2, 2]`).
+    /// Semicircular density of states on `[lo, hi]`; panics unless `lo < hi`.
     pub fn new(lo: f64, hi: f64) -> BetheDos {
         assert!(lo < hi, "BetheDos: lo must be smaller than hi");
         BetheDos {
@@ -36,6 +46,7 @@ impl BetheDos {
 }
 
 impl Default for BetheDos {
+    /// The semicircle on `[-2, 2]`.
     fn default() -> Self {
         BetheDos::new(-2.0, 2.0)
     }
@@ -44,13 +55,21 @@ impl Default for BetheDos {
 /// Gaussian density of states, window `[mu - 6 sigma, mu + 6 sigma]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GaussianDos {
+    /// Lower end of the window, `mu - 6 sigma`.
     pub lo: f64,
+
+    /// Upper end of the window, `mu + 6 sigma`.
     pub hi: f64,
+
+    /// Center of the Gaussian.
     pub mu: f64,
+
+    /// Width of the Gaussian.
     pub sigma: f64,
 }
 
 impl GaussianDos {
+    /// A Gaussian of width `sigma` centered at `mu`; panics unless `sigma > 0`.
     pub fn new(mu: f64, sigma: f64) -> GaussianDos {
         assert!(sigma > 0.0, "GaussianDos: sigma must be positive");
         GaussianDos {
@@ -69,6 +88,7 @@ impl GaussianDos {
 }
 
 impl Default for GaussianDos {
+    /// The standard normal distribution.
     fn default() -> Self {
         GaussianDos::new(0.0, 1.0)
     }
@@ -79,12 +99,19 @@ impl Default for GaussianDos {
 /// `[-20 omegac, 20 omegac]` (function itself not truncated).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OhmicSymDos {
+    /// Lower end of the window, `-20 omegac`.
     pub lo: f64,
+
+    /// Upper end of the window, `20 omegac`.
     pub hi: f64,
+
+    /// Characteristic frequency.
     pub omegac: f64,
 }
 
 impl OhmicSymDos {
+    /// The ohmic spectrum with the characteristic frequency `omegac`; panics
+    /// unless `omegac > 0`.
     pub fn new(omegac: f64) -> OhmicSymDos {
         assert!(omegac > 0.0, "OhmicSymDos: omegac must be positive");
         OhmicSymDos {
@@ -109,6 +136,7 @@ impl OhmicSymDos {
 }
 
 impl Default for OhmicSymDos {
+    /// The ohmic spectrum with `omegac = 1`.
     fn default() -> Self {
         OhmicSymDos::new(1.0)
     }
@@ -118,6 +146,8 @@ impl Default for OhmicSymDos {
 mod tests {
     use super::*;
 
+    /// The Bethe density of states is normalized, vanishes outside the band and
+    /// peaks at `1 / pi`.
     #[test]
     fn bethe_normalized_and_window() {
         let d = BetheDos::default();
@@ -135,6 +165,8 @@ mod tests {
         assert!((sum - 1.0).abs() < 1e-4, "sum = {sum}");
     }
 
+    /// The Gaussian density of states peaks at `1 / sqrt(2 pi)`, has the window
+    /// `[-6, 6]` and is symmetric.
     #[test]
     fn gaussian_peak_and_window() {
         let d = GaussianDos::default();
@@ -145,6 +177,7 @@ mod tests {
         assert!((d.at(0.7) - d.at(-0.7)).abs() < 1e-15);
     }
 
+    /// The ohmic spectrum is antisymmetric and follows its formula.
     #[test]
     fn ohmic_sym_is_antisymmetric() {
         let d = OhmicSymDos::new(2.0);

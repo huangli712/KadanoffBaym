@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/math/bose.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Bose-Einstein distribution functions
+//
 
 //!
 //! *Remarks* : *Distribution Functions*
@@ -35,7 +38,8 @@
 //!
 //! ```math
 //! \begin{equation}
-//! b_2(\beta,\tau,\omega) = \frac{e^{(\tau-\beta)\omega}}{ 1 - e^{-\beta\omega}},
+//! b_2(\beta,\tau,\omega) = \frac{e^{(\tau-\beta)\omega}}
+//!     { 1 - e^{-\beta\omega}},
 //! \end{equation}
 //! ```
 //!
@@ -83,6 +87,8 @@ pub(crate) fn bose_tau(beta: f64, tau: f64, omega: f64) -> f64 {
 mod tests {
     use super::*;
 
+    /// The Bose function: the negative-argument reflection, the tiny-argument
+    /// limit, the large-argument limit and the direct formula.
     #[test]
     fn basic_values_and_branches() {
         // negative argument reflection: b(β,-ω) = -1 - b(β,ω)
@@ -97,6 +103,8 @@ mod tests {
         assert!((b1 - 1.0 / ((0.6f64).exp() - 1.0)).abs() < 1e-16);
     }
 
+    /// Both branches of the extended Bose function equal the direct formula and
+    /// stay finite for huge arguments.
     #[test]
     fn extended_branch_matches_product() {
         let (beta, tau) = (5.0, 1.3);
