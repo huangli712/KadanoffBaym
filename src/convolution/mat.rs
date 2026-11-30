@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Matsubara convolution kernels
+//
 
 //!
 //! *Remarks* : *Matsubara Convolution*
@@ -75,6 +78,27 @@
 //! We also associate fermions (bosons) with the negative (positive) sign
 //! ``\xi \equiv -1`` (``\xi \equiv 1``).
 //!
+//! *Remarks* : *Matsubara Integral 1*
+//!
+//! The Matsubara integral 1 reads:
+//!
+//! ```math
+//! \begin{equation}
+//! C(\tau) = \int^{\beta}_0 d\tau'\ A(\tau - \tau') B(\tau').
+//! \end{equation}
+//! ```
+//!
+//! The objects `A`, `B`, and `C` are of type Matsubara Green's function,
+//! i.e., Matsubara component of contour-ordered Green's function. They are
+//! anti-periodic, i.e.,
+//!
+//! ```math
+//! \begin{equation}
+//! A(\beta - \tau) = -A(-\tau),
+//! \end{equation}
+//! ```
+//! for ``0 \le \tau \le \beta``.
+//!
 
 use crate::complex::Complex;
 use crate::linalg::DenseMat;
@@ -88,6 +112,11 @@ use crate::linalg::mul_acc;
 use crate::convolution::check::{check_conv_mat_shapes, check_conv_shapes};
 
 /// `C^M = A^M * B^M` over all imaginary time points, then scaled by `dtau`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `b` the second operand
+/// `B`, `integ` the integrator (its order `k` is the quadrature order), `beta`
+/// the inverse temperature and `sign` the statistics (`Sign::Fermi` or
+/// `Sign::Bose`).
 pub fn conv_mat(
     c: &mut MatComp,
     a: &MatComp,
@@ -133,29 +162,6 @@ pub(crate) fn conv_mat_f0(
     conv_mat(c, a, &bt, integ, beta, sign);
 }
 
-///
-/// *Remarks* : *Matsubara Integral 1*
-///
-/// The Matsubara integral 1 reads:
-///
-/// ```math
-/// \begin{equation}
-/// C(\tau) = \int^{\beta}_0 d\tau'\ A(\tau - \tau') B(\tau').
-/// \end{equation}
-/// ```
-///
-/// The objects `A`, `B`, and `C` are of type Matsubara Green's function,
-/// i.e., Matsubara component of contour-ordered Green's function. They are
-/// anti-periodic, i.e.,
-///
-/// ```math
-/// \begin{equation}
-/// A(\beta - \tau) = -A(-\tau),
-/// \end{equation}
-/// ```
-/// for ``0 \le \tau \le \beta``.
-///
-///
 /// Matsubara integral 1 at a single point `m` (0-based imaginary time
 /// index): `C(tau_m) = Int_0^beta A(tau_m - tau') B(tau') d tau'`,
 /// including the KMS-continued second segment.
@@ -261,6 +267,10 @@ pub(crate) fn conv_mat_at(
 }
 
 /// Increment the Matsubara component of `C` by `alpha * [A * f * B]^M`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `b` the second operand
+/// `B`, `integ` the integrator (its order `k` is the quadrature order) and
+/// `beta` the inverse temperature.
 pub fn incr_convolution_mat(
     c: &mut ContourGreen,
     a: &ContourGreen,
@@ -286,7 +296,7 @@ pub(crate) fn incr_convolution_mat_step(
     incr_convolution_mat_impl(&mut c.mat, a, f, b, integ, beta, alpha);
 }
 
-/// Shared body of [`incr_convolution_mat`] / [`incr_convolution_mat_step`].
+/// Shared body of `incr_convolution_mat` / `incr_convolution_mat_step`.
 fn incr_convolution_mat_impl(
     comp: &mut MatComp,
     a: &ContourGreen,
@@ -337,12 +347,14 @@ mod tests {
 
     use crate::linalg::Adjoint;
 
-    fn ones(ntau: usize) -> (MatComp, MatComp) {
+    /// Two Matsubara components filled with ones.
+    fn two_components_of_ones(ntau: usize) -> (MatComp, MatComp) {
         let a = MatComp::new(ntau, 1, 1, Complex::ONE);
         let b = MatComp::new(ntau, 1, 1, Complex::ONE);
         (a, b)
     }
 
+    /// The Matsubara convolution of two constants matches the analytic form.
     #[test]
     fn conv_mat_constant_analytic() {
         // A(tau) = B(tau) = 1:
@@ -350,7 +362,7 @@ mod tests {
         let ntau = 20usize;
         let beta = 2.0;
         let integ = Integrator::new(3);
-        let (a, b) = ones(ntau);
+        let (a, b) = two_components_of_ones(ntau);
         let dtau = beta / ntau as f64;
         for (sign, xi) in [(Sign::Fermi, -1.0), (Sign::Bose, 1.0)] {
             let mut c = MatComp::new(ntau, 1, 1, Complex::ZERO);
@@ -367,6 +379,8 @@ mod tests {
         }
     }
 
+    /// The Matsubara convolution of a linear and a constant function matches
+    /// the analytic form.
     #[test]
     fn linear_times_constant_convolutions() {
         // A(tau) = tau, B(tau) = 1 (fermions):
@@ -393,6 +407,7 @@ mod tests {
         }
     }
 
+    /// The variant with the `f_0` prefactor matches the prescaled convolution.
     #[test]
     fn f0_variant_matches_prescaled() {
         let ntau = 16usize;

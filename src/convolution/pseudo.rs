@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/pseudo.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : pseudo-particle convolution
+//
 
 //!
 //! *Remarks* : *Pseudo-Particle Convolution*
@@ -25,7 +28,8 @@
 //! \begin{equation}
 //! C^{\rceil}(t,\tau) = \int^{t}_{0} d\bar{t} A^{>}(t,\bar{t}) f(\bar{t})
 //!                      B^{\rceil}(\bar{t},\tau)
-//!                    + \int^{\beta}_{\tau} d\bar{\tau} A^{\rceil}(t,\bar{\tau})
+//!                    + \int^{\beta}_{\tau} d\bar{\tau}
+//!                      A^{\rceil}(t,\bar{\tau})
 //!                      f_0 B^{M}(\bar{\tau} - \tau).
 //! \end{equation}
 //! ```
@@ -33,7 +37,7 @@
 //! Here the stored `ret` component of `A` (i.e., ``A^{>}``) is used, and the
 //! weights are ``h`` and ``\delta\tau``, respectively. No extra factor ``-i``
 //! or statistical sign is involved. The retarded and lesser components are
-//! evaluated by the standard kernels (see `crate::convolution`).
+//! evaluated by the standard kernels.
 //!
 
 use crate::complex::Complex;
@@ -261,6 +265,11 @@ fn pseudo_lmix_row(
 
 /// Increment the Matsubara component of `C` by
 /// `alpha * dtau * \int_0^tau dx A^M(tau - x) f_0 B^M(x)`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `f` the optional time-
+/// dependent factor, `b` the second operand `B`, `integ` the integrator (its
+/// order `k` is the quadrature order), `beta` the inverse temperature and
+/// `mask` the mask of the selected imaginary time points (`None` selects all).
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_incr_convolution_mat(
     c: &mut PseudoGreen,
@@ -295,6 +304,13 @@ pub fn pseudo_incr_convolution_mat(
 }
 
 /// `pseudo_incr_convolution_lmix` with a `PseudoGreen` target.
+///
+/// `tstp` is the time step, `c` the target `C`, `acc` the hermitian conjugate
+/// partner of `a`, `f` the optional time-dependent factor, `b` the second
+/// operand `B`, `_bcc` unused, `integ` the integrator (its order `k` is the
+/// quadrature order), `beta` the inverse temperature, `h` the real time step,
+/// `alpha` the prefactor of the increment and `mask` the mask of the selected
+/// imaginary time points (`None` selects all).
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_incr_convolution_lmix(
     tstp: i64,
@@ -335,7 +351,7 @@ pub fn pseudo_incr_convolution_lmix(
     c.copy_from_contour(&cc);
 }
 
-/// [`pseudo_incr_convolution_lmix`] with a `GreenTimeStep` target.
+/// `pseudo_incr_convolution_lmix` with a `GreenTimeStep` target.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pseudo_incr_convolution_lmix_step(
     tstp: i64,
@@ -416,6 +432,12 @@ fn pseudo_incr_convolution_lmix_impl(
 
 /// Increment the pseudo-particle Green's function `C` at time step
 /// `tstp` by `alpha * [A * f * B]`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order), `beta` the inverse temperature and `h` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_incr_convolution(
     tstp: i64,
@@ -470,6 +492,12 @@ pub fn pseudo_incr_convolution(
 /// `pseudo_incr_convolution` with a timestep (`f^{ps}`) target: the
 /// greater and lesser parts by the standard step kernels, the
 /// left-mixing part by the pseudo-particle kernel.
+///
+/// `tstp` is the time step, `c` the target `C`, `acc` the hermitian conjugate
+/// partner of `a`, `b` the second operand `B`, `bcc` the hermitian conjugate
+/// partner of `b`, `integ` the integrator (its order `k` is the quadrature
+/// order), `beta` the inverse temperature, `h` the real time step and `alpha`
+/// the prefactor of the increment.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_incr_convolution_step(
     tstp: i64,
@@ -520,6 +548,10 @@ pub fn pseudo_incr_convolution_step(
 
 /// Calculate the Matsubara component of the pseudo-particle convolution
 /// `C = A * f * B`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `b` the second operand
+/// `B`, `integ` the integrator (its order `k` is the quadrature order) and
+/// `beta` the inverse temperature.
 pub fn pseudo_convolution_mat(
     c: &mut PseudoGreen,
     a: &PseudoGreen,
@@ -535,6 +567,12 @@ pub fn pseudo_convolution_mat(
 
 /// Calculate the pseudo-particle convolution `C = A * f * B` at time
 /// step `tstp`.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order), `beta` the inverse temperature and `h` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_convolution_timestep(
     tstp: i64,
@@ -566,6 +604,12 @@ pub fn pseudo_convolution_timestep(
 
 /// Calculate the pseudo-particle convolution `C = A * f * B` at all the
 /// time steps.
+///
+/// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order), `beta` the inverse temperature and `h` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_convolution(
     c: &mut PseudoGreen,
@@ -683,6 +727,8 @@ fn f0_bmat_blocks(f: Option<&TimeFunction>, bmat: &MatComp, s2a: usize) -> Vec<V
     }
 }
 
+/// Whether the imaginary time point `m` is selected by the mask (all points are
+/// without a mask).
 fn is_selected(mask: Option<&[bool]>, m: usize) -> bool {
     match mask {
         Some(mk) => mk[m],

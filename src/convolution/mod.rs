@@ -1,9 +1,12 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : convolution on the contour: the kernels with their full and
 //           incremental drivers, the Matsubara and pseudo-particle
 //           variants, the density matrices, the response function and
 //           the bubbles
+//
 
 mod bubble;
 mod check;

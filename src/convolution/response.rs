@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/response.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : response convolution
+//
 
 //!
 //! *Remarks* : *Response Convolution*
@@ -66,6 +69,10 @@ fn response_integrate(n0: i64, integ: &Integrator, g: impl Fn(i64) -> Complex) -
 /// Calculate the response `c(t) = Int_C W(t,t') f(t')` at time step
 /// `tstp` for the matrix elements `W[a1,a2]` and `f[b1,b2]`. Indices are
 /// 0-based.
+///
+/// `w` is the response function `W`, `integ` the integrator (its order `k` is
+/// the quadrature order), `beta` the inverse temperature and `h` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn response_convolution(
     tstp: i64,
@@ -127,6 +134,7 @@ mod tests {
 
     use crate::types::{Contour, Sign};
 
+    /// The response to a constant perturbation matches the exact value.
     #[test]
     fn constant_response_exact() {
         // W = 1 (all components), f = 1: c(t_n) = t_n + (-i)(beta) and
