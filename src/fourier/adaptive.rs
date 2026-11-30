@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/fourier/adaptive.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : adaptive Fourier integral
+//
 
 use std::mem;
 
@@ -28,6 +31,9 @@ pub(crate) struct Panels {
 /// the result obtained with every second point.
 ///
 /// Returns the integral and its error estimate.
+///
+/// `a` is the lower end of the interval, `b` the upper end of the interval and
+/// `values` the function values on the grid.
 pub fn dft_cplx(omega: f64, a: f64, b: f64, values: &[Complex]) -> (Complex, Complex) {
     let n = values.len() - 1;
     assert!(
@@ -39,7 +45,7 @@ pub fn dft_cplx(omega: f64, a: f64, b: f64, values: &[Complex]) -> (Complex, Com
     dft_panel(omega, a, b, values)
 }
 
-/// Bisect the i-th panel. The function values are reused at the old grid
+/// Bisect the i-th panel. The function values are reused at the existing grid
 /// points and evaluated at the new ones.
 fn adft_split(p: &mut Panels, i: usize, fz: &impl Fn(f64) -> Complex) {
     let (a0, b0) = (p.a[i], p.b[i]);
@@ -152,6 +158,8 @@ pub(crate) fn adft_eval(p: &Panels, w: f64) -> (Complex, Complex) {
 /// smallest executable value.
 ///
 /// Returns the integral and its error estimate.
+///
+/// `a` is the lower end of the interval and `b` the upper end of the interval.
 pub fn adft_func(
     f: impl Fn(f64) -> f64,
     omega: f64,
@@ -172,6 +180,8 @@ pub fn adft_func(
 mod tests {
     use super::*;
 
+    /// The Fourier integral of an exponential on one panel matches the closed
+    /// form.
     #[test]
     fn dft_cplx_exponential_panel() {
         // int_0^10 e^{i w t} e^{-t} dt = (1 - e^{-10(1 - i w)}) / (1 - i w)
@@ -190,6 +200,7 @@ mod tests {
         }
     }
 
+    /// The adaptive integral of a Gaussian matches the closed form.
     #[test]
     fn adft_func_gaussian() {
         // int_{-5}^{5} e^{i w t} e^{-t^2} dt approximates sqrt(pi) e^{-w^2 / 4}
@@ -204,6 +215,7 @@ mod tests {
         }
     }
 
+    /// The sampled panels cover the interval without gaps.
     #[test]
     fn sample_panels_cover_the_interval() {
         let fz = |x: f64| Complex::new((-(x * x)).exp(), 0.0);
@@ -224,54 +236,63 @@ mod tests {
         assert_eq!((p1.a[0], p1.b[0]), (-1.0, 3.0));
     }
 
+    /// Reversed bounds are rejected.
     #[test]
     #[should_panic(expected = "a must be smaller than b")]
     fn rejects_adft_reversed_bounds() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, 5.0, -5.0, 18, 10);
     }
 
+    /// An even number of points per panel below 16 is rejected.
     #[test]
     #[should_panic(expected = "nn must be even and >= 16, got 14")]
     fn rejects_adft_n_too_small() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 14, 10);
     }
 
+    /// An odd number of points per panel is rejected.
     #[test]
     #[should_panic(expected = "nn must be even and >= 16, got 19")]
     fn rejects_adft_n_odd() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 19, 10);
     }
 
+    /// A zero refinement limit is rejected.
     #[test]
     #[should_panic(expected = "limit must be >= 1, got 0")]
     fn rejects_adft_zero_limit() {
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 20, 0);
     }
 
+    /// The uncorrected panel transform with 16 points is rejected.
     #[test]
     #[should_panic(expected = "dft_panel: wrong input")]
     fn rejects_adft_n16_needs_correction() {
         // n = 16 passes the sampler but the corrected DFT requires n > 16
         let _ = adft_func(|x| (-x * x).exp(), 0.7, -5.0, 5.0, 16, 4);
     }
+    /// An even number of intervals that is not larger than 16 is rejected.
     #[test]
     #[should_panic(expected = "must be even and > 16, got 16")]
     fn rejects_dft_cplx_seventeen() {
         let _ = dft_cplx(0.0, 0.0, 4.0, &vec![Complex::ONE; 17]);
     }
 
+    /// An odd number of intervals is rejected.
     #[test]
     #[should_panic(expected = "must be even and > 16, got 17")]
     fn rejects_dft_cplx_odd() {
         let _ = dft_cplx(0.0, 0.0, 4.0, &vec![Complex::ONE; 18]);
     }
 
+    /// Reversed bounds are rejected by the one-shot transform.
     #[test]
     #[should_panic(expected = "b must be larger than a")]
     fn rejects_dft_cplx_reversed_bounds() {
         let _ = dft_cplx(0.0, 4.0, 0.0, &vec![Complex::ONE; 19]);
     }
 
+    /// A non-finite frequency is rejected.
     #[test]
     #[should_panic(expected = "omega must be finite")]
     fn rejects_dft_cplx_nan_omega() {

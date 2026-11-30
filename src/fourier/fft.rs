@@ -1,17 +1,20 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/fourier/fft.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : arbitrary-length FFT
 //
-// Mixed-radix self-sorting (Stockham) Cooley-Tukey transform with radix
-// 4 preferred, then 2, 3, 5, 7, 11, 13, and a Bluestein (chirp-z)
-// reduction for lengths containing larger prime factors. Both
-// directions are unnormalized (FFTW convention).
 
+//!
+//! Mixed-radix self-sorting (Stockham) Cooley-Tukey transform with radix
+//! 4 preferred, then 2, 3, 5, 7, 11, 13, and a Bluestein (chirp-z)
+//! reduction for lengths containing larger prime factors. Both
+//! directions are unnormalized (FFTW convention).
 //!
 //! *Remarks* : *Fast Fourier Transform*
 //!
-//! The discrete Fourier transform of a sequence ``x_n`` (``n = 0, \cdots,
-//! N-1``) is
+//! The discrete Fourier transform of a sequence ``x_n`` (with
+//! ``n = 0, \cdots, N-1``) is
 //!
 //! ```math
 //! \begin{equation}
@@ -19,10 +22,10 @@
 //! \end{equation}
 //! ```
 //!
-//! where ``s = -1`` (`FftDirection::Forward`) or ``s = +1`` (`FftDirection::Backward`). Both
-//! directions are unnormalized, so that a forward transform followed by a
-//! backward transform multiplies the data by ``N``. This is the FFTW
-//! convention.
+//! where ``s = -1`` (`FftDirection::Forward`) or ``s = +1``
+//! (`FftDirection::Backward`). Both directions are unnormalized, so that a
+//! forward transform followed by a backward transform multiplies the data by
+//! ``N``. This is the FFTW convention.
 //!
 //! If all prime factors of ``N`` are not larger than 13, a mixed-radix
 //! self-sorting (Stockham) Cooley-Tukey algorithm is used. A stage with
@@ -58,16 +61,17 @@ use std::f64::consts::PI;
 
 use crate::complex::Complex;
 
-// ------------------------------------------------------------------
-// types
-// ------------------------------------------------------------------
+// --- types ---
 
 /// Direction of the discrete Fourier transform: `Forward` uses
 /// `e^{-2 pi i nk/N}`, `Backward` uses `e^{+2 pi i nk/N}`. Both are
 /// unnormalized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FftDirection {
+    /// The forward transform, exponent `e^{-2 pi i nk/N}`.
     Forward,
+
+    /// The backward transform, exponent `e^{+2 pi i nk/N}`.
     Backward,
 }
 
@@ -113,9 +117,7 @@ pub struct FftPlan {
     pub scratch_len: usize,
 }
 
-// ------------------------------------------------------------------
-// plan construction helpers
-// ------------------------------------------------------------------
+// --- plan construction helpers ---
 
 /// Factorize `n` into the radices of the mixed-radix stages: radix 4
 /// preferred, then 2, 3, 5, 7, 11, and 13. Returns `None` if `n` has a
@@ -133,11 +135,7 @@ fn factorize(n: usize) -> Option<Vec<usize>> {
             r /= p;
         }
     }
-    if r == 1 {
-        Some(factors)
-    } else {
-        None
-    }
+    if r == 1 { Some(factors) } else { None }
 }
 
 /// Twiddle factors and roots of unity of the stages.
@@ -217,9 +215,7 @@ fn make_plan(n: usize, direction: FftDirection) -> FftPlan {
     }
 }
 
-// ------------------------------------------------------------------
-// transform kernels
-// ------------------------------------------------------------------
+// --- transform kernels ---
 
 /// One stage of the self-sorting mixed-radix transform. `st` is the stride;
 /// the sign of the exponent is encoded in the roots of unity at the end of
@@ -329,7 +325,7 @@ fn mixed_radix(
     for (i, &p) in factors.iter().enumerate() {
         let m = nc / p;
         if i % 2 == 0 {
-            // odd 1-based i -> even 0-based
+            // an even stage index reads x and writes w
             stage(w, woff, x, xoff, p, m, st, &twiddles[i]);
         } else {
             stage(x, xoff, w, woff, p, m, st, &twiddles[i]);
@@ -370,20 +366,22 @@ fn bluestein(x: &mut [Complex], plan: &FftPlan, scratch: &mut [Complex]) {
     }
 }
 
-// ------------------------------------------------------------------
-// plan cache and API
-// ------------------------------------------------------------------
+// --- plan cache and API ---
 
 /// Cache of the FFT plans, keyed by `(length, direction)`.
 type PlanCache = Mutex<HashMap<(usize, i8), Arc<FftPlan>>>;
 
+/// The global plan cache, created on the first call.
 fn plan_cache() -> &'static PlanCache {
+    /// The cache, initialized once.
     static CACHE: OnceLock<PlanCache> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// Return the cached plan of the discrete Fourier transform of length
 /// `n`. A new plan is created and cached on the first call.
+///
+/// `direction` is the transform direction.
 pub fn plan_fft(n: usize, direction: FftDirection) -> Arc<FftPlan> {
     assert!(n >= 1, "the length of the transform must be >= 1, got {n}");
     let key = (n, direction.sign() as i8);
@@ -395,7 +393,7 @@ pub fn plan_fft(n: usize, direction: FftDirection) -> Arc<FftPlan> {
 }
 
 /// Allocate a scratch vector for `plan`, sized for the batched
-/// [`fft_strided`]/[`fft_strided_in_place`] as well (the line buffer
+/// `fft_strided`/`fft_strided_in_place` as well (the line buffer
 /// is included: `scratch_len + n`).
 pub fn allocate_fft_scratch(plan: &FftPlan) -> Vec<Complex> {
     vec![Complex::ZERO; plan.scratch_len + plan.n]
@@ -406,11 +404,11 @@ pub fn clear_fft_plan_cache() {
     plan_cache().lock().unwrap().clear();
 }
 
-// ------------------------------------------------------------------
-// transforms
-// ------------------------------------------------------------------
+// --- transforms ---
 
 /// Unnormalized transform of `x` returning a new vector.
+///
+/// `direction` is the transform direction.
 pub fn fft(x: &[Complex], direction: FftDirection) -> Vec<Complex> {
     let mut y = x.to_vec();
     fft_inplace(&mut y, direction);
@@ -452,8 +450,10 @@ pub(crate) fn fft_inplace(x: &mut [Complex], direction: FftDirection) {
 ///
 /// `scratch` must have at least `plan.scratch_len + n` elements: the
 /// first `n` serve as the gather/scatter line buffer, the rest is
-/// passed to [`fft_exec`]. With a reused scratch this transform
+/// passed to `fft_exec`. With a reused scratch this transform
 /// performs no heap allocations.
+///
+/// `direction` is the transform direction.
 pub fn fft_strided(
     dest: &mut [Complex],
     src: &[Complex],
@@ -528,7 +528,9 @@ pub fn fft_strided(
 /// 3-dimensional array with the row-major shape `dims` (the
 /// gather/scatter form): each line is
 /// gathered into a scratch line before any write. `scratch` must have
-/// at least `plan.scratch_len + n` elements (line buffer + [`fft_exec`]).
+/// at least `plan.scratch_len + n` elements (line buffer + `fft_exec`).
+///
+/// `x` is the data and `direction` the transform direction.
 #[allow(clippy::too_many_arguments)]
 pub fn fft_strided_in_place(
     x: &mut [Complex],
@@ -597,11 +599,11 @@ pub fn fft_strided_in_place(
     }
 }
 
-// ------------------------------------------------------------------
-// direct DFT (test oracle)
-// ------------------------------------------------------------------
+// --- direct DFT (test oracle) ---
 
 /// Direct DFT of `x` (test oracle, O(n^2)).
+///
+/// `direction` is the transform direction.
 pub fn dft_direct(x: &[Complex], direction: FftDirection) -> Vec<Complex> {
     let n = x.len();
     let s = direction.sign() as f64;
@@ -618,33 +620,19 @@ pub fn dft_direct(x: &[Complex], direction: FftDirection) -> Vec<Complex> {
 mod tests {
     use super::*;
 
+    use crate::math::rand_c64_scaled;
+
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
-    fn splitmix(state: &mut u64) -> u64 {
-        *state = state.wrapping_add(0x9E3779B97F4A7C15);
-        let mut z = *state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
-        z ^ (z >> 31)
-    }
-
+    /// A vector of `n` random complex numbers in `[-0.5, 0.5)^2`.
     fn rand_vec(n: usize, state: &mut u64) -> Vec<Complex> {
-        (0..n)
-            .map(|_| {
-                let re = (splitmix(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
-                let im = (splitmix(state) >> 11) as f64 / (1u64 << 53) as f64 - 0.5;
-                Complex::new(re, im)
-            })
-            .collect()
+        (0..n).map(|_| rand_c64_scaled(state, 1.0)).collect()
     }
 
+    /// The mixed-radix transform matches the direct transform for many lengths.
     #[test]
     fn mixed_radix_matches_direct() {
         // mixed-radix paths: powers of two (radix 4/2), 3, 5, 7, 11,
@@ -667,6 +655,7 @@ mod tests {
         }
     }
 
+    /// The Bluestein transform matches the direct transform for prime lengths.
     #[test]
     fn bluestein_matches_direct() {
         // prime and large-prime lengths take the Bluestein path
@@ -685,6 +674,8 @@ mod tests {
         }
     }
 
+    /// A forward transform followed by a backward transform scales the data by
+    /// the length.
     #[test]
     fn round_trip_scales_by_n() {
         let mut rng = 0x55AA55AAu64;
@@ -700,6 +691,7 @@ mod tests {
         }
     }
 
+    /// Plans of the same length and direction are shared.
     #[test]
     fn plan_cache_reuses() {
         let p1 = plan_fft(64, FftDirection::Forward);
@@ -709,12 +701,14 @@ mod tests {
         assert!(!Arc::ptr_eq(&p1, &p3));
     }
 
+    /// A zero length is rejected.
     #[test]
     #[should_panic(expected = "the length of the transform must be >= 1, got 0")]
     fn rejects_plan_fft_zero() {
         let _ = plan_fft(0, FftDirection::Forward);
     }
 
+    /// Empty data are rejected.
     #[test]
     #[should_panic(expected = "the length of the transform must be >= 1, got 0")]
     fn rejects_fft_empty() {
@@ -722,6 +716,7 @@ mod tests {
         fft_inplace(&mut v, FftDirection::Forward);
     }
 
+    /// Data of a length different from the plan are rejected.
     #[test]
     #[should_panic(expected = "length of the data (9) does not match the plan (8)")]
     fn rejects_data_plan_mismatch() {
@@ -731,6 +726,7 @@ mod tests {
         fft_exec(&mut z, &p, &mut s);
     }
 
+    /// A scratch buffer that is too short is rejected.
     #[test]
     #[should_panic(expected = "scratch is too short")]
     fn rejects_scratch_too_short() {
@@ -740,6 +736,7 @@ mod tests {
         fft_exec(&mut z, &p, &mut s);
     }
 
+    /// A direction different from the plan is rejected.
     #[test]
     #[should_panic(expected = "direction of the plan does not match")]
     fn rejects_direction_mismatch() {

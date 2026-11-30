@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/fourier/corr.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : cubically corrected discrete Fourier transform
+//
 
 //!
 //! *Remarks* : *Cubically Corrected Discrete Fourier Transform*
@@ -128,8 +131,9 @@ pub fn dft_coefficients_cubic(theta: f64) -> (f64, [Complex; 4]) {
 }
 
 /// Boundary correction of the cubically corrected DFT on the interval
-/// `[a, b]`, i.e., `sum_j alpha_j f_j + e^{i omega (b-a)} sum_j
-/// conj(alpha_j) f_{N-j}` with the correction factor `W(omega delta)`.
+/// `[a, b]`, i.e., `sum_j alpha_j f_j` plus the mirrored sum
+/// `e^{i omega (b-a)} sum_j conj(alpha_j) f_{N-j}`, with the correction
+/// factor `W(omega delta)`.
 /// `endpoints[j] = f_j` and `endpoints[7 - j] = f_{N-j}`
 /// (j = 0, .., 3).
 pub fn dft_boundary_correction(
@@ -197,6 +201,8 @@ pub(crate) fn dft_panel(w: f64, a: f64, b: f64, f: &[Complex]) -> (Complex, Comp
 mod tests {
     use super::*;
 
+    /// The power series of the correction coefficients matches the closed form
+    /// up to its convergence boundary.
     #[test]
     fn series_matches_closed_form_at_boundary() {
         // the series (|theta| < 0.05) and the closed form must agree at
@@ -229,6 +235,8 @@ mod tests {
         }
     }
 
+    /// The coefficients at zero and at a large argument match their closed
+    /// forms.
     #[test]
     fn coefficients_zero_and_large_theta() {
         // W(0) = 1
@@ -278,6 +286,7 @@ mod tests {
         assert!((got - want).abs() < 1e-9, "{got} vs {want}");
     }
 
+    /// The panel integral of an exponential matches the closed form.
     #[test]
     fn panel_integral_of_exponential() {
         // int_0^10 e^{i w t} e^{-t} dt = (1 - e^{-10(1 - i w)}) / (1 - i w)
@@ -296,18 +305,21 @@ mod tests {
         }
     }
 
+    /// A non-finite argument is rejected by the cubic coefficients.
     #[test]
     #[should_panic(expected = "theta must be finite")]
     fn rejects_dft_coefficients_cubic_nan() {
         let _ = dft_coefficients_cubic(f64::NAN);
     }
 
+    /// A non-finite argument is rejected by the linear coefficients.
     #[test]
     #[should_panic(expected = "theta must be finite")]
     fn rejects_dft_coefficients_linear_inf() {
         let _ = dft_coefficients_linear(f64::INFINITY);
     }
 
+    /// Fewer than eight endpoint values are rejected.
     #[test]
     #[should_panic(expected = "endpoints must contain 8 points, got 7")]
     fn rejects_dft_boundary_correction_seven_endpoints() {
@@ -315,6 +327,7 @@ mod tests {
         let _ = dft_boundary_correction(0.0, 0.1, 0.0, 0.7, &e);
     }
 
+    /// A zero grid step is rejected.
     #[test]
     #[should_panic(expected = "delta must be positive")]
     fn rejects_dft_boundary_correction_zero_delta() {
@@ -322,6 +335,7 @@ mod tests {
         let _ = dft_boundary_correction(0.0, 0.0, 0.0, 0.7, &e);
     }
 
+    /// Equal bounds are rejected.
     #[test]
     #[should_panic(expected = "b must be larger than a")]
     fn rejects_dft_boundary_correction_equal_bounds() {
