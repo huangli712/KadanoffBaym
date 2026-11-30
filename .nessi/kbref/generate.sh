@@ -6,11 +6,14 @@
 #        bash .nessi/kbref/generate.sh --list
 #        bash .nessi/kbref/generate.sh <model> <profile> --output-dir <dir>
 #
-# Without arguments all function-level generators are built in
-# .nessi/kbref/build and write ref 1 plain text files into data/test
-# (function-level reference data) and data/tutor (the siam, bethe, gw,
-# and truncated Bethe example data). Running this script twice must
-# produce byte-identical files.
+# Without arguments the function-level generators read by the test suite
+# are built in .nessi/kbref/build and write ref 1 plain text files into
+# data/test (function-level reference data) and data/tutor (the siam,
+# bethe, gw, and truncated Bethe example data). Running this script twice
+# must produce byte-identical files. The generators no test reads
+# (utilities, differentiation, convolution_utilities, dyson_ref,
+# equilibrium_ref, vie2, bubble, observables) stay buildable but are
+# not run.
 #
 # The example drivers: <model> is one of
 # hubbard, fkm, holstein_bethe, holstein_nambu, holstein_impurity, all;
@@ -98,18 +101,7 @@ cmake --install .nessi/build > /dev/null
 cmake -S .nessi/kbref -B "${BUILD}" > /dev/null
 cmake --build "${BUILD}" --target weights > /dev/null
 cmake --build "${BUILD}" --target convolution > /dev/null
-TOOL_TARGETS="utilities differentiation convolution_utilities response"
-for t in ${TOOL_TARGETS}; do
-    cmake --build "${BUILD}" --target "${t}" > /dev/null
-done
-DYSON_TARGETS="dyson_ref equilibrium_ref"
-for t in ${DYSON_TARGETS}; do
-    cmake --build "${BUILD}" --target "${t}" > /dev/null
-done
-REALTIME_TARGETS="vie2 bubble observables"
-for t in ${REALTIME_TARGETS}; do
-    cmake --build "${BUILD}" --target "${t}" > /dev/null
-done
+cmake --build "${BUILD}" --target response > /dev/null
 cmake --build "${BUILD}" --target pseudo_reference > /dev/null
 STEADY_FOURIER_TARGETS="fourier_ref steady_ref"
 EXAMPLE_REF_TARGETS="examples_siam_ref examples_bethe_ref examples_bethe_prop_ref"
@@ -126,25 +118,11 @@ rm -f "${TEST_OUT}"/weights_k1_k5.dat "${TEST_OUT}"/convolution_type*_size*_k*.d
 "${BUILD}/weights" "${TEST_OUT}"
 "${BUILD}/convolution" "${TEST_OUT}"
 
-# Tools: each generator owns the files ${TEST_OUT}/<target>_*.dat
-for t in ${TOOL_TARGETS}; do
-    rm -f "${TEST_OUT}/${t}"_*.dat
-    "${BUILD}/${t}" "${TEST_OUT}"
-done
-
-# Dyson: all files are in ${TEST_OUT}/dyson
-rm -rf "${TEST_OUT}/dyson"
-mkdir -p "${TEST_OUT}/dyson"
-for t in ${DYSON_TARGETS}; do
-    "${BUILD}/${t}" "${TEST_OUT}/dyson"
-done
-
-# Real time: all files are in ${TEST_OUT}/realtime
-rm -rf "${TEST_OUT}/realtime"
-mkdir -p "${TEST_OUT}/realtime"
-for t in ${REALTIME_TARGETS}; do
-    "${BUILD}/${t}" "${TEST_OUT}/realtime"
-done
+# Linear response: the generator also writes a labels companion file
+# (the order of every case), which no test reads
+rm -f "${TEST_OUT}"/response_*.dat
+"${BUILD}/response" "${TEST_OUT}"
+rm -f "${TEST_OUT}/response_labels.dat"
 
 # Pseudo particles: all files are in ${TEST_OUT}/pseudo
 rm -rf "${TEST_OUT}/pseudo"
@@ -176,6 +154,6 @@ for t in ${EXAMPLE_SERIES_TARGETS}; do
 done
 
 cd "${TEST_OUT}"
-ls -1 *.dat dyson/*.dat realtime/*.dat pseudo/*.dat | LC_ALL=C sort | xargs sha256sum
+ls -1 *.dat pseudo/*.dat | LC_ALL=C sort | xargs sha256sum
 cd "${ROOT}/${TUTOR_OUT}"
 ls -1 *.dat | LC_ALL=C sort | xargs sha256sum

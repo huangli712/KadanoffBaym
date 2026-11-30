@@ -6,7 +6,7 @@
 
 参考数据由 NESSi 2.0.0 生成，生成器位于 \code{.nessi/kbref}，
 通过 \code{generate.sh} 调用。文件分两组：\code{data/test} 用于
-集成测试，\code{data/tutor} 用于算例回归。
+集成测试，只保留测试套件实际读取的文件；\code{data/tutor} 用于算例回归。
 
 \section{集成测试数据}
 \label{sec:data-test}
@@ -20,21 +20,19 @@
         \toprule
         位置 & 文件数 & 主题 & 内容 \\
         \midrule
-        顶层 & 131 & 基础工具与卷积 &
-            容器、权重、卷积、微分、变换、稳态与移动窗等 \\
-        \code{dyson/} & 32 & Dyson 与平衡态 & 自由传播子和 Dyson 求解器 \\
-        \code{realtime/} & 36 & VIE2 与观测量 & VIE2、气泡图与等时观测量 \\
+        顶层 & 29 & 基础工具与卷积 &
+            权重、卷积、线性响应、傅里叶变换、稳态与移动窗 \\
         \code{pseudo/} & 18 & 赝粒子 & 赝粒子 Dyson 与 VIE2 等 \\
         \midrule
-        合计 & 217 & & \\
+        合计 & 47 & & \\
         \bottomrule
     \end{tabularx}
 \end{table}
 
 每个文件以 \code{ref 1} 开头，随后是元数据行与列头。
-常见的数据类型包括 \texttt{herm\_matrix}、\texttt{scalar}、
-\texttt{function}、\texttt{element}、\texttt{labels}、
-\texttt{moving}、\texttt{series} 与 \texttt{pseudo} 等。
+常见的 \code{data_kind} 包括 \texttt{herm\_matrix}、\texttt{scalar}、
+\texttt{moving}、\texttt{series}、\texttt{weights}、
+\texttt{fourier}、\texttt{steady} 与 \texttt{pseudo}。
 
 \section{算例回归数据}
 \label{sec:data-tutor}
@@ -80,3 +78,8 @@
 生成器的输入参数（网格、模型参数、随机种子）与测试中的构造参数
 必须一致，否则比对没有意义。每个文件的头部记录了这些参数，
 测试读取时会核对。
+
+测试套件不读取的生成器（\code{utilities}、\code{differentiation}、
+\code{convolution\_utilities}、\code{dyson\_ref}、\code{equilibrium\_ref}、
+\code{vie2}、\code{bubble}、\code{observables}）仍可构建，但
+\code{generate.sh} 不再运行它们。
