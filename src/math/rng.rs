@@ -20,13 +20,6 @@ fn splitmix64(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-/// Uniform `f64` in `[0, 1)` carrying 53 random bits.
-///
-/// `state` is the generator state.
-pub fn rand_unit(state: &mut u64) -> f64 {
-    (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64
-}
-
 /// Standard normal `f64` (Box-Muller transform).
 ///
 /// `state` is the generator state.
@@ -34,6 +27,13 @@ pub fn randn(state: &mut u64) -> f64 {
     let u1 = rand_unit(state).max(1e-300);
     let u2 = rand_unit(state);
     (-2.0 * u1.ln()).sqrt() * (2.0 * PI * u2).cos()
+}
+
+/// Uniform `f64` in `[0, 1)` carrying 53 random bits.
+///
+/// `state` is the generator state.
+pub fn rand_unit(state: &mut u64) -> f64 {
+    (splitmix64(state) >> 11) as f64 / (1u64 << 53) as f64
 }
 
 /// Uniform complex number in the square `[-scale/2, scale/2)^2`; the
@@ -44,6 +44,15 @@ pub fn rand_c64_scaled(state: &mut u64, scale: f64) -> Complex {
     let re = (rand_unit(state) - 0.5) * scale;
     let im = (rand_unit(state) - 0.5) * scale;
     Complex::new(re, im)
+}
+
+/// A block of `nel` complex values with both parts in `[-1, 1)`, in the
+/// order of the draws; a convenience for filling the orbital blocks of
+/// the test objects.
+///
+/// `state` is the generator state and `nel` the number of values.
+pub fn rand_block(state: &mut u64, nel: usize) -> Vec<Complex> {
+    (0..nel).map(|_| rand_c64_scaled(state, 2.0)).collect()
 }
 
 #[cfg(test)]
@@ -67,6 +76,19 @@ mod tests {
         );
         // the state advanced by the golden gamma once per call
         assert_eq!(s, 0u64.wrapping_add(0x9E3779B97F4A7C15).wrapping_mul(4));
+    }
+
+    /// The normal stream has zero mean and unit variance.
+    #[test]
+    fn randn_moments() {
+        let mut s = 0x9E3779B97F4A7C15u64;
+        let xs: Vec<f64> = (0..20_000).map(|_| randn(&mut s)).collect();
+        assert!(xs.iter().all(|x| x.is_finite()));
+        let n = xs.len() as f64;
+        let mean = xs.iter().sum::<f64>() / n;
+        let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
+        assert!(mean.abs() < 0.05, "mean {mean}");
+        assert!((var - 1.0).abs() < 0.05, "variance {var}");
     }
 
     /// The unit stream stays in `[0, 1)` and is centered at one half.
@@ -103,16 +125,15 @@ mod tests {
         );
     }
 
-    /// The normal stream has zero mean and unit variance.
+    /// A block has the requested length and is the sequence of the
+    /// single draws.
     #[test]
-    fn randn_moments() {
-        let mut s = 0x9E3779B97F4A7C15u64;
-        let xs: Vec<f64> = (0..20_000).map(|_| randn(&mut s)).collect();
-        assert!(xs.iter().all(|x| x.is_finite()));
-        let n = xs.len() as f64;
-        let mean = xs.iter().sum::<f64>() / n;
-        let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / n;
-        assert!(mean.abs() < 0.05, "mean {mean}");
-        assert!((var - 1.0).abs() < 0.05, "variance {var}");
+    fn rand_block_is_the_sequence_of_draws() {
+        let (mut a, mut b) = (11u64, 11u64);
+        let block = rand_block(&mut a, 7);
+        let single: Vec<Complex> = (0..7).map(|_| rand_c64_scaled(&mut b, 2.0)).collect();
+        assert_eq!(block.len(), 7);
+        assert!(block.iter().zip(&single).all(|(x, y)| x == y));
+        assert_eq!(a, b);
     }
 }
