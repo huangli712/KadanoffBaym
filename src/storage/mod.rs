@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/storage/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : container storage access: indexing, block copies,
 //           submatrices, and single-timestep extraction
 //
