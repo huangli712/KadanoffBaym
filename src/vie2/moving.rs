@@ -1,11 +1,14 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/moving.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the truncated (moving) VIE2 at one time step
 //
-// The kernels act on the window-absolute steps `(a, b)` through the
-// `wret` / `wles` accessors: `wret(x, a, b)` is the block
-// `x^{R}(t_a, t_b)` inside the window, the leading row is `a = tc`.
 
+//!
+//! The kernels act on the window-absolute steps `(a, b)` through the
+//! `wret` / `wles` accessors: `wret(x, a, b)` is the block
+//! `x^{R}(t_a, t_b)` inside the window, the leading row is `a = tc`.
 //!
 //! *Remarks* : *Truncated VIE2*
 //!
@@ -25,7 +28,7 @@
 //! correlation ``F^{\rceil} \star G^{\lceil}``, which is not represented in
 //! the moving types and omitted here. Therefore the truncated VIE2 agrees
 //! with the full VIE2 only if the window covers the whole real time history
-//! (``t_o`` is the KB time step 1, i.e. `tc = tstp - 1`) and the mixing
+//! (``t_o`` is the first time step, i.e. `tc = tstp`) and the mixing
 //! components of the full input vanish; otherwise there is no full
 //! equivalent. A large `tc` does not restore the initial correlations.
 //!
@@ -54,9 +57,12 @@ use crate::types::neg_adjoint_block_into;
 
 /// Solve the truncated VIE2 for the leading row (0-based time step
 /// `tstp`) of the moving Green's function `g`. Pass one
-/// [`MovingVie2Workspace`] (and the matching `Integrator`) built before
+/// `MovingVie2Workspace` (and the matching `Integrator`) built before
 /// the time-step loop; reuse is valid while the moving kernel `f`/`fcc`
 /// pair is unchanged.
+///
+/// `q` is the source term `Q`, `hstep` the real time step, `integ` the
+/// integrator (its order `k` is the solver order) and `ws` the workspace.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_moving_timestep(
     tstp: i64,
