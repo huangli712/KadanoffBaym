@@ -162,7 +162,7 @@ mod tests {
 
     /// Deterministic fill: distinct values in every stored block
     /// (content-agnostic asserts).
-    fn ps_fill(g: &mut PseudoGreen) {
+    fn fill_pseudo(g: &mut PseudoGreen) {
         let (nt, ntau) = (g.nt as i64, g.ntau as i64);
         let b = g.size1 * g.size2;
         let mut k = 0.0f64;
@@ -218,7 +218,7 @@ mod tests {
         // 6 real-time points and 7 tau points -> nt = 5, ntau = 6, 2x2
         let cc = Contour::new(5, 6, 2, 2, 0.5, 2.0);
         let mut g = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-        ps_fill(&mut g);
+        fill_pseudo(&mut g);
         let mut h = g.clone();
         for t in MATSUBARA..=5 {
             let x = pseudo_timestep(&g, t);
