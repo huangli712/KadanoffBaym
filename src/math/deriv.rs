@@ -403,6 +403,144 @@ pub fn deriv2_element(
     }
 }
 
+/// Common checks of the derivatives of one left-mixing row: `tstp` inside
+/// the grid of `a`, the time steps `0, ..., k` and the imaginary time
+/// points `0, ..., k` of `a` available, `da` distinct from `a` and equal
+/// to it in grid and block shape.
+fn check_lmix_row(name: &str, tstp: i64, da: &ContourGreen, a: &ContourGreen, k: i64) {
+    let nt = a.nt as i64;
+    assert!(
+        (0..=nt).contains(&tstp),
+        "{name}: 0 <= tstp <= nt, got tstp {tstp} and nt {nt}"
+    );
+    assert!(
+        nt > k && a.ntau as i64 >= k,
+        "{name}: `a` needs the time steps 0..=k and the imaginary time points 0..=k, got nt {nt}, \
+         ntau {} and k {k}",
+        a.ntau
+    );
+    assert!(!ptr::eq(da, a), "output must differ from input A");
+    assert!(
+        da.is_compatible(a),
+        "{name}: `da` must have the grid and the block shape of `a` (nt {}, ntau {}, {} x {}), got \
+         (nt {}, ntau {}, {} x {})",
+        a.nt,
+        a.ntau,
+        a.size1,
+        a.size2,
+        da.nt,
+        da.ntau,
+        da.size1,
+        da.size2
+    );
+}
+
+/// Left derivative `i d/dt A^rangle(t, tau)` of one left-mixing row.
+///
+/// Calculate the left derivative ``i \\partial_t A^{\\rangle}(t,\\tau)`` of
+/// the left-mixing component in the row `tstp`: the blocks `(tstp, m)` of
+/// the `lmix` component of `da` are set for every imaginary time point
+/// `m`. The time derivative uses the ``k``-th order polynomial
+/// differentiation weights if `tstp ≤ k`, and the backward differentiation
+/// formula of order ``k + 1`` otherwise. The component is stored for
+/// every `(t, tau)`, so no partner is needed and the blocks of `a` may be
+/// non-square. `a` must hold the time steps `0, ..., k` and the imaginary
+/// time points `0, ..., k`; `da` must have the grid and the block shape of
+/// `a`; `h` is the time step.
+///
+/// `integ` is the integrator.
+pub fn deriv1_lmix(tstp: i64, da: &mut ContourGreen, a: &ContourGreen, integ: &Integrator, h: f64) {
+    let k = integ.k;
+    let k1 = k + 1;
+    let ntau = a.ntau as i64;
+    assert!(h > 0.0);
+    check_lmix_row("deriv1_lmix", tstp, da, a, k);
+    let b = a.size1 * a.size2;
+    let mut c = vec![Complex::ZERO; b];
+    let f = Complex::new(0.0, 1.0 / h);
+    for m in 0..=ntau {
+        c.fill(Complex::ZERO);
+        if tstp < k1 {
+            // startup: polynomial differentiation weights
+            for l in 0..=k {
+                let w = integ.pdw.at(tstp as usize, l as usize);
+                let blk = a.lmix_raw_block(l, m);
+                for (cc, s) in c.iter_mut().zip(blk) {
+                    *cc += *s * w;
+                }
+            }
+        } else {
+            for l in 0..=k1 {
+                let w = integ.bdw.at(l as usize);
+                let blk = a.lmix_raw_block(tstp - l, m);
+                for (cc, s) in c.iter_mut().zip(blk) {
+                    *cc += *s * w;
+                }
+            }
+        }
+        for (d, cc) in da.lmix_raw_block_mut(tstp, m).iter_mut().zip(&c) {
+            *d = *cc * f;
+        }
+    }
+}
+
+/// Right derivative `d/dtau A^rangle(t, tau)` of one left-mixing row.
+///
+/// Calculate the derivative ``\\partial_\\tau A^{\\rangle}(t,\\tau)`` of the
+/// left-mixing component with respect to its imaginary time argument in
+/// the row `tstp`: the blocks `(tstp, m)` of the `lmix` component of `da`
+/// are set for every imaginary time point `m`. The imaginary time
+/// derivative uses the ``k``-th order polynomial differentiation weights
+/// if `m ≤ k`, and the backward differentiation formula of order
+/// ``k + 1`` otherwise; it carries no factor ``i``. The component is
+/// stored for every `(t, tau)`, so no partner is needed and the blocks of
+/// `a` may be non-square. `a` must hold the time steps `0, ..., k` and the
+/// imaginary time points `0, ..., k`; `da` must have the grid and the block
+/// shape of `a`. `beta` is the inverse temperature; the imaginary time step
+/// is `beta / ntau`.
+///
+/// `integ` is the integrator.
+pub fn deriv2_lmix(
+    tstp: i64,
+    da: &mut ContourGreen,
+    a: &ContourGreen,
+    integ: &Integrator,
+    beta: f64,
+) {
+    let k = integ.k;
+    let k1 = k + 1;
+    let ntau = a.ntau as i64;
+    assert!(beta > 0.0);
+    check_lmix_row("deriv2_lmix", tstp, da, a, k);
+    let hv = beta / ntau as f64;
+    let b = a.size1 * a.size2;
+    let mut c = vec![Complex::ZERO; b];
+    for m in 0..=ntau {
+        c.fill(Complex::ZERO);
+        if m < k1 {
+            // startup: polynomial differentiation weights
+            for l in 0..=k {
+                let w = integ.pdw.at(m as usize, l as usize);
+                let blk = a.lmix_raw_block(tstp, l);
+                for (cc, s) in c.iter_mut().zip(blk) {
+                    *cc += *s * w;
+                }
+            }
+        } else {
+            for l in 0..=k1 {
+                let w = integ.bdw.at(l as usize);
+                let blk = a.lmix_raw_block(tstp, m - l);
+                for (cc, s) in c.iter_mut().zip(blk) {
+                    *cc += *s * w;
+                }
+            }
+        }
+        for (d, cc) in da.lmix_raw_block_mut(tstp, m).iter_mut().zip(&c) {
+            *d = *cc / hv;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -531,6 +669,18 @@ mod tests {
         for m in 0..=ntau {
             let v = fx.eval(m as f64 * hv, 0.0);
             a.mat_raw_block_mut(m).copy_from_slice(&v);
+        }
+    }
+
+    /// Fill the left-mixing component of `a` with the polynomial `fm` in
+    /// `(t, tau)` on the grid.
+    fn fill_lmix_from_polynomial(a: &mut ContourGreen, h: f64, fm: &Poly2, hv: f64) {
+        let (nt, ntau) = (a.nt as i64, a.ntau as i64);
+        for i in 0..=nt {
+            for m in 0..=ntau {
+                let v = fm.eval(i as f64 * h, m as f64 * hv);
+                a.lmix_raw_block_mut(i, m).copy_from_slice(&v);
+            }
         }
     }
 
@@ -793,6 +943,56 @@ mod tests {
         }
     }
 
+    /// For a free Green's function the left derivative of the left-mixing
+    /// component is `(H - mu) G` and its imaginary time derivative
+    /// `G (H - mu)`, for fermions and bosons.
+    #[test]
+    fn hermitian_gf_lmix_derivatives() {
+        // grid: nt = 39 and ntau = 200 intervals; the imaginary time step
+        // resolves the fast-growing bosonic component
+        let (nt, ntau) = (39i64, 200i64);
+        let (beta, h, mu) = (2.0f64, 0.005f64, 0.1f64);
+        let mut hm = DenseMat::zeros(2);
+        hm.set(0, 0, Complex::new(-0.4, 0.0));
+        hm.set(1, 1, Complex::new(0.6, 0.0));
+        hm.set(0, 1, Complex::new(0.0, 0.3));
+        hm.set(1, 0, Complex::new(0.0, -0.3));
+        let ident = DenseMat::identity(2);
+        for sign in [Sign::Fermi, Sign::Bose] {
+            let c = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
+            let mut g = ContourGreen::new(&c, sign, Complex::ZERO);
+            // H + 2I for bosons
+            let mut h_use = hm.clone();
+            if sign == Sign::Bose {
+                h_use.axpy(2.0, &ident);
+            }
+            from_ham(&mut g, mu, &h_use, beta, h);
+            // Hs = H - mu I (+ 2I for bosons)
+            let mut hs2 = h_use.clone();
+            hs2.axpy(-mu, &ident);
+            let integ = Integrator::new(5);
+            let mut da = ContourGreen::new(&c, sign, Complex::ZERO);
+            let mut db = ContourGreen::new(&c, sign, Complex::ZERO);
+            let mut err = 0.0f64;
+            for i in 0..=nt {
+                deriv1_lmix(i, &mut da, &g, &integ, h);
+                deriv2_lmix(i, &mut db, &g, &integ, beta);
+                for m in 0..=ntau {
+                    let gl = DenseMat::from_vec(2, 2, g.lmix_raw_block(i, m).to_vec());
+                    let want_l = hs2.mat_mul(&gl);
+                    let want_r = gl.mat_mul(&hs2);
+                    let dl = DenseMat::from_vec(2, 2, da.lmix_raw_block(i, m).to_vec());
+                    let dr = DenseMat::from_vec(2, 2, db.lmix_raw_block(i, m).to_vec());
+                    for q in 0..4 {
+                        err = nan_max(err, (flat_element(&dl, q) - flat_element(&want_l, q)).abs());
+                        err = nan_max(err, (flat_element(&dr, q) - flat_element(&want_r, q)).abs());
+                    }
+                }
+            }
+            assert!(err <= 1e-8, "sign={:?} err={err}", sign);
+        }
+    }
+
     /// `deriv1_element`/`deriv2_element` write only the ret row and the
     /// less column of their time step `i`: every other block keeps the
     /// sentinel value.
@@ -878,28 +1078,50 @@ mod tests {
         }
     }
 
-    /// The imaginary-time derivative is exact on the smallest allowed Matsubara
-    /// grid, `ntau = 2k + 1`.
+    /// `deriv1_lmix`/`deriv2_lmix` write only the left-mixing row `tstp`:
+    /// every other block keeps the sentinel value.
     #[test]
-    fn matsubara_grid_lower_bound() {
-        for k in 1..=5i64 {
-            let integ = Integrator::new(k);
-            // minimal valid grid: ntau = 2k+1 intervals (2k+2 points)
-            let c = Contour::new(k + 1, 2 * k + 1, 1, 1, 1.0, 1.0);
-            let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-            for m in 0..=c.ntau {
-                a.set_mat(m, 0, 0, Complex::new((m + 1) as f64 * (m + 1) as f64, 0.0));
+    fn deriv_lmix_writes_only_its_row() {
+        let (nt, ntau) = (9i64, 8i64);
+        let h = 0.1f64;
+        let (beta, hv) = (0.8f64, 0.1f64);
+        let c = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
+        let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let fm = Poly2::new(4, 4, 0xCCCC);
+        fill_lmix_from_polynomial(&mut a, h, &fm, hv);
+
+        let integ = Integrator::new(3);
+        let sentinel = Complex::new(3.0, -1.0);
+        for tstp in [0i64, 1, 3, 6] {
+            let mut da = ContourGreen::new(&c, Sign::Fermi, sentinel);
+            let mut db = ContourGreen::new(&c, Sign::Fermi, sentinel);
+            deriv1_lmix(tstp, &mut da, &a, &integ, h);
+            deriv2_lmix(tstp, &mut db, &a, &integ, beta);
+            // every block of the target row was written
+            for d in [&da, &db] {
+                for m in 0..=ntau {
+                    assert!(
+                        d.lmix_raw_block(tstp, m).iter().all(|z| *z != sentinel),
+                        "lmix ({tstp}, {m})"
+                    );
+                }
             }
-            let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-            deriv1_matsubara(&mut da, &a, &integ, 1.0);
-            // -d/dtau of (m + 1)^2 on the grid tau_m = m / (2k + 1)
-            for m in 0..=c.ntau {
-                let want = Complex::new(-2.0 * (m + 1) as f64 * (2 * k + 1) as f64, 0.0);
-                assert!(
-                    (da.get_mat(m, 0, 0) - want).abs() < 1e-9,
-                    "k={k} m={m}: {} vs {want}",
-                    da.get_mat(m, 0, 0)
-                );
+            // everything else keeps the sentinel
+            for d in [&da, &db] {
+                for i in 0..=nt {
+                    if i != tstp {
+                        for m in 0..=ntau {
+                            assert!(d.lmix_raw_block(i, m).iter().all(|z| *z == sentinel));
+                        }
+                    }
+                    for j in 0..=i {
+                        assert!(d.ret_raw_block(i, j).iter().all(|z| *z == sentinel));
+                    }
+                    for j in i..=nt {
+                        assert!(d.less_raw_block(i, j).iter().all(|z| *z == sentinel));
+                    }
+                }
+                assert!(d.mat.raw().iter().all(|z| *z == sentinel));
             }
         }
     }
@@ -926,5 +1148,121 @@ mod tests {
         let acc = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let mut o = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         deriv1_element(-1, 0, &mut o, &a, Some(&acc), &Integrator::new(2), 0.1);
+    }
+
+    /// A grid without the time steps `0, ..., k` is rejected.
+    #[test]
+    #[should_panic(expected = "needs the time steps 0..=k")]
+    fn rejects_lmix_grid_below_k() {
+        // nt = k: one time step short of the minimum k + 1
+        let k = 3i64;
+        let c = Contour::new(k, 2 * k, 1, 1, 1.0, 1.0);
+        let a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut o = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        deriv1_lmix(k, &mut o, &a, &Integrator::new(k), 0.1);
+    }
+
+    /// A negative time step is rejected by the left-mixing derivatives.
+    #[test]
+    #[should_panic(expected = "deriv2_lmix: 0 <= tstp <= nt")]
+    fn rejects_negative_tstp_lmix() {
+        let c = Contour::new(5, 5, 1, 1, 1.0, 1.0);
+        let a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        let mut o = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        deriv2_lmix(-1, &mut o, &a, &Integrator::new(2), 1.0);
+    }
+
+    /// The imaginary-time derivative is exact on the smallest allowed Matsubara
+    /// grid, `ntau = 2k + 1`.
+    #[test]
+    fn matsubara_grid_lower_bound() {
+        for k in 1..=5i64 {
+            let integ = Integrator::new(k);
+            // minimal valid grid: ntau = 2k+1 intervals (2k+2 points)
+            let c = Contour::new(k + 1, 2 * k + 1, 1, 1, 1.0, 1.0);
+            let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            for m in 0..=c.ntau {
+                a.set_mat(m, 0, 0, Complex::new((m + 1) as f64 * (m + 1) as f64, 0.0));
+            }
+            let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            deriv1_matsubara(&mut da, &a, &integ, 1.0);
+            // -d/dtau of (m + 1)^2 on the grid tau_m = m / (2k + 1)
+            for m in 0..=c.ntau {
+                let want = Complex::new(-2.0 * (m + 1) as f64 * (2 * k + 1) as f64, 0.0);
+                assert!(
+                    (da.get_mat(m, 0, 0) - want).abs() < 1e-9,
+                    "k={k} m={m}: {} vs {want}",
+                    da.get_mat(m, 0, 0)
+                );
+            }
+        }
+    }
+
+    /// Left and right derivatives of the left-mixing component are exact
+    /// on matrix polynomials for the orders 1 to 5, for square and
+    /// non-square blocks.
+    #[test]
+    fn lmix_polynomial_exactness() {
+        let ic = Complex::new(0.0, 1.0);
+        for k in 1..=5i64 {
+            for nel in [1usize, 4, 2] {
+                let dims = match nel {
+                    1 => (1, 1),
+                    4 => (2, 2),
+                    _ => (1, 2),
+                };
+                // grid: nt = 2k+4 and ntau = 2k+3 intervals
+                let (nt, ntau) = (2 * k + 4, 2 * k + 3);
+                let (h, beta) = (0.1f64, 0.7f64);
+                let hv = beta / ntau as f64;
+                let c = Contour::new(nt, ntau, dims.0, dims.1, nt as f64 * h, beta);
+                let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+                let fm = Poly2::new(k as usize, nel, 0x5678 + k as u64);
+                fill_lmix_from_polynomial(&mut a, h, &fm, hv);
+
+                let integ = Integrator::new(k);
+                let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+                let mut db = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+                for i in 0..=nt {
+                    deriv1_lmix(i, &mut da, &a, &integ, h);
+                    deriv2_lmix(i, &mut db, &a, &integ, beta);
+                }
+                let mut err = 0.0f64;
+                for i in 0..=nt {
+                    for m in 0..=ntau {
+                        let want = fm
+                            .deriv_t(i as f64 * h, m as f64 * hv)
+                            .iter()
+                            .map(|z| ic * *z)
+                            .collect::<Vec<_>>();
+                        err = max_block_error(err, da.lmix_raw_block(i, m), &want);
+                        let want = fm.deriv_s(i as f64 * h, m as f64 * hv);
+                        err = max_block_error(err, db.lmix_raw_block(i, m), &want);
+                    }
+                }
+                assert!(err <= 1e-10, "k={k} nel={nel} lmix err={err}");
+            }
+        }
+    }
+
+    /// The derivatives are exact on the smallest allowed grid,
+    /// `nt = k + 1` and `ntau = k`.
+    #[test]
+    fn lmix_grid_lower_bound() {
+        for k in 1..=5i64 {
+            let integ = Integrator::new(k);
+            let c = Contour::new(k + 1, k, 1, 1, 1.0, 1.0);
+            let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            let fm = Poly2::new(k as usize, 1, 0x7777 + k as u64);
+            fill_lmix_from_polynomial(&mut a, 0.1, &fm, 1.0 / k as f64);
+            let mut da = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            let mut db = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+            deriv1_lmix(k + 1, &mut da, &a, &integ, 0.1);
+            deriv2_lmix(k + 1, &mut db, &a, &integ, 1.0);
+            let (t, s) = ((k + 1) as f64 * 0.1, 1.0);
+            let want = Complex::new(0.0, 1.0) * fm.deriv_t(t, s)[0];
+            assert!((da.get_lmix(k + 1, k, 0, 0) - want).abs() < 1e-10);
+            assert!((db.get_lmix(k + 1, k, 0, 0) - fm.deriv_s(t, s)[0]).abs() < 1e-10);
+        }
     }
 }
