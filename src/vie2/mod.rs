@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/vie2/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the VIE2 family ([1+F]G = Q, the GW W equation): mat /
 //           start / timestep stages, singular kernels, moving-window,
 //           pseudo-particle

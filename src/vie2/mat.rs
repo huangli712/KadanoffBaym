@@ -1,7 +1,29 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Matsubara component of the VIE2: fixpoint, conjugate
 //           gradient, and frequency-domain methods
+//
+
+//!
+//! *Remarks* : *Matsubara VIE2*
+//!
+//! The three methods of `MatsubaraMethod` solve the same equation:
+//!
+//! * `Fixpoint`: start from the frequency-domain seed (`pcf = 5`), then
+//!   apply `nfixpoint` preconditioned residual corrections
+//!   `R = F*G + G - Q`, `G -> G - P^{-1}R`.
+//!
+//! * `Cg`: start from the frequency-domain seed (`pcf = 3`), then apply
+//!   the Fletcher-Reeves conjugate gradient method to the hermitian
+//!   operator `A(X) = X + [F*X + X*Fcc]/2` with the Gregory-weighted
+//!   inner product.
+//!
+//! * `Fourier`: the frequency-domain seed itself (`pcf = 20` and the
+//!   cubically corrected transform); the number of imaginary time
+//!   intervals must be even.
+//!
 
 use crate::base::MatsubaraMethod;
 use crate::types::ContourGreen;
@@ -11,27 +33,14 @@ use crate::base::{matsubara_cg, matsubara_fixpoint, matsubara_seed};
 
 use crate::vie2::check::{check_vie2, check_vie2_order};
 
-///
-/// *Remarks* : *Matsubara VIE2*
-///
-/// The three methods of [`MatsubaraMethod`] solve the same equation:
-///
-/// * `Fixpoint`: start from the frequency-domain seed (`pcf = 5`), then
-///   apply `nfixpoint` preconditioned residual corrections
-///   `R = F*G + G - Q`, `G -> G - P^{-1}R`.
-///
-/// * `Cg`: start from the frequency-domain seed (`pcf = 3`), then apply
-///   the Fletcher-Reeves conjugate gradient method to the hermitian
-///   operator `A(X) = X + [F*X + X*Fcc]/2` with the Gregory-weighted
-///   inner product.
-///
-/// * `Fourier`: the frequency-domain seed itself (`pcf = 20` and the
-///   cubically corrected transform); the number of imaginary time
-///   intervals must be even.
-///
-///
 /// Solve the Matsubara component of the VIE2 `[1 + F] * G = Q`; only
 /// the Matsubara component of `g` is modified.
+///
+/// `f` is the kernel `F`, `fcc` the hermitian conjugate partner of `f`, `q` the
+/// source term `Q`, `beta` the inverse temperature, `integ` the integrator (its
+/// order `k` is the solver order), `method` the Matsubara solver, `nfixpoint`
+/// the number of preconditioned residual corrections, `maxiter` the maximal
+/// number of iterations and `tol` the convergence tolerance.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_mat(
     g: &mut ContourGreen,
