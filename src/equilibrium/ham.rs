@@ -1,7 +1,65 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/equilibrium/ham.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : equilibrium propagators from a Hamiltonian, and the
 //           Hamiltonian checks shared with the Dyson solvers
+//
+
+//!
+//! *Remarks* : *Free Green's Functions From Hamiltonian*
+//!
+//! Let ``K = \mu - H(-i\beta) = R\ \mathrm{diag}(\lambda) R^{\dagger}``, and
+//! ``U_n`` be the propagator from 0 to ``t_n``, including the phase
+//! ``e^{i\mu t_n}``. For fermions,
+//!
+//! ```math
+//! \begin{equation}
+//! G^{M}(\tau) = -R\ \mathrm{diag}[e^{\tau\lambda}n_F(\lambda)] R^{\dagger},
+//! \quad
+//! G^{\rceil}(t_n,\tau) = iU_n R\ \mathrm{diag}[e^{-\tau\lambda}n_F(-\lambda)]
+//! R^{\dagger},
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! G^{R}(t_n,t_j) = -iU_n U^{\dagger}_j,
+//! \quad
+//! G^{<}(t_j,t_n) = iU_j N U^{\dagger}_n,
+//! \quad
+//! N = R\ \mathrm{diag}[n_F(-\lambda)] R^{\dagger}.
+//! \end{equation}
+//! ```
+//!
+//! For bosons, ``G^{M}`` and ``N`` change sign, ``n_F`` is replaced by
+//! ``n_B``, and ``G^{\rceil}`` is multiplied by -1.
+//!
+//! For a constant Hamiltonian, ``U_n = e^{ihnK}``. For a time-dependent
+//! Hamiltonian, the commutator-free expansions of order 2 and 4 are used,
+//!
+//! ```math
+//! \begin{equation}
+//! U_n = e^{-ih H(t_{n-1/2})} U_{n-1}, \quad
+//! U_n = e^{-ih(a_1 H_1 + a_2 H_2)} e^{-ih(a_2 H_1 + a_1 H_2)} U_{n-1},
+//! \end{equation}
+//! ```
+//!
+//! where ``H_{1,2} = H(t_{n-1} + c_{1,2} h)``, ``c_{1,2} = 1/2 \mp \sqrt{3}/6``
+//! and ``a_{1,2} = (3 \mp 2\sqrt{3})/12``. The Hamiltonian at the fractional
+//! time points is obtained by polynomial interpolation of order `solve_order`.
+//! Finally ``U_n \to U_n e^{i\mu t_n}``.
+//!
+//! If the Hamiltonian is extrapolated (`fix_hamiltonian = false`), every
+//! extrapolated step reads rows that were themselves extrapolated, so `h`
+//! beyond its first `solve_order + 1` values is a polynomial continuation of
+//! those values. Its round-off grows like `m^(solve_order + 1)` in the number
+//! `m` of extrapolated steps (order 5: of the order of `1e-6` after 160 steps
+//! and `2e-4` after 320 steps), even for a polynomial `h` that the
+//! extrapolation reproduces exactly, so the mode is reliable only for a limited
+//! number of steps. Pass `h` at all steps and use `fix_hamiltonian = true`
+//! otherwise.
+//!
 
 use std::iter::once;
 
@@ -114,9 +172,9 @@ fn check_static_hamiltonian(g: &ContourGreen, h0: &DenseMat) {
 
 /// Fill the Matsubara component `G^M(tau_m)`, `m = 0 ..= ntau`, of the
 /// free propagator with the eigendecomposition
-/// `K = mu*I - H = R diag(lambda) R^dagger`: `-R diag[e^{tau lambda}
-/// n_F(lambda)] R^dagger` for fermions and `+R diag[e^{tau lambda}
-/// n_B(lambda)] R^dagger` for bosons.
+/// `K = mu*I - H = R diag(lambda) R^dagger`:
+/// `-R diag[e^{tau lambda} n_F(lambda)] R^dagger` for fermions and
+/// `+R diag[e^{tau lambda} n_B(lambda)] R^dagger` for bosons.
 fn fill_matsubara(mat: &mut MatComp, lambda: &[f64], r: &DenseMat, beta: f64, fermion: bool) {
     let dtau = beta / mat.ntau as f64;
     for m in 0..=(mat.ntau as i64) {
@@ -218,53 +276,10 @@ fn fill_from_propagator(g: &mut ContourGreen, mu: f64, h0: &DenseMat, beta: f64,
     }
 }
 
-///
-/// *Remarks* : *Free Green's Functions From Hamiltonian*
-///
-/// Let ``K = \mu - H(-i\beta) = R\ \mathrm{diag}(\lambda) R^{\dagger}``, and
-/// ``U_n`` be the propagator from 0 to ``t_n``, including the phase
-/// ``e^{i\mu t_n}``. For fermions,
-///
-/// ```math
-/// \begin{equation}
-/// G^{M}(\tau) = -R\ \mathrm{diag}[e^{\tau\lambda}n_F(\lambda)] R^{\dagger},
-/// \quad
-/// G^{\rceil}(t_n,\tau) = iU_n R\ \mathrm{diag}[e^{-\tau\lambda}n_F(-\lambda)]
-/// R^{\dagger},
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// G^{R}(t_n,t_j) = -iU_n U^{\dagger}_j,
-/// \quad
-/// G^{<}(t_j,t_n) = iU_j N U^{\dagger}_n,
-/// \quad
-/// N = R\ \mathrm{diag}[n_F(-\lambda)] R^{\dagger}.
-/// \end{equation}
-/// ```
-///
-/// For bosons, ``G^{M}`` and ``N`` change sign, ``n_F`` is replaced by
-/// ``n_B``, and ``G^{\rceil}`` is multiplied by -1.
-///
-/// For a constant Hamiltonian, ``U_n = e^{ihnK}``. For a time-dependent
-/// Hamiltonian, the commutator-free expansions of order 2 and 4 are used,
-///
-/// ```math
-/// \begin{equation}
-/// U_n = e^{-ih H(t_{n-1/2})} U_{n-1}, \quad
-/// U_n = e^{-ih(a_1 H_1 + a_2 H_2)} e^{-ih(a_2 H_1 + a_1 H_2)} U_{n-1},
-/// \end{equation}
-/// ```
-///
-/// where ``H_{1,2} = H(t_{n-1} + c_{1,2} h)``, ``c_{1,2} = 1/2 \mp
-/// \sqrt{3}/6``, ``a_{1,2} = (3 \mp 2\sqrt{3})/12``. The Hamiltonian at the
-/// fractional time points is obtained by polynomial interpolation of order
-/// `solve_order`. Finally ``U_n \to U_n e^{i\mu t_n}``. The time-dependent
-/// case is handled by [`from_ham_cf`].
-///
-///
 /// Free Green's function of the constant hermitian Hamiltonian `h0`.
+///
+/// `g` is the Green's function filled, `mu` the chemical potential, `beta` the
+/// inverse temperature and `h` the real time step.
 pub fn from_ham(g: &mut ContourGreen, mu: f64, h0: &DenseMat, beta: f64, h: f64) {
     check_static_hamiltonian(g, h0);
     assert!(beta > 0.0, "from_ham: beta must be positive");
@@ -281,9 +296,7 @@ pub fn from_ham(g: &mut ContourGreen, mu: f64, h0: &DenseMat, beta: f64, h: f64)
     fill_from_propagator(g, mu, h0, beta, &u);
 }
 
-// ------------------------------------------------------------------
-// Matsubara solution from a Hamiltonian
-// ------------------------------------------------------------------
+// --- Matsubara solution from a Hamiltonian ---
 
 /// Free Matsubara Green's function of the hermitian matrix `H[MATSUBARA]`:
 /// `-R diag(e^{tau lambda} n_F(lambda)) R^dag` for fermions and
@@ -292,6 +305,9 @@ pub fn from_ham(g: &mut ContourGreen, mu: f64, h0: &DenseMat, beta: f64, h: f64)
 ///
 /// The result is written into `g0`; only the Matsubara block of `h` is
 /// read.
+///
+/// `beta` is the inverse temperature and `sign` the statistics (`Sign::Fermi`
+/// or `Sign::Bose`).
 pub fn from_ham_mat(g0: &mut MatComp, mu: f64, h: &TimeFunction, beta: f64, sign: Sign) {
     let d = g0.size1;
     check_hamiltonian(h, once(MATSUBARA), d);
@@ -304,9 +320,7 @@ pub fn from_ham_mat(g0: &mut MatComp, mu: f64, h: &TimeFunction, beta: f64, sign
     fill_matsubara(g0, &lambda, &r, beta, sign == Sign::Fermi);
 }
 
-// ------------------------------------------------------------------
-// Time-dependent Hamiltonian: commutator-free propagators
-// ------------------------------------------------------------------
+// --- Time-dependent Hamiltonian: commutator-free propagators ---
 
 /// Prepare the Hamiltonian for the propagation from `tstp - 1` to
 /// `tstp` (0-based indices). If `fix = false`, `h[tstp]` is extrapolated
@@ -319,8 +333,8 @@ fn prepare_hamiltonian(tstp: i64, h: &mut TimeFunction, kt: i64, fix: bool) -> i
     tstp.max(kt)
 }
 
-/// Second order commutator-free propagation `U_n = e^{-i h H(t_{n-1/2})}
-/// U_{n-1}`.
+/// Second order commutator-free propagation
+/// `U_n = e^{-i h H(t_{n-1/2})} U_{n-1}`.
 fn propagator_cf2(
     u: &mut [DenseMat],
     tstp: i64,
@@ -364,22 +378,14 @@ fn propagator_cf4(
 }
 
 /// Calculate the free Green's function of the time-dependent hermitian
-/// Hamiltonian `h`. The Matsubara component
-/// is determined by `h` at the Matsubara axis; the propagators use the
-/// commutator-free expansion of order `cf_order` (2 or 4) with the
-/// Hamiltonian at the fractional time points interpolated to
-/// `solve_order`. If `fix_hamiltonian = false`, the values of `h` at
-/// `t > solve_order` are extrapolated from the previous time steps and
-/// written into `h`.
+/// Hamiltonian `h`. The Matsubara component is determined by `h` at the
+/// Matsubara axis. If `fix_hamiltonian = false`, the values of `h` at
+/// `t > solve_order` are extrapolated from the previous time steps and written
+/// into `h`.
 ///
-/// In that mode every extrapolated step reads rows that were themselves
-/// extrapolated, so `h` beyond its first `solve_order + 1` values is a
-/// polynomial continuation of those values. Its round-off grows like
-/// `m^(solve_order + 1)` in the number `m` of extrapolated steps (order 5:
-/// of the order of `1e-6` after 160 steps and `2e-4` after 320 steps), even
-/// for a polynomial `h` that the extrapolation reproduces exactly, so the
-/// mode is reliable only for a limited number of steps. Pass `h` at all
-/// steps and use `fix_hamiltonian = true` otherwise.
+/// `g` is the Green's function filled, `mu` the chemical potential, `beta` the
+/// inverse temperature, `hstep` the real time step and `cf_order` the order of
+/// the commutator-free propagator (2 or 4).
 #[allow(clippy::too_many_arguments)]
 pub fn from_ham_cf(
     g: &mut ContourGreen,
@@ -453,26 +459,38 @@ mod tests {
 
     use crate::types::Contour;
 
+    /// Number of real time steps `nt`.
     const NT: i64 = 100;
+
+    /// Number of imaginary time steps `ntau`.
     const NTAU: i64 = 100;
+
+    /// Real time length.
     const TMAX: f64 = 1.0;
+
+    /// Inverse temperature.
     const BETA: f64 = 5.0;
+
+    /// Real time step.
     const HSTEP: f64 = TMAX / 100.0;
+
+    /// Imaginary time step.
     const DTAU: f64 = BETA / 100.0;
+
+    /// Chemical potential.
     const MU: f64 = 0.3;
+
+    /// Relative tolerance of the element comparisons.
     const TOL: f64 = 1e-12;
 
-    fn approx(a: Complex, b: Complex) -> bool {
+    /// Whether `a` approximates `b` within `TOL`.
+    fn is_close(a: Complex, b: Complex) -> bool {
         (a - b).abs() <= TOL * (1.0 + b.abs())
     }
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
     /// H0 = diag(-0.4, 0.6), mu = 0.1: K = diag(0.5, -0.5) with
@@ -520,6 +538,8 @@ mod tests {
         assert!((g.get_lmix(0, 0, 0, 0) - i * fermi(beta, -0.5)).abs() < 1e-12);
     }
 
+    /// The free Green's function of a scalar Hamiltonian matches the analytic
+    /// fermionic and bosonic forms.
     #[test]
     fn from_ham_scalar_fermion_and_boson() {
         let cases = [(Sign::Fermi, 1.0f64), (Sign::Bose, 1.0f64)];
@@ -543,7 +563,7 @@ mod tests {
                 let tau = m as f64 * DTAU;
                 let want = Complex::new(-(-e * tau).exp() * (1.0 + xi * n), 0.0);
                 assert!(
-                    approx(g.get_mat(m, 0, 0), want),
+                    is_close(g.get_mat(m, 0, 0), want),
                     "mat({m}) = {:?} vs {want:?}",
                     g.get_mat(m, 0, 0)
                 );
@@ -554,7 +574,7 @@ mod tests {
                 for j in 0..=i {
                     let want = Complex::new(0.0, -1.0)
                         * Complex::from_polar(1.0, -e * (i - j) as f64 * HSTEP);
-                    assert!(approx(g.get_ret(i, j, 0, 0), want), "ret({i},{j})");
+                    assert!(is_close(g.get_ret(i, j, 0, 0), want), "ret({i},{j})");
                 }
             }
 
@@ -565,7 +585,7 @@ mod tests {
                     let want = -Complex::new(0.0, xi * n)
                         * Complex::new((e * tau).exp(), 0.0)
                         * Complex::from_polar(1.0, -e * i as f64 * HSTEP);
-                    assert!(approx(g.get_lmix(i, m, 0, 0), want), "lmix({i},{m})");
+                    assert!(is_close(g.get_lmix(i, m, 0, 0), want), "lmix({i},{m})");
                 }
             }
 
@@ -575,13 +595,13 @@ mod tests {
                     // e^{-i eps (i-j) h} with i-j <= 0, i.e. e^{+i eps (j-i) h}
                     let want = Complex::new(0.0, -xi * n)
                         * Complex::from_polar(1.0, e * (j - i) as f64 * HSTEP);
-                    assert!(approx(g.get_less(i, j, 0, 0), want), "less({i},{j})");
+                    assert!(is_close(g.get_less(i, j, 0, 0), want), "less({i},{j})");
                 }
             }
 
             // KMS boundary: G(0+) - xi G(beta-) = -1
             assert!(
-                approx(
+                is_close(
                     g.get_mat(0, 0, 0) - g.get_mat(NTAU, 0, 0) * Complex::new(xi, 0.0),
                     Complex::new(-1.0, 0.0)
                 ),
@@ -592,15 +612,17 @@ mod tests {
                 let want =
                     Complex::new(0.0, 1.0) * g.get_mat(NTAU - m, 0, 0) * Complex::new(xi, 0.0);
                 assert!(
-                    approx(g.get_lmix(0, m, 0, 0), want),
+                    is_close(g.get_lmix(0, m, 0, 0), want),
                     "lmix boundary at m = {m}"
                 );
             }
             // Equal-time: G<(0,0) = Grangle(0,0)
-            assert!(approx(g.get_less(0, 0, 0, 0), g.get_lmix(0, 0, 0, 0)));
+            assert!(is_close(g.get_less(0, 0, 0, 0), g.get_lmix(0, 0, 0, 0)));
         }
     }
 
+    /// The free Green's function of a hermitian matrix Hamiltonian matches the
+    /// analytic form.
     #[test]
     fn from_ham_matrix_hermitian_fermion() {
         let cont = Contour::new(NT, NTAU, 2, 2, TMAX, BETA);
@@ -646,16 +668,16 @@ mod tests {
             for a in 0..2 {
                 for b in 0..2 {
                     assert!(
-                        approx(g.get_ret(i, i, a, b), eye(a, b) * Complex::new(0.0, -1.0)),
+                        is_close(g.get_ret(i, i, a, b), eye(a, b) * Complex::new(0.0, -1.0)),
                         "ret({i},{i})[{a},{b}]"
                     );
                     // G^<(t,t) = i rho, anti-hermitian
                     let v = g.get_less(i, i, a, b);
                     assert!(
-                        approx(v, rho.get(a, b) * Complex::new(0.0, 1.0)),
+                        is_close(v, rho.get(a, b) * Complex::new(0.0, 1.0)),
                         "less diag"
                     );
-                    assert!(approx(v, -g.get_less(i, i, b, a).conj()), "anti-herm");
+                    assert!(is_close(v, -g.get_less(i, i, b, a).conj()), "anti-herm");
                 }
             }
         }
@@ -681,7 +703,7 @@ mod tests {
                 for a in 0..2 {
                     for b in 0..2 {
                         assert!(
-                            approx(g.get_ret(i, j, a, b), want.get(a, b)),
+                            is_close(g.get_ret(i, j, a, b), want.get(a, b)),
                             "ret({i},{j})[{a},{b}]"
                         );
                     }
@@ -707,7 +729,7 @@ mod tests {
                 for a in 0..2 {
                     for b in 0..2 {
                         assert!(
-                            approx(
+                            is_close(
                                 g.get_less(i, j, a, b),
                                 prod.get(a, b) * Complex::new(0.0, 1.0)
                             ),
@@ -725,7 +747,7 @@ mod tests {
             for a in 0..2 {
                 for b in 0..2 {
                     assert!(
-                        approx(g.get_mat(m, a, b), g.get_mat(m, b, a).conj()),
+                        is_close(g.get_mat(m, a, b), g.get_mat(m, b, a).conj()),
                         "mat hermitian at m = {m}"
                     );
                 }
@@ -734,11 +756,11 @@ mod tests {
         for a in 0..2 {
             for b in 0..2 {
                 assert!(
-                    approx(g.get_mat(NTAU, a, b), -rho.get(a, b)),
+                    is_close(g.get_mat(NTAU, a, b), -rho.get(a, b)),
                     "mat(beta)[{a},{b}]"
                 );
                 assert!(
-                    approx(g.get_mat(0, a, b), rho.get(a, b) - eye(a, b)),
+                    is_close(g.get_mat(0, a, b), rho.get(a, b) - eye(a, b)),
                     "mat(0)[{a},{b}]"
                 );
             }
@@ -750,7 +772,7 @@ mod tests {
                 for b in 0..2 {
                     let want = g.get_mat(NTAU - m, a, b) * Complex::new(0.0, -1.0);
                     assert!(
-                        approx(g.get_lmix(0, m, a, b), want),
+                        is_close(g.get_lmix(0, m, a, b), want),
                         "lmix boundary at m = {m}"
                     );
                 }
@@ -761,9 +783,10 @@ mod tests {
     /// H(t) = H0 + A t^2 I commutes at all times: the analytic
     /// propagator U(t) = e^{i mu t} e^{-i H0 t} e^{-i phi(t)} with
     /// phi = A t^3 / 3. The polynomial interpolation of a(t) = A t^2
-    /// at order 5 is exact, so CF4 (whose Gauss quadrature is exact for
-    /// cubics) matches the analytic result to round-off, while CF2
-    /// carries the O(h^2) midpoint quadrature error.
+    /// at order 5 is exact, so the fourth-order scheme (whose Gauss
+    /// quadrature is exact for cubics) matches the analytic result to
+    /// round-off, while the second-order scheme carries the O(h^2)
+    /// midpoint quadrature error.
     #[test]
     fn cf2_cf4_match_analytic_commuting() {
         let (beta, hstep, mu, k, nt) = (4.0f64, 0.05, 0.1, 5i64, 30usize);
@@ -857,20 +880,20 @@ mod tests {
     /// H(t) = H0 + a(t) A + b(t) B with non-commuting H0, A, B: no
     /// closed-form propagator exists. The reference is a classical
     /// fourth-order Runge-Kutta integration of `dU/dt = -i (H - mu) U` on
-    /// fine substeps, independent of the exponential propagators and of
-    /// the interpolation of [`from_ham_cf`]. Against it the commutator-free
-    /// propagators must converge with their formal orders 2 and 4.
+    /// fine substeps, independent of the exponential propagators and of the
+    /// interpolation. Against it the commutator-free propagators must converge
+    /// with their formal orders 2 and 4.
     #[test]
     fn cf2_cf4_converge_for_non_commuting_hamiltonian() {
-        // m + alpha * k
+        /// `m + alpha * k`.
         fn add_scaled(m: &DenseMat, alpha: f64, k: &DenseMat) -> DenseMat {
             let mut r = m.clone();
             r.axpy(alpha, k);
             r
         }
 
-        // Frobenius norm of m
-        fn norm(m: &DenseMat) -> f64 {
+        /// The Frobenius norm of `m`.
+        fn frobenius_norm(m: &DenseMat) -> f64 {
             m.raw()
                 .iter()
                 .map(|z| z.abs() * z.abs())
@@ -878,8 +901,8 @@ mod tests {
                 .sqrt()
         }
 
-        // Reference propagators U(t_n, 0) including the phase e^{i mu t_n}:
-        // RK4 on `sub` substeps per time step
+        /// Reference propagators `U(t_n, 0)` with the phase `e^{i mu t_n}`,
+        /// by RK4 on `sub` substeps per time step.
         fn rk4_propagators(
             ham: &dyn Fn(f64) -> DenseMat,
             mu: f64,
@@ -911,7 +934,7 @@ mod tests {
             out
         }
 
-        // Largest difference of the elements of two equal-length slices
+        /// The largest difference of the elements of two equal-length slices.
         fn slice_difference(x: &[Complex], y: &[Complex]) -> f64 {
             x.iter()
                 .zip(y)
@@ -919,7 +942,7 @@ mod tests {
                 .fold(0.0f64, nan_max)
         }
 
-        // Largest difference of all stored ret / lmix / less elements
+        /// The largest difference of all stored ret, lmix, and less elements.
         fn max_difference(x: &ContourGreen, y: &ContourGreen) -> f64 {
             nan_max(
                 nan_max(
@@ -960,7 +983,10 @@ mod tests {
         for (x, y) in [(&h0, &ma), (&h0, &mb), (&ma, &mb)] {
             let mut comm = x.mat_mul(y);
             comm.axpy(-1.0, &y.mat_mul(x));
-            assert!(norm(&comm) > 0.1, "the test Hamiltonian must not commute");
+            assert!(
+                frobenius_norm(&comm) > 0.1,
+                "the test Hamiltonian must not commute"
+            );
         }
 
         // contour and H(t) for the `nt`-step grid of [0, tmax]; H is exact

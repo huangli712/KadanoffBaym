@@ -1,8 +1,51 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/equilibrium/dos.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : equilibrium propagators from a density of states
 //
-// Split from the former standard.rs
+
+//!
+//! *Remarks* : *Equilibrium Green's Functions From DOS*
+//!
+//! For a density of states ``\rho(\epsilon)`` with support ``[lo, hi]``,
+//! ``x = \epsilon - \mu``, and the statistics ``\xi = -1`` (``+1``) for
+//! fermions (bosons), the equilibrium Green's function reads
+//!
+//! ```math
+//! \begin{equation}
+//! G^{R}(t,t') = -i \int d\epsilon\ \rho(\epsilon) e^{-i\epsilon(t-t')},
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! G^{<}(t,t') = -i\xi \int d\epsilon\ \rho(\epsilon) n_{\xi}(x)
+//! e^{-i\epsilon(t-t')},
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! G^{\rceil}(t,\tau) = -i\xi \int d\epsilon\ \rho(\epsilon)
+//! e^{\tau x} n_{\xi}(x) e^{-i\epsilon t}.
+//! \end{equation}
+//! ```
+//!
+//! The Matsubara component is evaluated by the overflow-safe expressions
+//! ``\xi \rho(\epsilon) e^{-\tau x} n_{\xi}(-x)`` (``x > 0``) and
+//! ``-\rho(\epsilon) e^{(\beta-\tau) x} n_{\xi}(x)`` (``x \le 0``). For
+//! matrix-valued functions, the result is ``G = g\ I_d``.
+//!
+//! The Fourier integrals are evaluated by the adaptive, cubically corrected
+//! discrete Fourier transform. The integration interval is divided into
+//! panels of `nn` subintervals. The panels are determined at ω = 0: the
+//! first panel is always bisected (if `limit > 1`), then the panel with the
+//! largest error estimate is bisected, until there are `limit - 1` panels.
+//! There is no tolerance and no early termination. The error estimate is
+//! given by the difference between the results with `nn` and `nn/2`
+//! subintervals.
+//!
 
 use crate::complex::Complex;
 use crate::types::{ContourGreen, Sign};
@@ -12,12 +55,20 @@ use crate::math::{bose, bose_tau, fermi, fermi_tau};
 
 /// The component selector of the DOS integrand.
 enum DosComp {
+    /// The retarded component.
     Ret,
+
+    /// The lesser component.
     Les,
+
+    /// The left-mixing component.
     Tv,
+
+    /// The Matsubara component.
     Mat,
 }
 
+/// Validate the common arguments of the constructors from a density of states.
 fn check_equilibrium(g: &ContourGreen, beta: f64, limit: i64, nn: i64) {
     assert!(beta > 0.0, "beta must be positive");
     assert!(g.size1 == g.size2, "G must be square");
@@ -78,6 +129,10 @@ fn dos_integrand(
 
 /// Matsubara component of the equilibrium Green's function for the
 /// density of states `dos` with the support `[lo, hi]`.
+///
+/// `g` is the Green's function filled, `beta` the inverse temperature, `mu` the
+/// chemical potential, `limit` the panel budget and `nn` the number of
+/// subintervals per panel.
 #[allow(clippy::too_many_arguments)]
 pub fn from_dos_mat(
     g: &mut ContourGreen,
@@ -107,50 +162,12 @@ pub fn from_dos_mat(
     }
 }
 
+/// All the components of the equilibrium Green's function for the density of
+/// states `dos` on `[lo, hi]`.
 ///
-/// *Remarks* : *Equilibrium Green's Functions From DOS*
-///
-/// For a density of states ``\rho(\epsilon)`` with support ``[lo, hi]``,
-/// ``x = \epsilon - \mu``, and the statistics ``\xi = -1`` (``+1``) for
-/// fermions (bosons), the equilibrium Green's function reads
-///
-/// ```math
-/// \begin{equation}
-/// G^{R}(t,t') = -i \int d\epsilon\ \rho(\epsilon) e^{-i\epsilon(t-t')},
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// G^{<}(t,t') = -i\xi \int d\epsilon\ \rho(\epsilon) n_{\xi}(x)
-///     e^{-i\epsilon(t-t')},
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// G^{\rceil}(t,\tau) = -i\xi \int d\epsilon\ \rho(\epsilon)
-///     e^{\tau x} n_{\xi}(x) e^{-i\epsilon t}.
-/// \end{equation}
-/// ```
-///
-/// The Matsubara component is evaluated by the overflow-safe expressions
-/// ``\xi \rho(\epsilon) e^{-\tau x} n_{\xi}(-x)`` (``x > 0``) and
-/// ``-\rho(\epsilon) e^{(\beta-\tau) x} n_{\xi}(x)`` (``x \le 0``). For
-/// matrix-valued functions, the result is ``G = g\ I_d``.
-///
-/// The Fourier integrals are evaluated by the adaptive, cubically corrected
-/// discrete Fourier transform. The integration interval is divided into
-/// panels of `nn` subintervals. The panels are determined at ω = 0: the
-/// first panel is always bisected (if `limit > 1`), then the panel with the
-/// largest error estimate is bisected, until there are `limit - 1` panels.
-/// There is no tolerance and no early termination. The error estimate is
-/// given by the difference between the results with `nn` and `nn/2`
-/// subintervals.
-///
-///
-/// All the components of the equilibrium Green's function for the
-/// density of states `dos`.
+/// `g` is the Green's function filled, `beta` the inverse temperature, `hstep`
+/// the real time step, `mu` the chemical potential, `limit` the panel budget
+/// and `nn` the number of subintervals per panel.
 #[allow(clippy::too_many_arguments)]
 pub fn from_dos(
     g: &mut ContourGreen,
