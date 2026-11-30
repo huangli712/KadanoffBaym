@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/base/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : base components shared by the Dyson and VIE2 solver
 //           families
 //

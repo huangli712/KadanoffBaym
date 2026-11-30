@@ -1,9 +1,34 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/base/seed.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : frequency-domain Matsubara seed solver shared by the
 //           Dyson and VIE2 families
 //
+
+//!
+//! *Remarks* : *Matsubara Seed*
+//!
+//! The equation ``[1 + F] * X = B`` is solved in the frequency domain.
+//! The source jumps by `q_inf = xi B(beta) - B(0)` between the ends of
+//! the imaginary-time axis (`xi` is the sign of the statistics). Its
+//! first-order tail `c_0(tau)`, for which `B(tau) + c_0(tau)` is
+//! continuous, is split off, and the solution is assembled as
+//!
+//! ```math
+//! \begin{equation}
+//! X(\tau) = c_0(\tau) + \frac{1}{\beta} \sum_{m'}
+//!     \frac{1}{1 + F(i\omega_{m'})}
+//!     \Bigl[ B(i\omega_{m'}) - \frac{[1 + F(i\omega_{m'})] \, q_\infty}
+//!     {i\omega_{m'}} \Bigr] e^{-i\omega_{m'} \tau} ,
+//! \end{equation}
+//! ```
+//!
+//! where the sum runs over the oversampled Matsubara frequencies
+//! `m' = m + p n` with `p = -pcf ..= pcf`. The bosonic zero frequency
+//! carries no tail term. The Fourier values include the high-frequency
+//! tail corrections of the given order.
+//!
 
 use std::f64::consts::PI;
 
@@ -15,36 +40,76 @@ use crate::types::{MatComp, Sign};
 use crate::fourier::first_order_tail;
 use crate::linalg::{lu_factor_into, lu_solve_mat_into, mul_acc};
 
-/// The seed solver scratch of the fixpoint and conjugate-gradient
-/// Matsubara Dyson/VIE2 solvers (internal): the kernel `F` is fixed across
-/// the iterations, so its raw transform and corrected frequency values
-/// are computed once and reused (`base/mat.rs`).
+/// Scratch of the frequency-domain seed solve for one fixed kernel `F`:
+/// the frequency values of the kernel and the LU factors of
+/// `[1 + F(i w)]` are computed once and reused when only the source
+/// changes between calls.
 pub(crate) struct MatsubaraSeed {
+    /// Size of the square orbital blocks.
     d: usize,
+
+    /// Number of elements of one block, `d * d`.
     nel: usize,
+
+    /// Inverse temperature.
     beta: f64,
+
+    /// Statistics of the functions.
     sign: Sign,
+
+    /// Fourier tables of the Matsubara axis.
     tables: MatsubaraTables,
+
+    /// The oversampled Matsubara indices `m + p n`, `p = -pcf ..= pcf`.
     mps: Vec<i64>,
+
+    /// Tail correction of the kernel at each index of `mps`.
     corrs: Vec<Corr>,
+
+    /// Corrected frequency values `F(i w)` at each index of `mps`.
     f_ft: Vec<Vec<Complex>>,
+
+    /// Scratch for the raw transform of the source, reused between calls.
     b_dft: Vec<Vec<Complex>>,
+
+    /// Scratch for the corrected frequency values of the source.
     b_ft: Vec<Vec<Complex>>,
+
+    /// The solution in imaginary time, one block per Matsubara point.
     xmat: Vec<Vec<Complex>>,
+
+    /// Tail moment `q_inf = xi B(beta) - B(0)` of the source.
     qmasy: Vec<Complex>,
+
     /// Cached LU factorizations of `[1 + F(i w_mp)]` for every
     /// frequency of `mps` (the kernel `F` is fixed for the lifetime of
     /// the seed, so the factors are computed once in `new`).
     lu: Vec<(DenseMat, Vec<usize>)>,
+
+    /// Scratch block for the tail term `q_inf / (i w)`.
     z3m: DenseMat,
+
+    /// Scratch block for the right-hand side of one frequency.
     sol: DenseMat,
+
+    /// Scratch block for the solution of one frequency.
     xout: DenseMat,
+
+    /// Scratch block for the product `F(i w) q_inf / (i w)`.
     fz3: DenseMat,
+
+    /// Scratch column of the back substitution.
     col: Vec<Complex>,
 }
 
 impl MatsubaraSeed {
-    /// Prepare the fixed kernel `f`.
+    /// Prepare the kernel `f` for repeated solves: its frequency values and
+    /// the LU factors of `[1 + F(i w)]` are computed once. `pcf` is the
+    /// number of oversampling copies on each side, `order` the order of the
+    /// tail corrections.
+    ///
+    /// Panics unless the blocks are square, the number of imaginary time
+    /// intervals is even and at least 4, `pcf >= 0` and `beta > 0`.
     pub(crate) fn new(f: &MatComp, beta: f64, sign: Sign, pcf: i64, order: i64) -> MatsubaraSeed {
         let d = f.size1;
         assert_eq!(d, f.size2, "square matrices are expected");
@@ -114,8 +179,11 @@ impl MatsubaraSeed {
         seed
     }
 
-    /// Solve `[1 + F] X = B` for the source `b` (the per-iteration part
-    /// of `matsubara_seed`).
+    /// Solve `[1 + F] X = B` in the frequency domain and write the solution
+    /// into `x`; only the source changes between the calls for one kernel.
+    ///
+    /// Panics when `x` and `b` are not compatible or the solution is not
+    /// finite.
     pub(crate) fn solve(&mut self, x: &mut MatComp, b: &MatComp) {
         assert!(x.is_compatible(b), "X and B are not compatible");
         let n = self.tables.n;
@@ -200,12 +268,13 @@ impl MatsubaraSeed {
 }
 
 /// Solve ``[1 + F] * X = B`` for Matsubara functions in the frequency
-/// domain, see *Remarks* : *Matsubara Seed*. The number of imaginary time
-/// intervals must be even and at least 4; `pcf` is the number of the
-/// oversampling copies on each side.
+/// domain. The number of imaginary time intervals must be even and at
+/// least 4; `pcf` is the number of oversampling copies on each side and
+/// `order` the order of the tail corrections. The solution is written
+/// into `x`; `f` is the kernel and `b` the Matsubara source term.
 ///
-/// The solution is written into `x`; `f` is the kernel and `b` the
-/// Matsubara source term.
+/// `beta` is the inverse temperature and `sign` the statistics (`Sign::Fermi`
+/// or `Sign::Bose`).
 pub fn matsubara_seed(
     x: &mut MatComp,
     f: &MatComp,
@@ -229,13 +298,11 @@ mod tests {
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
+    /// A vanishing kernel makes the seed return the source up to the
+    /// tail-truncation floor.
     #[test]
     fn seed_identity_kernel_returns_source() {
         // F = 0: the seed must reproduce B
