@@ -19,7 +19,7 @@ pub use dos::{BetheDos, GaussianDos, OhmicSymDos};
 pub use extrap::MovingStageWorkspace;
 
 pub use bose::bose;
-pub use deriv::{deriv1_element, deriv1_matsubara, deriv2_element};
+pub use deriv::{deriv1_element, deriv1_lmix, deriv1_matsubara, deriv2_element, deriv2_lmix};
 pub use extrap::{extrapolate_timestep, extrapolate_timestep_moving};
 pub use extrap::{extrapolate_timestep_cf, extrapolate_timestep_of_order};
 pub use interp::interpolation;
