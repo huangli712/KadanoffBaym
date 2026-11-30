@@ -1,14 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/moving.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the truncated (moving) Dyson equation at one time step
 //           (`dyson_moving_timestep` and its `dyson_moving_*` kernels)
 //
-// All kernels act on the relative window indices `(delti, deltj)`
-// directly; the leading row is `delti = 0`. Only the retarded and
-// lesser components are stored; the hermitian relations
-// `G^{R/<}(t_n, t_m) = -G^{R/<}(t_m, t_n)^dagger` reconstruct the
-// blocks with `n < m`.
 
+//!
+//! All kernels act on the relative window indices `(delti, deltj)`
+//! directly; the leading row is `delti = 0`. Only the retarded and
+//! lesser components are stored; the hermitian relations
+//! `G^{R/<}(t_n, t_m) = -G^{R/<}(t_m, t_n)^dagger` reconstruct the
+//! blocks with `n < m`.
 //!
 //! *Remarks* : *Truncated Dyson Equation*
 //!
@@ -65,9 +68,12 @@ use crate::dyson::check::check_moving_hamiltonian;
 /// step `tstp`) of the moving Green's function `g`. `g`, `sigma`, and
 /// `h` must be initialized, with the same cut-off
 /// `tc >= 2 solve_order + 2` and leading time step `tstp`. The history
-/// rows of `g` are not changed. Pass one [`MovingDysonWorkspace`] (and
+/// rows of `g` are not changed. Pass one `MovingDysonWorkspace` (and
 /// the matching `Integrator`) built before the time-step loop; reuse is
 /// valid while the moving `sigma` is unchanged.
+///
+/// `mu` is the chemical potential, `hstep` the real time step, `integ` the
+/// integrator (its order `k` is the solver order) and `ws` the workspace.
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_moving_timestep(
     tstp: i64,

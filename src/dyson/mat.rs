@@ -1,7 +1,47 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Matsubara Dyson equation: fixpoint, conjugate gradient, and
 //           frequency-domain methods
+//
+
+//!
+//! *Remarks* : *Matsubara Dyson Equation*
+//!
+//! Let ``G_0`` be the free Matsubara Green's function of ``H(-i\beta)``.
+//! The Matsubara Dyson equation is written as
+//!
+//! ```math
+//! \begin{equation}
+//! [1 + F] * G = Q, \quad F = -G_0 * \Sigma, \quad Q = G_0.
+//! \end{equation}
+//! ```
+//!
+//! Two methods are supported:
+//!
+//! * `MatsubaraMethod::Fixpoint`: start from the frequency-domain solution
+//!   (`pcf = 5`), then apply the preconditioned residual corrections
+//!   ``R = F*G + G - Q``, ``G \to G - P^{-1}R`` for `maxiter` (default 6)
+//!   times.
+//! * `MatsubaraMethod::Cg`: start from the frequency-domain solution
+//!   (`pcf = 3`), then apply the Fletcher-Reeves conjugate gradient method
+//!   to the hermitian operator ``A(X) = X + [F*X + X*F^{cc}]/2``, where
+//!   ``F^{cc} = -\Sigma * G_0``. The inner product is
+//!   ``\langle X,Y \rangle = \sum_r w_r \sum_{ab}``
+//!   ``\mathrm{Re}[(X^{\dagger}_r Y_r)_{ab}]``, where ``w_r`` are the
+//!   Gregory end weights.
+//!
+//! The method `MatsubaraMethod::Fourier` solves the equation in the
+//! frequency domain with `pcf = 10` oversampling copies and the cubically
+//! corrected transform. With ``K = H - \\mu + \\Sigma(i\\omega_n)``, the
+//! non-zero modes contribute
+//! ``[(i\omega_n - K)^{-1}/(i\omega_n)] K / \beta`` and the bosonic zero
+//! mode ``-K^{-1}/\beta``; the free tail ``1/(i\omega_n)`` is treated
+//! analytically by the first-order tail correction. The frequency sum
+//! includes `2pcf + 1` copies of the basic window, and the number of
+//! imaginary time intervals must be even.
+//!
 
 use std::f64::consts::PI;
 
@@ -24,38 +64,15 @@ use crate::linalg::mat_inv;
 
 use crate::dyson::check::check_dyson;
 
-///
-/// *Remarks* : *Matsubara Dyson Equation*
-///
-/// Let ``G_0`` be the free Matsubara Green's function of ``H(-i\beta)``.
-/// The Matsubara Dyson equation is written as
-///
-/// ```math
-/// \begin{equation}
-/// [1 + F] * G = Q, \quad F = -G_0 * \Sigma, \quad Q = G_0.
-/// \end{equation}
-/// ```
-///
-/// Two methods are supported:
-///
-/// * `MatsubaraMethod::Fixpoint` -> Start from the frequency-domain solution (`pcf = 5`),
-///   then apply the preconditioned residual corrections ``R = F*G + G - Q``,
-///   ``G \to G - P^{-1}R`` for `maxiter` (default 6) times.
-///
-/// * `MatsubaraMethod::Cg` -> Start from the frequency-domain solution (`pcf = 3`), then
-///   apply the Fletcher-Reeves conjugate gradient method to the hermitian
-///   operator ``A(X) = X + [F*X + X*F^{cc}]/2``, where
-///   ``F^{cc} = -\Sigma * G_0``. The inner product is
-///   ``\langle X,Y \rangle = \sum_r w_r \sum_{ab} \mathrm{Re}[(X^{\dagger}_r Y_r)_{ab}]``,
-///   where ``w_r`` are the Gregory end weights.
-///
-/// The method `MatsubaraMethod::Fourier` solves the equation in the frequency
-/// domain with `pcf = 10` oversampling copies and the cubically corrected transform.
-///
-///
 /// Solve the Matsubara Dyson equation
 /// `[-d_tau + mu - H] G^M - Sigma^M * G^M = delta(tau)`; only the
 /// Matsubara component of `g` is modified.
+///
+/// `sigma` is the self-energy `Sigma(t,t')`, `h` the Hamiltonian `H(t)`, `beta`
+/// the inverse temperature, `solve_order` the solver order `k`, `method` the
+/// Matsubara solver, `force_hermitian` whether the Matsubara component is
+/// hermitized after the solve, `maxiter` the maximal number of iterations and
+/// `tol` the convergence tolerance.
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_mat(
     g: &mut ContourGreen,
@@ -103,8 +120,14 @@ pub fn dyson_mat(
 }
 
 /// Return the free Matsubara Green's function `G0` and the kernel
-/// `F = -G0 * Sigma`.
-#[doc(hidden)] // test-support export: exercised directly by the integration tests
+/// `F = -G0 * Sigma` (a test-support export, exercised directly by the
+/// integration tests).
+///
+/// `g` is the Green's function solved for, `sigma` the self-energy
+/// `Sigma(t,t')`, `mu` the chemical potential, `h` the Hamiltonian `H(t)`,
+/// `beta` the inverse temperature and `integ` the integrator (its order `k` is
+/// the solver order).
+#[doc(hidden)]
 pub fn dyson_mat_kernel(
     g: &ContourGreen,
     sigma: &ContourGreen,
@@ -124,6 +147,11 @@ pub fn dyson_mat_kernel(
 }
 
 /// Fixpoint solver.
+///
+/// `g` is the Green's function solved for, `sigma` the self-energy
+/// `Sigma(t,t')`, `mu` the chemical potential, `h` the Hamiltonian `H(t)`,
+/// `beta` the inverse temperature, `integ` the integrator (its order `k` is the
+/// solver order) and `maxiter` the maximal number of iterations.
 pub fn dyson_mat_fixpoint(
     g: &mut ContourGreen,
     sigma: &ContourGreen,
@@ -139,6 +167,12 @@ pub fn dyson_mat_fixpoint(
 
 /// Fletcher-Reeves conjugate gradient solver; returns the number of
 /// performed iterations. the parameter list mirrors the reference signature.
+///
+/// `g` is the Green's function solved for, `sigma` the self-energy
+/// `Sigma(t,t')`, `mu` the chemical potential, `h` the Hamiltonian `H(t)`,
+/// `beta` the inverse temperature, `integ` the integrator (its order `k` is the
+/// solver order), `maxiter` the maximal number of iterations and `tol` the
+/// convergence tolerance.
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_mat_cg(
     g: &mut ContourGreen,
@@ -160,19 +194,9 @@ pub fn dyson_mat_cg(
     matsubara_cg(&mut g.mat, &f, &fcc, &g0, beta, sign, integ, maxiter, tol)
 }
 
-/// Frequency-domain solver.
-///
-/// Solve the Matsubara Dyson equation in the frequency domain. With ``K =
-/// H - \\mu + \\Sigma(i\\omega_n)``, the non-zero modes contribute
-/// ``[(i\\omega_n - K)^{-1}/(i\\omega_n)] K / \\beta`` (the free tail
-/// ``1/(i\\omega_n)`` is treated analytically by the first order tail
-/// correction), and the bosonic zero mode contributes ``-K^{-1}/\\beta``.
-/// The frequency sum includes `2pcf + 1` copies of the basic window. The
-/// number of imaginary time intervals must be even. It is a private
-/// function.
-///
-/// The solution is written into the Matsubara component of `g`; only
-/// the Matsubara component of `sigma` and only the Matsubara block of
+/// Solve the Matsubara Dyson equation in the frequency domain with `pcf`
+/// oversampling copies. The solution is written into the Matsubara component of
+/// `g`; only the Matsubara component of `sigma` and only the Matsubara block of
 /// `h` are read.
 pub(crate) fn dyson_mat_fourier(
     g: &mut ContourGreen,
@@ -290,14 +314,14 @@ mod tests {
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
-    fn setup(ntau: usize) -> (Contour, ContourGreen, ContourGreen, TimeFunction) {
+    /// A contour with `nt = 4`, the Green's function, the self-energy, and a
+    /// constant 2 x 2 Hamiltonian.
+    fn contour_green_sigma_hamiltonian(
+        ntau: usize,
+    ) -> (Contour, ContourGreen, ContourGreen, TimeFunction) {
         let c = Contour::new(4, ntau as i64, 2, 2, 1.0, 4.0);
         let g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let sigma = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -326,7 +350,7 @@ mod tests {
             MatsubaraMethod::Cg,
             MatsubaraMethod::Fourier,
         ] {
-            let (_c, mut g, sigma, h) = setup(100);
+            let (_c, mut g, sigma, h) = contour_green_sigma_hamiltonian(100);
             dyson_mat(&mut g, &sigma, mu, &h, beta, 5, method, true, None, 1e-12);
             // free reference from from_mat
             let mut want = MatComp::new(100, 2, 2, Complex::ZERO);
@@ -351,7 +375,7 @@ mod tests {
     #[test]
     fn methods_agree_for_smooth_sigma() {
         let (beta, mu) = (4.0f64, 0.0);
-        let (_c, _g, mut sigma, _h) = setup(64);
+        let (_c, _g, mut sigma, _h) = contour_green_sigma_hamiltonian(64);
         // Sigma^M(tau) = exp(-0.8 tau) * [[s0, s1], [s1', 0.7 s0]]
         let s0 = Complex::new(0.3, 0.0);
         let s1 = Complex::new(0.0, -0.15);
@@ -369,7 +393,7 @@ mod tests {
             MatsubaraMethod::Cg,
             MatsubaraMethod::Fourier,
         ] {
-            let (_c, mut g, _sig, hh) = setup(64);
+            let (_c, mut g, _sig, hh) = contour_green_sigma_hamiltonian(64);
             dyson_mat(&mut g, &sigma, mu, &hh, beta, 5, method, true, None, 1e-12);
             refs.push(g.mat.clone());
         }
