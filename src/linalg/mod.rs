@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/linalg/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : hand-written dense linear algebra (no crates): matrices, LU,
 //           matrix exponential, Hermitian eigendecomposition, block systems
 //

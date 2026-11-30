@@ -1,20 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/linalg/mul.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : matrix multiply-accumulate kernels on flat slices
+//
 
 //!
 //! *Remarks* : *Matrix Multiply-Accumulate Kernels*
 //!
-//! The kernels are pure matrix algebra primitives (the GEMM-accumulate
-//! family next to `axpy_c`/`scale_c`), so they live in `linalg` and every
-//! higher module — `convolution`, `dyson`, `vie2`, `fourier` — reaches
-//! them downward.
-//!
-//! `acc += w * (a * b)` for row-major blocks; the dimension-specialized
-//! leaves (`mul_acc_c2`/`c4` and the const-generic `mul_acc_cd` via
-//! `mul_acc_d`, the `_u` unweighted variants via `unit2`/`unit4`/`unit8`)
-//! are bit-identical to the generic kernel in accumulation order
-//! `(i, l, j)`.
+//! The kernels accumulate `acc += w * (a * b)` for row-major blocks in the
+//! order `(i, l, j)`. The kernels of fixed block size and the const-generic
+//! entry are bit-identical to the generic kernel; the unweighted variants
+//! accumulate `acc += a * b`.
 //!
 
 use crate::complex::Complex;
@@ -63,11 +60,7 @@ pub(crate) fn mul_acc_c(
     k: usize,
     n: usize,
 ) {
-    // NOTE: dimension-specialized leaves (1x1x1 scalar, fully unrolled
-    // 2x2x2) were tried inside this function and rejected by A/B
-    // measurement: the generic row loop auto-vectorizes for n = 2, and
-    // every extra entry branch cost the d = 2 kernels 3-30% wall time.
-    // The callers' explicit 2x2 specialization lives in [`mul_acc_c2`].
+    // the generic row loop; the fixed block sizes have their own kernels
     for i in 0..m {
         let arow = &a[i * k..(i + 1) * k];
         let orow = &mut acc[i * n..(i + 1) * n];
@@ -80,12 +73,11 @@ pub(crate) fn mul_acc_c(
     }
 }
 
-/// Accumulate `acc += w * (a * b)` for fixed `D x D` blocks: the
-/// compile-time-dimension specialization behind [`mul_acc_c2`] and
-/// [`mul_acc_c4`]. Array references carry their length in the type, so
-/// the block body has no length checks at all, and each `D` is
-/// monomorphized into straight-line code. The accumulation order
-/// (i, l, j) matches [`mul_acc_c`], keeping results bit-identical.
+/// Accumulate `acc += w * (a * b)` for fixed `D x D` blocks, `N = D * D`.
+/// Array references carry their length in the type, so the block body
+/// has no length checks, and each `D` is monomorphized into straight-line
+/// code. The accumulation order `(i, l, j)` is that of the generic kernel,
+/// so the results are bit-identical.
 #[inline(always)]
 fn mul_acc_d<const D: usize, const N: usize>(
     acc: &mut [Complex; N],
@@ -111,8 +103,8 @@ fn mul_acc_d<const D: usize, const N: usize>(
     }
 }
 
-/// Accumulate `acc += w * (a * b)` for fixed 2x2 blocks (the `d = 2`
-/// specialization of [`mul_acc_c`]).
+/// Accumulate `acc += w * (a * b)` for fixed 2x2 blocks taken from the
+/// first four elements of each slice.
 #[inline(always)]
 pub(crate) fn mul_acc_c2(acc: &mut [Complex], w: Complex, a: &[Complex], b: &[Complex]) {
     mul_acc_d::<2, 4>(
@@ -123,8 +115,8 @@ pub(crate) fn mul_acc_c2(acc: &mut [Complex], w: Complex, a: &[Complex], b: &[Co
     );
 }
 
-/// Accumulate `acc += w * (a * b)` for fixed 4x4 blocks (the `d = 4`
-/// specialization of [`mul_acc_c`]).
+/// Accumulate `acc += w * (a * b)` for fixed 4x4 blocks taken from the
+/// first 16 elements of each slice.
 #[inline(always)]
 pub(crate) fn mul_acc_c4(acc: &mut [Complex], w: Complex, a: &[Complex], b: &[Complex]) {
     mul_acc_d::<4, 16>(
@@ -136,10 +128,9 @@ pub(crate) fn mul_acc_c4(acc: &mut [Complex], w: Complex, a: &[Complex], b: &[Co
 }
 
 /// Accumulate `acc += w * (a * b)` for fixed `D x D` blocks with the
-/// dimension fixed at compile time: the generic entry of the dimension
-/// specialization ([`mul_acc_c2`] and [`mul_acc_c4`] are the `D = 2` and
-/// `D = 4` cases). `N` is the block length `D * D`; it is passed
-/// explicitly because a const argument cannot compute it from `D`.
+/// dimension fixed at compile time; `N` is the block length `D * D` and
+/// is passed explicitly because a const argument cannot be computed from
+/// `D`. The first `N` elements of each slice are used.
 #[inline(always)]
 pub(crate) fn mul_acc_cd<const D: usize, const N: usize>(
     acc: &mut [Complex],
@@ -170,8 +161,7 @@ pub(crate) fn mul_acc_c2_u(acc: &mut [Complex], a: &[Complex], b: &[Complex]) {
     );
 }
 
-/// Accumulate `acc += a * b` for fixed 4x4 blocks (see
-/// [`mul_acc_c2_u`]).
+/// Accumulate `acc += a * b` for fixed 4x4 blocks: the unweighted variant.
 #[inline(always)]
 pub(crate) fn mul_acc_c4_u(acc: &mut [Complex], a: &[Complex], b: &[Complex]) {
     unit4(
@@ -181,8 +171,7 @@ pub(crate) fn mul_acc_c4_u(acc: &mut [Complex], a: &[Complex], b: &[Complex]) {
     );
 }
 
-/// Accumulate `acc += a * b` for fixed 8x8 blocks: the `d = 8`
-/// unweighted variant (see [`mul_acc_c2_u`]).
+/// Accumulate `acc += a * b` for fixed 8x8 blocks: the unweighted variant.
 #[inline(always)]
 pub(crate) fn mul_acc_c8_u(acc: &mut [Complex], a: &[Complex], b: &[Complex]) {
     unit8(
@@ -192,18 +181,12 @@ pub(crate) fn mul_acc_c8_u(acc: &mut [Complex], a: &[Complex], b: &[Complex]) {
     );
 }
 
-/// `acc += w * (a * b)` for square `d x d` flat blocks, with the weight
-/// applied **after** the product is complete (`w * sum_l a_l b_l`), unlike
-/// [`mul_acc_c`], which folds `w` into every term before the sum. The two
-/// orders are mathematically equal but not bit-identical, so this is the
-/// kernel for callers that need the product-then-scale evaluation.
-/// `tmp` is scratch of the same shape; no allocation on the path.
-///
-/// The unweighted product is formed by [`mul_acc`] for `d <= 3` and by
-/// `DenseMat::mat_mul` for `d >= 4`: the two are bit-identical (same
-/// `(i, l, j)` accumulation) but their inlined code generation crosses over
-/// in between, measured on the moving Dyson solver at `d = 2 ..= 8`
-/// (flat loop faster up to `d = 3`, by 14-26% slower from `d = 4`).
+/// `acc += w * (a * b)` for square `d x d` flat blocks with the weight
+/// applied after the product, `w * sum_l a_l b_l`; mathematically equal to
+/// folding `w` into every term, but not bit-identical. `tmp` is scratch of
+/// the same shape, so nothing is allocated. The product is formed by the
+/// flat kernel for `d <= 3` and by the matrix product for `d >= 4`; both
+/// accumulate in the order `(i, l, j)` and are bit-identical.
 pub(crate) fn mul_acc_scaled(
     acc: &mut DenseMat,
     w: Complex,
@@ -224,15 +207,14 @@ pub(crate) fn mul_acc_scaled(
     axpy_c(acc, Complex::ONE, tmp);
 }
 
-/// `out = a * b` for square `d x d` flat blocks, zero-allocation path
-/// (the [`mul_acc`] workhorse on a preallocated target).
+/// `out = a * b` for square `d x d` flat blocks; nothing is allocated.
 pub(crate) fn mul_sq_into(out: &mut DenseMat, a: &[Complex], b: &[Complex], d: usize) {
     let dst = out.raw_mut();
     dst.fill(Complex::ZERO);
     mul_acc(dst, 1.0, a, b, d, d, d);
 }
 
-/// [`mul_acc_c2_u`] body, same accumulation order (i, l, j).
+/// Unweighted product for 2x2 blocks in the accumulation order `(i, l, j)`.
 #[inline(always)]
 fn unit2(dst: &mut [Complex; 4], a: &[Complex; 4], b: &[Complex; 4]) {
     for i in 0..2 {
@@ -252,7 +234,7 @@ fn unit2(dst: &mut [Complex; 4], a: &[Complex; 4], b: &[Complex; 4]) {
     }
 }
 
-/// [`mul_acc_c4_u`] body, same accumulation order (i, l, j).
+/// Unweighted product for 4x4 blocks in the accumulation order `(i, l, j)`.
 #[inline(always)]
 fn unit4(dst: &mut [Complex; 16], a: &[Complex; 16], b: &[Complex; 16]) {
     for i in 0..4 {
@@ -272,7 +254,7 @@ fn unit4(dst: &mut [Complex; 16], a: &[Complex; 16], b: &[Complex; 16]) {
     }
 }
 
-/// [`mul_acc_c8_u`] body, same accumulation order (i, l, j).
+/// Unweighted product for 8x8 blocks in the accumulation order `(i, l, j)`.
 #[inline(always)]
 fn unit8(dst: &mut [Complex; 64], a: &[Complex; 64], b: &[Complex; 64]) {
     for i in 0..8 {
@@ -296,24 +278,15 @@ fn unit8(dst: &mut [Complex; 64], a: &[Complex; 64], b: &[Complex; 64]) {
 mod tests {
     use super::*;
 
-    /// Deterministic splitmix64 stream of complex values in `[-1, 1)`.
+    use crate::math::rng::rand_c64_scaled;
+
+    /// Deterministic splitmix64 stream of complex values in `[-1, 1)^2`.
     fn rand_c64() -> impl FnMut() -> Complex {
         let mut s = 0x243F6A8885A308D3u64;
-        let mut next = move || {
-            s = s.wrapping_add(0x9E3779B97F4A7C15);
-            let mut z = s;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
-            z ^ (z >> 31)
-        };
-        move || {
-            Complex::new(
-                (next() as f64 / u64::MAX as f64) * 2.0 - 1.0,
-                (next() as f64 / u64::MAX as f64) * 2.0 - 1.0,
-            )
-        }
+        move || rand_c64_scaled(&mut s, 2.0)
     }
 
+    /// The real-weighted kernel equals the dense matrix product.
     #[test]
     fn mul_acc_matches_dense_product() {
         let a = [
@@ -338,6 +311,7 @@ mod tests {
         }
     }
 
+    /// The 2x2 kernel is bit-identical to the generic one.
     #[test]
     fn mul_acc_c2_matches_generic_bitwise() {
         let mut rc = rand_c64();
@@ -353,6 +327,7 @@ mod tests {
         }
     }
 
+    /// The 4x4 kernel is bit-identical to the generic one.
     #[test]
     fn mul_acc_c4_matches_generic_bitwise() {
         let mut rc = rand_c64();

@@ -1,13 +1,20 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/linalg/mat.rs
-// Purpose : small dense complex matrices (row-major, no deps)
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the dense complex matrix type: storage, constructors, element
+//           access, products, adjoint and norms
+//
 
 use crate::complex::Complex;
 
 /// Adjoint switch for matrix multiplications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adjoint {
+    /// Use the matrix as it is.
     No,
+
+    /// Use the adjoint (conjugate transpose) of the matrix.
     Yes,
 }
 
@@ -15,8 +22,13 @@ pub enum Adjoint {
 /// are supported; orbital blocks are square (`size()` asserts this).
 #[derive(Clone, PartialEq, Debug)]
 pub struct DenseMat {
+    /// Number of rows.
     rows: usize,
+
+    /// Number of columns.
     cols: usize,
+
+    /// Row-major storage of `rows * cols` elements.
     pub(crate) data: Vec<Complex>,
 }
 
@@ -34,11 +46,15 @@ impl DenseMat {
     }
 
     /// Zero **square** matrix.
+    ///
+    /// `size` is the matrix size (rows = columns).
     pub fn zeros(size: usize) -> DenseMat {
         DenseMat::zeros_shape(size, size)
     }
 
     /// Zero matrix of the given shape (row-major).
+    ///
+    /// `rows` is the number of rows and `cols` the number of columns.
     pub fn zeros_shape(rows: usize, cols: usize) -> DenseMat {
         assert!(
             rows >= 1 && cols >= 1,
@@ -61,6 +77,8 @@ impl DenseMat {
     }
 
     /// Construct from a row-major vector (`rows * cols` elements).
+    ///
+    /// `data` holds the row-major elements.
     pub fn from_vec(rows: usize, cols: usize, data: Vec<Complex>) -> DenseMat {
         assert_eq!(
             data.len(),
@@ -71,6 +89,8 @@ impl DenseMat {
     }
 
     /// Construct from a row-major slice (`rows * cols` elements).
+    ///
+    /// `data` holds the row-major elements.
     pub fn from_slice(rows: usize, cols: usize, data: &[Complex]) -> DenseMat {
         assert_eq!(
             data.len(),
@@ -146,6 +166,8 @@ impl DenseMat {
     }
 
     /// Set element `(i, j)`.
+    ///
+    /// `v` is the new element value.
     #[inline]
     pub fn set(&mut self, i: usize, j: usize, v: Complex) {
         self.data[i * self.cols + j] = v;
@@ -268,6 +290,8 @@ impl DenseMat {
     }
 
     /// In-place scaling by a real factor.
+    ///
+    /// `s` is the real factor.
     pub fn scale(&mut self, s: f64) {
         for z in &mut self.data {
             *z = z.scale(s);
@@ -286,7 +310,8 @@ impl DenseMat {
         }
     }
 
-    /// Whether the square matrix is Hermitian within `tol`.
+    /// Whether the square matrix is Hermitian within `tol`; the diagonal
+    /// entries are not compared with their conjugates.
     pub(crate) fn is_hermitian(&self, tol: f64) -> bool {
         assert_eq!(self.rows, self.cols, "is_hermitian on non-square matrix");
         for i in 0..self.rows {
@@ -327,6 +352,7 @@ pub(crate) fn axpy_c_flat(dst: &mut DenseMat, w: Complex, src: &[Complex]) {
 mod tests {
     use super::*;
 
+    /// A fixed 2 x 2 complex matrix for the tests.
     fn m2() -> DenseMat {
         DenseMat::from_rows(&[
             vec![Complex::new(1.0, 1.0), Complex::new(2.0, 0.0)],
@@ -334,6 +360,7 @@ mod tests {
         ])
     }
 
+    /// Zero, identity and slice constructors; shape, element and row access.
     #[test]
     fn constructors_and_access() {
         let z = DenseMat::zeros(3);
@@ -360,6 +387,7 @@ mod tests {
         assert_eq!(r.row(1).len(), 3);
     }
 
+    /// Products and adjoints of rectangular matrices.
     #[test]
     fn rectangular_product() {
         let a = DenseMat::from_rows(&[vec![
@@ -390,6 +418,7 @@ mod tests {
         }
     }
 
+    /// Products against hand-computed values and the adjoint product rule.
     #[test]
     fn products_match_hand_computation() {
         let a = m2();
@@ -427,6 +456,7 @@ mod tests {
         }
     }
 
+    /// Real scaling, `axpy`, the Frobenius norm and the Hermitian check.
     #[test]
     fn scale_axpy_norm_hermitian() {
         let mut a = m2();
@@ -452,6 +482,7 @@ mod tests {
         assert!(h.is_hermitian(1e-14));
     }
 
+    /// Copying from another matrix and multiplication by the identity.
     #[test]
     fn set_from_and_identity_mul() {
         let mut a = DenseMat::zeros(2);
