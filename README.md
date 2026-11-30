@@ -33,7 +33,7 @@ under `data/`.
 
 ```
 cargo build --release --examples   # library + all examples
-cargo test                         # quick suite (523 tests)
+cargo test                         # quick suite (552 tests)
 KB_TEST_PROFILE=release cargo test --release   # release suite (order gates)
 ```
 
