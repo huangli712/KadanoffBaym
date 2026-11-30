@@ -289,7 +289,7 @@ fn steady_green_from_str(text: &str) -> Result<SteadyGreen, IoError> {
 mod tests {
     use super::*;
 
-    use crate::math::rng::rand_c64_scaled;
+    use crate::math::rand_c64_scaled;
 
     /// The error of reading the corrupted `text` as a steady-state function.
     fn function_error(text: &str) -> IoError {
