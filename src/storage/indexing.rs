@@ -1,24 +1,25 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/storage/indexing.rs
-// Purpose : value-level indexing and derived components
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : element access, derived values and raw block access of the
+//           contour and time-step objects
 //
-// hermiticity relations of the stored triangles:
-//
-//   ret(t,t')  : stored for tstp >= j, else -(ret[t',t])^dagger
-//   less(t,t') : stored for tstp' >= i, else -(less[t',t])^dagger
-//   matminus(n): mat[ntau - n] * sign            (KMS condition)
-//   rmix(n,t)  : lmix[t, ntau - n]^dagger * (-sign)
-//   gtr(t,t')  : less(t,t') + ret(t,t')
-//   adv(t,t')  : ret(t',t)^dagger
-//
-// The element relations and the derived blocks are implemented once on
-// the components (the free functions before the two impl blocks); each
-// container type has ONE impl block with the sections: element access
-// (get/set pairs in the component order mat, ret, lmix, less), derived
-// values and blocks (read-only, `get_matminus` first), raw block access
-// (the ops layer), and the private lmix row helper of the timestep
-// object at the bottom.
+
+//!
+//! STORAGE RELATIONS (0-based time steps; `sign` is -1 for fermions and +1 for
+//! bosons):
+//!
+//!   ret(t,t')   : stored for `tstp >= j`, else `-(ret[t',t])^dagger`
+//!   less(t,t')  : stored for `i <= tstp`, else `-(less[t',t])^dagger`
+//!   matminus(n) : `mat[ntau - n] * sign` (KMS condition)
+//!   rmix(n,t)   : `lmix[t, ntau - n]^dagger * (-sign)`
+//!   gtr(t,t')   : `less(t,t') + ret(t,t')`
+//!   adv(t,t')   : `ret(t',t)^dagger`
+//!
+//! The reconstruction outside the stored triangle takes the object as its own
+//! hermitian-conjugate partner and needs square blocks.
+//!
 
 //!
 //! *Remarks* : *Hermitian Conjugate Relation of the Retarded Component*
@@ -61,108 +62,156 @@ use crate::linalg::DenseMat;
 use crate::types::{ContourGreen, GreenTimeStep, LessComp, LmixComp, MatComp, RetComp, Sign};
 
 impl ContourGreen {
-    // ---------------- element access ----------------
+    // --- element access ---
 
+    /// Element `(a, b)` of the Matsubara block at the imaginary time point `n`.
     pub fn get_mat(&self, n: i64, a: usize, b: usize) -> Complex {
         self.mat.get(self.mat.check_tau(n), a, b)
     }
 
+    /// Set element `(a, b)` of the Matsubara block at the imaginary time point
+    /// `n`.
+    ///
+    /// `v` is the new element value.
     pub fn set_mat(&mut self, n: i64, a: usize, b: usize, v: Complex) {
         let k = self.mat.check_tau(n);
         self.mat.set(k, a, b, v)
     }
 
+    /// Element `(a, b)` of the retarded block `(tstp, j)`. Outside the stored
+    /// triangle (`tstp < j`) the value is reconstructed through the hermitian
+    /// relation, which needs square blocks.
     pub fn get_ret(&self, tstp: i64, j: i64, a: usize, b: usize) -> Complex {
         ret_get(&self.ret, tstp, j, a, b)
     }
 
+    /// Set element `(a, b)` of the stored retarded block `(tstp, j)`; requires
+    /// `tstp >= j`.
+    ///
+    /// `v` is the new element value.
     pub fn set_ret(&mut self, tstp: i64, j: i64, a: usize, b: usize, v: Complex) {
         let k = self.ret.idx(tstp, j);
         self.ret.set(k, a, b, v)
     }
 
+    /// Element `(a, b)` of the left-mixing block `(tstp, n)`.
     pub fn get_lmix(&self, tstp: i64, n: i64, a: usize, b: usize) -> Complex {
         self.lmix.get(self.lmix.idx(tstp, n), a, b)
     }
 
+    /// Set element `(a, b)` of the left-mixing block `(tstp, n)`.
+    ///
+    /// `v` is the new element value.
     pub fn set_lmix(&mut self, tstp: i64, n: i64, a: usize, b: usize, v: Complex) {
         let k = self.lmix.idx(tstp, n);
         self.lmix.set(k, a, b, v)
     }
 
+    /// Element `(a, b)` of the lesser block `(i, tstp)`. Outside the stored
+    /// triangle (`i > tstp`) the value is reconstructed through the hermitian
+    /// relation, which needs square blocks.
     pub fn get_less(&self, i: i64, tstp: i64, a: usize, b: usize) -> Complex {
         less_get(&self.less, i, tstp, a, b)
     }
 
+    /// Set element `(a, b)` of the stored lesser block `(i, tstp)`; requires
+    /// `i <= tstp`.
+    ///
+    /// `v` is the new element value.
     pub fn set_less(&mut self, i: i64, tstp: i64, a: usize, b: usize, v: Complex) {
         let k = self.less.idx(i, tstp);
         self.less.set(k, a, b, v)
     }
 
-    // ---------------- derived values and blocks (read-only) ----------------
+    // --- derived values and blocks (read-only) ---
 
+    /// Element `(a, b)` of the Matsubara block mirrored at `beta`,
+    /// `mat[ntau - n] * sign` (KMS condition).
     pub fn get_matminus(&self, n: i64, a: usize, b: usize) -> Complex {
         matminus_get(&self.mat, n, a, b, self.sign)
     }
 
+    /// The retarded block `(tstp, j)` as a dense matrix; outside the stored
+    /// triangle the negated adjoint of the stored block (square blocks only).
     pub fn ret_block(&self, tstp: i64, j: i64) -> DenseMat {
         ret_block(&self.ret, tstp, j)
     }
 
+    /// The left-mixing block `(tstp, n)` as a dense matrix.
     pub fn lmix_block(&self, tstp: i64, n: i64) -> DenseMat {
         lmix_block(&self.lmix, self.lmix.idx(tstp, n))
     }
 
+    /// The lesser block `(i, tstp)` as a dense matrix; outside the stored
+    /// triangle the negated adjoint of the stored block (square blocks only).
     pub fn less_block(&self, i: i64, tstp: i64) -> DenseMat {
         less_block(&self.less, i, tstp)
     }
 
+    /// The advanced block `(tstp, j)`: the adjoint of the stored retarded block
+    /// `(j, tstp)`.
     pub fn adv_block(&self, tstp: i64, j: i64) -> DenseMat {
         self.ret_block(j, tstp).adjoint()
     }
 
+    /// The right-mixing block `(n, tstp)`: the adjoint of the left-mixing block
+    /// `(tstp, ntau - n)` times `-sign`.
     pub fn rmix_block(&self, n: i64, tstp: i64) -> DenseMat {
         let k = self.lmix.idx(tstp, self.lmix.ntau as i64 - n);
         rmix_block(&self.lmix, k, self.sign)
     }
 
+    /// The greater block `(tstp, j)`, the sum of the lesser and the retarded
+    /// block; non-square blocks are only allowed at equal times, `tstp == j`.
     pub fn gtr_block(&self, tstp: i64, j: i64) -> DenseMat {
         gtr_block(&self.less, &self.ret, tstp, j)
     }
 
-    // ---------------- raw block access (ops layer) ----------------
+    // --- raw block access (ops layer) ---
 
+    /// Raw slice of the Matsubara block at the imaginary time point `n`.
     pub fn mat_raw_block(&self, n: i64) -> &[Complex] {
         self.mat.block(self.mat.check_tau(n))
     }
 
+    /// Mutable raw slice of the Matsubara block at the imaginary time point
+    /// `n`.
     pub fn mat_raw_block_mut(&mut self, n: i64) -> &mut [Complex] {
         let k = self.mat.check_tau(n);
         self.mat.block_mut(k)
     }
 
+    /// Raw slice of the stored retarded block `(tstp, j)`; requires
+    /// `tstp >= j`.
     pub fn ret_raw_block(&self, tstp: i64, j: i64) -> &[Complex] {
         self.ret.block(self.ret.idx(tstp, j))
     }
 
+    /// Mutable raw slice of the stored retarded block `(tstp, j)`; requires
+    /// `tstp >= j`.
     pub fn ret_raw_block_mut(&mut self, tstp: i64, j: i64) -> &mut [Complex] {
         let k = self.ret.idx(tstp, j);
         self.ret.block_mut(k)
     }
 
+    /// Raw slice of the left-mixing block `(tstp, n)`.
     pub fn lmix_raw_block(&self, tstp: i64, n: i64) -> &[Complex] {
         self.lmix.block(self.lmix.idx(tstp, n))
     }
 
+    /// Mutable raw slice of the left-mixing block `(tstp, n)`.
     pub fn lmix_raw_block_mut(&mut self, tstp: i64, n: i64) -> &mut [Complex] {
         let k = self.lmix.idx(tstp, n);
         self.lmix.block_mut(k)
     }
 
+    /// Raw slice of the stored lesser block `(i, tstp)`; requires `i <= tstp`.
     pub fn less_raw_block(&self, i: i64, tstp: i64) -> &[Complex] {
         self.less.block(self.less.idx(i, tstp))
     }
 
+    /// Mutable raw slice of the stored lesser block `(i, tstp)`; requires
+    /// `i <= tstp`.
     pub fn less_raw_block_mut(&mut self, i: i64, tstp: i64) -> &mut [Complex] {
         let k = self.less.idx(i, tstp);
         self.less.block_mut(k)
@@ -170,115 +219,170 @@ impl ContourGreen {
 }
 
 impl GreenTimeStep {
-    // ---------------- element access ----------------
+    // --- element access ---
 
+    /// Element `(a, b)` of the Matsubara block at the imaginary time point `n`.
     pub fn get_mat(&self, n: i64, a: usize, b: usize) -> Complex {
         self.mat.get(self.mat.check_tau(n), a, b)
     }
 
+    /// Set element `(a, b)` of the Matsubara block at the imaginary time point
+    /// `n`.
+    ///
+    /// `v` is the new element value.
     pub fn set_mat(&mut self, n: i64, a: usize, b: usize, v: Complex) {
         let k = self.mat.check_tau(n);
         self.mat.set(k, a, b, v)
     }
 
+    /// Element `(a, b)` of the retarded block `(tstp, j)`. Outside the stored
+    /// triangle (`tstp < j`) the value is reconstructed through the hermitian
+    /// relation, which needs square blocks.
     pub fn get_ret(&self, tstp: i64, j: i64, a: usize, b: usize) -> Complex {
         ret_get(&self.ret, tstp, j, a, b)
     }
 
+    /// Set element `(a, b)` of the stored retarded block `(tstp, j)`; requires
+    /// `tstp >= j`.
+    ///
+    /// `v` is the new element value.
     pub fn set_ret(&mut self, tstp: i64, j: i64, a: usize, b: usize, v: Complex) {
         let k = self.ret.idx(tstp, j);
         self.ret.set(k, a, b, v)
     }
 
+    /// Element `(a, b)` of the left-mixing block `(tstp, n)` of the single row.
+    /// `tstp` must be the time step of the object.
     pub fn get_lmix(&self, tstp: i64, n: i64, a: usize, b: usize) -> Complex {
         self.lmix.get(self.lmix_idx(tstp, n), a, b)
     }
 
+    /// Set element `(a, b)` of the left-mixing block `(tstp, n)` of the single
+    /// row. `tstp` must be the time step of the object.
+    ///
+    /// `v` is the new element value.
     pub fn set_lmix(&mut self, tstp: i64, n: i64, a: usize, b: usize, v: Complex) {
         let k = self.lmix_idx(tstp, n);
         self.lmix.set(k, a, b, v)
     }
 
+    /// Element `(a, b)` of the lesser block `(i, tstp)`. Outside the stored
+    /// triangle (`i > tstp`) the value is reconstructed through the hermitian
+    /// relation, which needs square blocks.
     pub fn get_less(&self, i: i64, tstp: i64, a: usize, b: usize) -> Complex {
         less_get(&self.less, i, tstp, a, b)
     }
 
+    /// Set element `(a, b)` of the stored lesser block `(i, tstp)`; requires
+    /// `i <= tstp`.
+    ///
+    /// `v` is the new element value.
     pub fn set_less(&mut self, i: i64, tstp: i64, a: usize, b: usize, v: Complex) {
         let k = self.less.idx(i, tstp);
         self.less.set(k, a, b, v)
     }
 
-    // ---------------- derived values and blocks (read-only) ----------------
+    // --- derived values and blocks (read-only) ---
 
+    /// Element `(a, b)` of the Matsubara block mirrored at `beta`,
+    /// `mat[ntau - n] * sign` (KMS condition).
     pub fn get_matminus(&self, n: i64, a: usize, b: usize) -> Complex {
         matminus_get(&self.mat, n, a, b, self.sign)
     }
 
+    /// The retarded block `(tstp, j)` as a dense matrix; outside the stored
+    /// triangle the negated adjoint of the stored block (square blocks only).
     pub fn ret_block(&self, tstp: i64, j: i64) -> DenseMat {
         ret_block(&self.ret, tstp, j)
     }
 
+    /// The left-mixing block `(tstp, n)` of the single row as a dense matrix.
+    /// `tstp` must be the time step of the object.
     pub fn lmix_block(&self, tstp: i64, n: i64) -> DenseMat {
         lmix_block(&self.lmix, self.lmix_idx(tstp, n))
     }
 
+    /// The lesser block `(i, tstp)` as a dense matrix; outside the stored
+    /// triangle the negated adjoint of the stored block (square blocks only).
     pub fn less_block(&self, i: i64, tstp: i64) -> DenseMat {
         less_block(&self.less, i, tstp)
     }
 
+    /// The advanced block `(tstp, j)`: the adjoint of the stored retarded block
+    /// `(j, tstp)`.
     pub fn adv_block(&self, tstp: i64, j: i64) -> DenseMat {
         self.ret_block(j, tstp).adjoint()
     }
 
+    /// The right-mixing block `(n, tstp)`: the adjoint of the left-mixing block
+    /// `(tstp, ntau - n)` times `-sign`.
     pub fn rmix_block(&self, n: i64, tstp: i64) -> DenseMat {
         let k = self.lmix_idx(tstp, self.lmix.ntau as i64 - n);
         rmix_block(&self.lmix, k, self.sign)
     }
 
+    /// The greater block `(tstp, j)`, the sum of the lesser and the retarded
+    /// block; non-square blocks are only allowed at equal times, `tstp == j`.
     pub fn gtr_block(&self, tstp: i64, j: i64) -> DenseMat {
         gtr_block(&self.less, &self.ret, tstp, j)
     }
 
-    // ---------------- raw block access (ops layer) ----------------
+    // --- raw block access (ops layer) ---
 
+    /// Raw slice of the Matsubara block at the imaginary time point `n`.
     pub fn mat_raw_block(&self, n: i64) -> &[Complex] {
         self.mat.block(self.mat.check_tau(n))
     }
 
+    /// Mutable raw slice of the Matsubara block at the imaginary time point
+    /// `n`.
     pub fn mat_raw_block_mut(&mut self, n: i64) -> &mut [Complex] {
         let k = self.mat.check_tau(n);
         self.mat.block_mut(k)
     }
 
+    /// Raw slice of the stored retarded block `(tstp, j)`; requires
+    /// `tstp >= j`.
     pub fn ret_raw_block(&self, tstp: i64, j: i64) -> &[Complex] {
         self.ret.block(self.ret.idx(tstp, j))
     }
 
+    /// Mutable raw slice of the stored retarded block `(tstp, j)`; requires
+    /// `tstp >= j`.
     pub fn ret_raw_block_mut(&mut self, tstp: i64, j: i64) -> &mut [Complex] {
         let k = self.ret.idx(tstp, j);
         self.ret.block_mut(k)
     }
 
+    /// Raw slice of the left-mixing block `(tstp, n)` of the single row. `tstp`
+    /// must be the time step of the object.
     pub fn lmix_raw_block(&self, tstp: i64, n: i64) -> &[Complex] {
         self.lmix.block(self.lmix_idx(tstp, n))
     }
 
+    /// Mutable raw slice of the left-mixing block `(tstp, n)` of the single
+    /// row. `tstp` must be the time step of the object.
     pub fn lmix_raw_block_mut(&mut self, tstp: i64, n: i64) -> &mut [Complex] {
         let k = self.lmix_idx(tstp, n);
         self.lmix.block_mut(k)
     }
 
+    /// Raw slice of the stored lesser block `(i, tstp)`; requires `i <= tstp`.
     pub fn less_raw_block(&self, i: i64, tstp: i64) -> &[Complex] {
         self.less.block(self.less.idx(i, tstp))
     }
 
+    /// Mutable raw slice of the stored lesser block `(i, tstp)`; requires
+    /// `i <= tstp`.
     pub fn less_raw_block_mut(&mut self, i: i64, tstp: i64) -> &mut [Complex] {
         let k = self.less.idx(i, tstp);
         self.less.block_mut(k)
     }
 
-    // ---------------- private helpers ----------------
+    // --- private helpers ---
 
+    /// Flat index of the left-mixing block `(tstp, n)` of the single row.
+    /// `tstp` must be the time step of the object.
     fn lmix_idx(&self, tstp: i64, n: i64) -> usize {
         assert!(
             tstp == self.tstp as i64,
@@ -289,10 +393,9 @@ impl GreenTimeStep {
     }
 }
 
-// ------------------------------------------------------------------
-// shared implementations on the components (both containers forward
-// to them)
-// ------------------------------------------------------------------
+// --- shared implementations on the components ---
+
+// Both containers forward to them.
 
 /// `ret(tstp, j)` with `tstp < j` is reconstructed through
 /// `ret[t,t'] = -(ret[t',t])^dagger`, which takes the object as its own
@@ -308,8 +411,8 @@ fn check_ret_outer(r: &RetComp, tstp: i64, j: i64) {
     );
 }
 
-/// `less(i, tstp)` with `i > tstp`: the lesser analogue of
-/// [`check_ret_outer`].
+/// `less(i, tstp)` with `i > tstp` needs square blocks for the same reason as
+/// the retarded component outside its stored triangle.
 fn check_less_outer(l: &LessComp, i: i64, tstp: i64) {
     assert!(
         l.size1 == l.size2,
@@ -433,11 +536,14 @@ mod tests {
 
     use crate::types::{Contour, Sign};
 
+    /// A fermionic 2 x 2 contour object on a grid with `nt = ntau = 3`.
     fn mk_green() -> ContourGreen {
         let c = Contour::new(3, 3, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
 
+    /// A retarded element outside the stored triangle is the negated conjugate
+    /// of its partner.
     #[test]
     fn ret_hermiticity_fallback() {
         let mut g = mk_green();
@@ -448,15 +554,20 @@ mod tests {
         assert_eq!(g.get_ret(1, 2, 0, 0), Complex::new(-1.0, 2.0));
     }
 
+    /// A lesser element outside the stored triangle is the negated conjugate of
+    /// its partner.
     #[test]
     fn less_hermiticity_fallback() {
         let mut g = mk_green();
         g.set_less(1, 2, 0, 1, Complex::new(0.5, -0.5));
         assert_eq!(g.get_less(1, 2, 0, 1), Complex::new(0.5, -0.5));
-        // fallback: less[2,1] element (1,0) = -(less[1,2])†[1,0] = -conj(0.5-0.5i)
+        // fallback: less[2,1] element (1,0) = -(less[1,2])†[1,0]
+        //           = -conj(0.5-0.5i)
         assert_eq!(g.get_less(2, 1, 1, 0), Complex::new(-0.5, -0.5));
     }
 
+    /// `matminus` carries the KMS sign, which differs for fermions and bosons;
+    /// `rmix` is the adjoint left-mixing block times `-sign`.
     #[test]
     fn matsubara_minus_kms_and_rmix() {
         let mut g = mk_green();
@@ -474,6 +585,8 @@ mod tests {
         assert_eq!(r.get(0, 0), Complex::new(0.0, -1.0));
     }
 
+    /// `gtr = less + ret` with the reconstructed retarded block, and
+    /// `adv = ret^dagger`.
     #[test]
     fn gtr_and_adv_blocks() {
         let mut g = mk_green();
@@ -482,13 +595,15 @@ mod tests {
         let l = Complex::new(0.75, 0.25);
         g.set_ret(2, 1, 0, 1, r);
         g.set_less(1, 2, 1, 0, l);
-        // gtr(1,2) = less(1,2) + ret(1,2), the fallback ret(1,2) = -[ret(2,1)]^dagger
+        // gtr(1,2) = less(1,2) + ret(1,2),
+        // the fallback ret(1,2) = -[ret(2,1)]^dagger
         assert_eq!(g.gtr_block(1, 2).get(1, 0), l - r.conj());
         // adv(1,2) = [ret(2,1)]^dagger
         assert_eq!(g.adv_block(1, 2).get(1, 0), r.conj());
         assert_eq!(g.adv_block(1, 2).get(0, 1), Complex::ZERO);
     }
 
+    /// `matminus` and `adv` of a single-time-step object.
     #[test]
     fn timestep_derived_views() {
         let c = Contour::new(100, 50, 2, 3, 5.0, 4.0);
