@@ -19,7 +19,7 @@ use kadanoffbaym::vie2::{vie2_mat, vie2_start, vie2_timestep_ws};
 use eutil::arg_or_default;
 
 use kadanoffbaym::complex::Complex;
-use kadanoffbaym::math::rng::rand_c64_scaled;
+use kadanoffbaym::math::rand_c64_scaled;
 use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 fn main() {

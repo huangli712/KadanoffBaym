@@ -17,7 +17,7 @@ use kadanoffbaym::convolution::convolution;
 use eutil::arg_or_default;
 
 use kadanoffbaym::complex::Complex;
-use kadanoffbaym::math::rng::rand_c64_scaled;
+use kadanoffbaym::math::rand_c64_scaled;
 use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 fn main() {
