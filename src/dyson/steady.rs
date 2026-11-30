@@ -1,6 +1,25 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/steady.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the steady-state Dyson equation in the frequency domain
+//
+
+//!
+//! *Remarks* : *Steady-State Dyson Equation*
+//!
+//! The steady-state Dyson equation is solved in the frequency domain,
+//!
+//! ```math
+//! G^R(\\omega) =
+//! [\\omega + \\mu - H - \\Sigma^R(\\omega) - \\Sigma^R_b(\\omega)]^{-1},
+//! \\quad
+//! G^<(\\omega) = G^R(\\omega)[\\Sigma^<(\\omega) + \\Sigma^<_b(\\omega)]
+//! G^R(\\omega)^\\dagger,
+//! ```
+//!
+//! where ``\\Sigma_b`` is the bath self-energy.
+//!
 
 use crate::complex::Complex;
 use crate::fourier::FftIntegralMethod;
@@ -11,33 +30,43 @@ use crate::fourier::{integral_transform_to_freq, integral_transform_to_time};
 use crate::linalg::{axpy_c, mat_inv, scale_c};
 use crate::math::fermi;
 
-/// Type of the bath regularization of the steady-state Dyson equation.
+/// Type of the bath regularization of the steady-state Dyson equation:
+/// the retarded and lesser self-energy of the bath at the frequency
+/// ``\omega``, with the coupling ``\eta``.
+///
+/// * `None`: ``\\Sigma^R = \\Sigma^< = 0``.
+/// * `Const`: ``\\Sigma^R = -i\\eta``, ``\\Sigma^< = 2i\\eta f(\\omega-\\mu)``.
+/// * `Gauss`: as `Const`, multiplied by ``e^{-\\omega^2}``.
+/// * `Ohmic`: ``\\Sigma^R = -i\\eta\\omega e^{-\\omega^2}``; the lesser
+///   component uses the Bose factor of ``\\beta\\omega``, with the limit
+///   ``-2i\\eta e^{-\\omega^2}/\\beta`` for ``|\\beta\\omega| < 10^{-6}``.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum DysonBathType {
+    /// No bath.
     None,
+
+    /// A constant bath self-energy.
     Const,
+
+    /// A bath self-energy damped by ``e^{-\\omega^2}``.
     Gauss,
+
+    /// An ohmic bath self-energy, damped by ``e^{-\\omega^2}``.
     Ohmic,
 }
 
-/// Solve the steady-state Dyson equation in the frequency domain,
+/// Solve the steady-state Dyson equation in the frequency domain; the result is
+/// written into `g` (both domains). The self-energy is transformed by the
+/// trapezoidal rule on a local copy, so `sigma` is not changed. Only the
+/// central band ``|m| < (N_{ft}/2-1)/3`` of the frequency modes is filled, all
+/// the other modes of `G` are set to zero, and `G` is finally transformed back
+/// to the time domain.
 ///
-/// ```math
-/// G^R(\\omega) = [\\omega + \\mu - H - \\Sigma^R(\\omega) - \\Sigma^R_b(\\omega)]^{-1},\\quad
-/// G^<(\\omega) = G^R(\\omega)[\\Sigma^<(\\omega) + \\Sigma^<_b(\\omega)]G^R(\\omega)^\\dagger,
-/// ```
+/// `method` must be `FftIntegralMethod::Trapez`; `bath_type` selects the bath
+/// with the coupling `bath_eta`, the inverse temperature `bath_beta`, and the
+/// chemical potential `bath_mu`.
 ///
-/// where ``\\Sigma_b`` is the bath self-energy, see `sigma_bath()`. The
-/// self-energy is transformed by the trapezoidal rule on a local copy, so
-/// `sigma` is not changed. Only the central band
-/// ``|m| < (N_{ft}/2-1)/3`` of the frequency modes is filled, all the other
-/// modes of `G` are set to zero. Finally `G` is transformed back to the time
-/// domain.
-///
-/// The result is written into `g` (both domains). `method` must be
-/// `FftIntegralMethod::Trapez`; `bath_type` selects the bath (see
-/// [`sigma_bath`]) with the coupling `bath_eta`, the inverse temperature
-/// `bath_beta` and the chemical potential `bath_mu`.
+/// `mu` is the chemical potential and `h` the Hamiltonian `H(t)`.
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_steady(
     g: &mut SteadyGreen,
@@ -119,21 +148,14 @@ pub fn dyson_steady(
 }
 
 /// Retarded and lesser self-energy of the bath that regularizes the
-/// steady-state Dyson equation, at the frequency `omega`:
+/// steady-state Dyson equation, at the frequency `omega`; the types of bath are
+/// listed at `DysonBathType`. The damping factor is ``e^{-\\omega^2}`` and does
+/// not depend on `h`, which is only checked. `eta` must be non-negative and
+/// `beta` positive; `mu` is not used by `DysonBathType::Ohmic`.
 ///
-/// * `DysonBathType::None`  : ``\\Sigma^R = \\Sigma^< = 0``.
-/// * `DysonBathType::Const` : ``\\Sigma^R = -i\\eta``, ``\\Sigma^< = 2i\\eta f(\\omega-\\mu)``.
-/// * `DysonBathType::Gauss` : as `DysonBathType::Const`, multiplied by ``e^{-\\omega^2}``.
-/// * `DysonBathType::Ohmic` : ``\\Sigma^R = -i\\eta\\omega e^{-\\omega^2}``, the lesser
-///   component uses the Bose factor of ``\\beta\\omega``, with the limit
-///   ``-2i\\eta e^{-\\omega^2}/\\beta`` for ``|\\beta\\omega| < 10^{-6}``.
+/// Returns the retarded and the lesser self-energy.
 ///
-/// The damping factor is ``e^{-\\omega^2}`` and does not depend on `h`;
-/// `h` is only checked.
-///
-/// Returns the retarded and the lesser self-energy. `eta` must be
-/// non-negative and `beta` positive; `mu` is not used by
-/// `DysonBathType::Ohmic`.
+/// `bath_type` is the bath type.
 pub fn sigma_bath(
     omega: f64,
     h: f64,

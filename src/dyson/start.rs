@@ -1,9 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/start.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : start-up of the real time Dyson components at the first
 //           k + 1 time steps
 //
-// All time indices are 0-based real times.
 
 use crate::complex::Complex;
 use crate::convolution::{ConvWorkspace, FOp};
@@ -23,6 +24,10 @@ use crate::dyson::timestep::dyson_less_core;
 /// Solve the Dyson equation for the first `solve_order + 1` real time
 /// steps; the Matsubara component of `g` must be known. The components
 /// are solved in the order: retarded, left-mixing, and lesser.
+///
+/// `mu` is the chemical potential, `h` the Hamiltonian `H(t)`, `sigma` the
+/// self-energy `Sigma(t,t')`, `beta` the inverse temperature and `hstep` the
+/// real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_start(
     g: &mut ContourGreen,
@@ -45,6 +50,10 @@ pub fn dyson_start(
 }
 
 /// Start-up of the retarded component `G^R(n, j)` for `0 <= j <= n <= k`.
+///
+/// `g` is the Green's function solved for, `mu` the chemical potential, `h` the
+/// Hamiltonian `H(t)`, `sigma` the self-energy `Sigma(t,t')`, `hstep` the real
+/// time step and `integ` the integrator (its order `k` is the solver order).
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_start_ret(
     g: &mut ContourGreen,
@@ -130,6 +139,11 @@ pub fn dyson_start_ret(
 /// Start-up of the left-mixing component `G^rangle(n, tau)` for
 /// `0 <= n <= k`; the retarded component at the first k + 1 time steps
 /// must be known.
+///
+/// `g` is the Green's function solved for, `mu` the chemical potential, `h` the
+/// Hamiltonian `H(t)`, `sigma` the self-energy `Sigma(t,t')`, `beta` the
+/// inverse temperature, `hstep` the real time step and `integ` the integrator
+/// (its order `k` is the solver order).
 #[allow(clippy::too_many_arguments)]
 pub fn dyson_start_lmix(
     g: &mut ContourGreen,

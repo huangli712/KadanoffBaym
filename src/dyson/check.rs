@@ -1,7 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/check.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : argument checks of the Dyson solvers (the standard and the
 //           pseudo-particle family)
+//
 
 use crate::types::{ContourGreen, MovingGreen, PseudoGreen};
 use crate::types::{MovingTimeFunction, Sign, TimeFunction};
@@ -107,7 +110,7 @@ pub(super) fn check_pseudo_dyson(
 }
 
 /// Check the argument grids of the pseudo-particle Dyson solvers (no
-/// Hamiltonian checks); shared by [`check_pseudo_dyson`] and the
+/// Hamiltonian checks); shared by `check_pseudo_dyson` and the
 /// Matsubara solver.
 pub(super) fn check_pseudo_dyson_args(g: &PseudoGreen, sigma: &PseudoGreen, integ: &Integrator) {
     assert!(

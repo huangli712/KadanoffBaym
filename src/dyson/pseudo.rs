@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/pseudo.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : pseudo-particle Dyson equation
+//
 
 //!
 //! *Remarks* : *Pseudo-Particle Dyson Equation*
@@ -14,16 +17,16 @@
 //! ```
 //!
 //! where ``\lambda_0`` is not included in ``H``. The retarded (greater) and
-//! lesser components are solved by the standard real-time Dyson kernels,
-//! see `crate::dyson::timestep`. Only the Matsubara and the left-mixing
-//! components are special.
+//! lesser components are solved by the standard real-time Dyson kernels. Only
+//! the Matsubara and the left-mixing components are special.
 //!
 //! * Matsubara component. It is a causal initial value problem,
 //!
 //! ```math
 //! \begin{equation}
 //! [-\partial_\tau + \lambda_0 - H_0] G^{M}(\tau)
-//! - \int^{\tau}_{0} d\bar{\tau} \Sigma^{M}(\tau - \bar{\tau}) G^{M}(\bar{\tau})
+//! - \int^{\tau}_{0} d\bar{\tau} \Sigma^{M}(\tau - \bar{\tau})
+//! G^{M}(\bar{\tau})
 //! = 0, \quad G^{M}(0) = -1.
 //! \end{equation}
 //! ```
@@ -69,6 +72,12 @@ use crate::dyson::{dyson_start_less, dyson_start_ret};
 
 /// Solve the pseudo-particle Dyson equation at the Matsubara axis and
 /// at all the real time steps.
+///
+/// `g` is the Green's function solved for, `lambda0` the pseudo-particle level
+/// `lambda_0` (not included in `h`), `h` the Hamiltonian `H(t)`, `sigma` the
+/// self-energy `Sigma(t,t')`, `integ` the integrator (its order `k` is the
+/// solver order), `beta` the inverse temperature and `hstep` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_dyson(
     g: &mut PseudoGreen,
@@ -102,6 +111,11 @@ pub fn pseudo_dyson(
 }
 
 /// Solve the Matsubara component of the pseudo-particle Dyson equation.
+///
+/// `g` is the Green's function solved for, `lambda0` the pseudo-particle level
+/// `lambda_0` (not included in `h`), `h0` the static Hamiltonian `H_0` without
+/// `lambda_0`, `sigma` the self-energy `Sigma(t,t')`, `integ` the integrator
+/// (its order `k` is the solver order) and `beta` the inverse temperature.
 pub fn pseudo_dyson_mat(
     g: &mut PseudoGreen,
     lambda0: f64,
@@ -121,6 +135,12 @@ pub fn pseudo_dyson_mat(
 
 /// Solve the pseudo-particle Dyson equation at the first `k + 1` real
 /// time steps.
+///
+/// `g` is the Green's function solved for, `lambda0` the pseudo-particle level
+/// `lambda_0` (not included in `h`), `h` the Hamiltonian `H(t)`, `sigma` the
+/// self-energy `Sigma(t,t')`, `integ` the integrator (its order `k` is the
+/// solver order), `beta` the inverse temperature and `hstep` the real time
+/// step.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_dyson_start(
     g: &mut PseudoGreen,
@@ -149,8 +169,14 @@ pub fn pseudo_dyson_start(
 }
 
 /// Solve the pseudo-particle Dyson equation at time step `tstp >= k + 2`.
-/// Pass one [`PseudoDysonWorkspace`] built before the time-step loop to
+/// Pass one `PseudoDysonWorkspace` built before the time-step loop to
 /// reuse the scratch buffers; `None` builds a fresh workspace for the call.
+///
+/// `g` is the Green's function solved for, `lambda0` the pseudo-particle level
+/// `lambda_0` (not included in `h`), `h` the Hamiltonian `H(t)`, `sigma` the
+/// self-energy `Sigma(t,t')`, `integ` the integrator (its order `k` is the
+/// solver order), `beta` the inverse temperature, `hstep` the real time step
+/// and `pws` the workspace.
 #[allow(clippy::too_many_arguments)]
 pub fn pseudo_dyson_timestep(
     tstp: i64,
