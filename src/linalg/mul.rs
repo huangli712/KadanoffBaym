@@ -278,7 +278,7 @@ fn unit8(dst: &mut [Complex; 64], a: &[Complex; 64], b: &[Complex; 64]) {
 mod tests {
     use super::*;
 
-    use crate::math::rng::rand_c64_scaled;
+    use crate::math::rand_c64_scaled;
 
     /// Deterministic splitmix64 stream of complex values in `[-1, 1)^2`.
     fn rand_c64() -> impl FnMut() -> Complex {
