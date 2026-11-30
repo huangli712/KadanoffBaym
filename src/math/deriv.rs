@@ -1,9 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/math/deriv.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : left/right derivatives of a contour Green's function
 //
-// All 1-based times (i, j, n, m, t) map to 0-based indices; the
-// relative comparisons keep their meaning.
 
 //!
 //! *Remarks* : *Differentiation of Contour-Ordered Green's Functions*
@@ -28,7 +28,8 @@
 //!
 //! ```math
 //! \begin{equation}
-//! [\partial_1 A]^{M}(\tau) = [\partial_2 A]^{M}(\tau) = -\partial_\tau A^{M}(\tau).
+//! [\partial_1 A]^{M}(\tau) = [\partial_2 A]^{M}(\tau)
+//!     = -\partial_\tau A^{M}(\tau).
 //! \end{equation}
 //! ```
 //!
@@ -60,7 +61,10 @@ use crate::types::adjoint_block_into;
 /// Calculate the derivative ``-\\partial_\\tau A^{M}(\\tau)`` and store it in
 /// the Matsubara component of `da`. Forward (backward) differentiation is
 /// used near ``\\tau = 0`` (``\\tau = \\beta``), and backward differentiation
-/// is used for the remaining points.
+/// is used for the remaining points. `da` and `a` must share the grid and the
+/// block shape, and the grid needs `ntau >= 2k + 1`.
+///
+/// `integ` is the integrator.
 pub fn deriv1_matsubara(da: &mut ContourGreen, a: &ContourGreen, integ: &Integrator, beta: f64) {
     let k = integ.k;
     let k1 = k + 1;
@@ -115,15 +119,15 @@ pub fn deriv1_matsubara(da: &mut ContourGreen, a: &ContourGreen, integ: &Integra
     }
 }
 
-/// Whether [`deriv1_element`] takes a block of the Hermitian conjugate
-/// partner for the element `(i, j)`.
+/// Whether the left derivative of the element `(i, j)` takes a block of the
+/// Hermitian conjugate partner.
 fn deriv1_reads_partner(i: i64, j: i64, k: i64) -> bool {
     let k1 = k + 1;
     (j <= i && ((i < k1 && j > 0) || (i >= k1 && i - k1 < j))) || (j >= i && i < k1 && j < k)
 }
 
-/// Whether [`deriv2_element`] takes a block of the Hermitian conjugate
-/// partner for the element `(i, j)`.
+/// Whether the right derivative of the element `(i, j)` takes a block of the
+/// Hermitian conjugate partner.
 fn deriv2_reads_partner(i: i64, j: i64, k: i64) -> bool {
     let k1 = k + 1;
     (j <= i && j < k1 && i < k) || (j >= i && ((j < k1 && i > 0) || (j >= k1 && i > j - k1)))
@@ -139,7 +143,10 @@ fn deriv2_reads_partner(i: i64, j: i64, k: i64) -> bool {
 /// `acc` is the Hermitian conjugate partner of `a`, with the transposed
 /// blocks (`a.size2 x a.size1`). `None` passes `a` itself, which serves the
 /// elements whose derivative needs no block of the partner; for any other
-/// element `a` must be square. `da` gets the block shape of `a`.
+/// element `a` must be square. `da` gets the block shape of `a`; `h` is the
+/// time step.
+///
+/// `integ` is the integrator.
 pub fn deriv1_element(
     i: i64,
     j: i64,
@@ -194,7 +201,7 @@ pub fn deriv1_element(
             for l in 0..=k {
                 let w = integ.pdw.at(i as usize, l as usize);
                 if l < j {
-                    // 1-based: l + 1 < j  <=>  l < j - 1        <=> l < j here
+                    // ret(j, l) with l < j: outside the stored triangle
                     adjoint_block_into(herm.ret_raw_block(j, l), &mut adj, a.size1, a.size2);
                     for (cc, aa) in c.iter_mut().zip(&adj) {
                         *cc -= *aa * w;
@@ -234,7 +241,7 @@ pub fn deriv1_element(
             for l in 0..=k {
                 let w = integ.pdw.at(i as usize, l as usize);
                 if l > j {
-                    // 1-based: l + 1 > j <=> l >= j here
+                    // less(l, j) with l > j: outside the stored triangle
                     adjoint_block_into(herm.less_raw_block(j, l), &mut adj, a.size1, a.size2);
                     for (cc, aa) in c.iter_mut().zip(&adj) {
                         *cc -= *aa * w;
@@ -263,7 +270,7 @@ pub fn deriv1_element(
     }
 }
 
-/// Right derivative `i d/dt_2 A(t_i, t_j)` of one element.
+/// Right derivative `-i d/dt_2 A(t_i, t_j)` of one element.
 ///
 /// Calculate the right derivative ``-i \\partial_{t'} A(t_i,t_j)``. If
 /// `j ≤ i`, the `ret` component of `da` at `(i,j)` is set. If `j ≥ i`, the
@@ -273,7 +280,10 @@ pub fn deriv1_element(
 /// `acc` is the Hermitian conjugate partner of `a`, with the transposed
 /// blocks (`a.size2 x a.size1`). `None` passes `a` itself, which serves the
 /// elements whose derivative needs no block of the partner; for any other
-/// element `a` must be square. `da` gets the block shape of `a`.
+/// element `a` must be square. `da` gets the block shape of `a`; `h` is the
+/// time step.
+///
+/// `integ` is the integrator.
 pub fn deriv2_element(
     i: i64,
     j: i64,
@@ -324,7 +334,7 @@ pub fn deriv2_element(
             for l in 0..=k {
                 let w = integ.pdw.at(j as usize, l as usize);
                 if i < l {
-                    // 1-based: i < l + 1 <=> i < l here
+                    // ret(l, i) with i < l: outside the stored triangle
                     adjoint_block_into(herm.ret_raw_block(l, i), &mut adj, a.size1, a.size2);
                     for (cc, aa) in c.iter_mut().zip(&adj) {
                         *cc -= *aa * w;
@@ -357,7 +367,7 @@ pub fn deriv2_element(
             for l in 0..=k {
                 let w = integ.pdw.at(j as usize, l as usize);
                 if i > l {
-                    // 1-based: i > l + 1 <=> i > l here
+                    // less(l, i) with i > l: outside the stored triangle
                     adjoint_block_into(herm.less_raw_block(l, i), &mut adj, a.size1, a.size2);
                     for (cc, aa) in c.iter_mut().zip(&adj) {
                         *cc -= *aa * w;
@@ -401,42 +411,32 @@ mod tests {
     use crate::types::{Contour, Sign};
 
     use crate::equilibrium::from_ham;
-
-    /// Deterministic pseudo-random complex stream (splitmix64).
-    struct Rng(u64);
-
-    impl Rng {
-        fn next_f64(&mut self) -> f64 {
-            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^= z >> 31;
-            ((z >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
-        }
-
-        fn c64(&mut self) -> Complex {
-            Complex::new(self.next_f64(), self.next_f64())
-        }
-    }
+    use crate::math::rand_c64_scaled;
 
     /// Two-variable matrix polynomial of degree `deg` with `a + b <= deg`
     /// terms.
     struct Poly2 {
+        /// Total degree of the polynomial.
         deg: usize,
+
+        /// Number of elements of one block.
         nel: usize,
+
+        /// Coefficient blocks `c[a][b]` for `a + b <= deg`.
         c: Vec<Vec<Vec<Complex>>>, // c[a][b] = block
     }
 
     impl Poly2 {
+        /// A polynomial with random coefficient blocks from the stream seeded
+        /// with `seed`.
         fn new(deg: usize, nel: usize, seed: u64) -> Self {
-            let mut rng = Rng(seed);
+            let mut rng = seed;
             let mut c = vec![vec![vec![Complex::ZERO; nel]; deg + 1]; deg + 1];
             for (a, ca) in c.iter_mut().enumerate() {
                 for (b, cab) in ca.iter_mut().enumerate() {
                     if a + b <= deg {
                         for z in cab.iter_mut() {
-                            *z = rng.c64();
+                            *z = rand_c64_scaled(&mut rng, 2.0);
                         }
                     }
                 }
@@ -444,6 +444,7 @@ mod tests {
             Self { deg, nel, c }
         }
 
+        /// Evaluate the polynomial at `(t, s)`.
         fn f(&self, t: f64, s: f64) -> Vec<Complex> {
             let mut out = vec![Complex::ZERO; self.nel];
             for a in 0..=self.deg {
@@ -496,13 +497,11 @@ mod tests {
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
+    /// Fill the retarded, lesser and Matsubara components of `a`, and of its
+    /// partner `acc`, from the polynomials `fr`, `fl` and `fx` on the grid.
     fn df_fill(
         a: &mut ContourGreen,
         acc: &mut ContourGreen,
@@ -568,16 +567,21 @@ mod tests {
         out
     }
 
+    /// The element of the flat index `q` of the matrix `m`.
     fn dm_at(m: &DenseMat, q: usize) -> Complex {
         m.get(q / m.ncols(), q % m.ncols())
     }
 
+    /// The largest elementwise error between `got` and `want`, starting from
+    /// `err`.
     fn max_blk_err(err: f64, got: &[Complex], want: &[Complex]) -> f64 {
         got.iter()
             .zip(want)
             .fold(err, |e, (g, w)| nan_max(e, (*g - *w).abs()))
     }
 
+    /// The imaginary-time derivative of an exponential is exact in the interior
+    /// of the Matsubara axis.
     #[test]
     fn deriv1_matsubara_of_exponential() {
         // A.mat(n) = e^{eps tau_n}: dA = c / (-hv) patterns of the BDF;
@@ -601,6 +605,8 @@ mod tests {
         }
     }
 
+    /// The left derivative of an oscillating retarded function equals `eps`
+    /// times the function, in every column of an interior row.
     #[test]
     fn deriv1_element_ret_of_oscillation() {
         // ret(i, j) = e^{-i eps (t_i - t_j)}: i d/dt_1 A = eps A
@@ -622,13 +628,15 @@ mod tests {
         }
     }
 
+    /// Left and right derivatives of matrix polynomials are exact for the
+    /// orders 1 to 5, with and without the explicit partner.
     #[test]
     fn polynomial_exactness() {
         let ic = Complex::new(0.0, 1.0);
         for k in 1..=5i64 {
             for nel in [1usize, 4] {
                 let dims = if nel == 1 { (1, 1) } else { (2, 2) };
-                // grid: ntime = 2k+5 points, ntau = 2k+4 points
+                // grid: nt = 2k+4 and ntau = 2k+3 intervals
                 let (nt, ntau) = (2 * k + 4, 2 * k + 3);
                 let (h, beta) = (0.1f64, 0.7f64);
                 let hv = beta / ntau as f64;
@@ -708,9 +716,11 @@ mod tests {
         }
     }
 
+    /// For a free Green's function the left derivative is `(H - mu) G` and the
+    /// right derivative `G (H - mu)`, for fermions and bosons.
     #[test]
     fn hermitian_gf_left_and_right_derivatives() {
-        // grid: ntime = 40 points, ntau = 30 points
+        // grid: nt = 39 and ntau = 29 intervals
         let (nt, ntau) = (39i64, 29i64);
         let (beta, h, mu) = (2.0f64, 0.01f64, 0.1f64);
         let mut hm = DenseMat::zeros(2);
@@ -859,6 +869,8 @@ mod tests {
         }
     }
 
+    /// The imaginary-time derivative is exact on the smallest allowed Matsubara
+    /// grid, `ntau = 2k + 1`.
     #[test]
     fn matsubara_grid_lower_bound() {
         for k in 1..=5i64 {
@@ -881,13 +893,9 @@ mod tests {
                 );
             }
         }
-        // NOTE (deviation): the original test suite also asserts that using the output
-        // object as input A or Acc is rejected. In safe Rust the aliased call
-        // `deriv1_element(.., &mut g, &g, ..)` cannot even be constructed
-        // (E0502), so the library-side `ptr::eq` guards stand untested here;
-        // the compiler enforces the same guarantee statically.
     }
 
+    /// A Matsubara grid shorter than `2k + 1` intervals is rejected.
     #[test]
     #[should_panic(expected = "ntau >= 2k+1")]
     fn rejects_matsubara_grid_below_2k_plus_1() {
@@ -900,6 +908,7 @@ mod tests {
         deriv1_matsubara(&mut da, &a, &integ, 1.0);
     }
 
+    /// A negative time step is rejected.
     #[test]
     #[should_panic(expected = "contains(&i)")]
     fn rejects_negative_tstp() {
