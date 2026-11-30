@@ -1,7 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/density.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : equal-time lesser convolution and density matrix of a
 //           convolution
+//
 
 //!
 //! *Remarks* : *Equal-Time Lesser Convolution And Density Matrix*
@@ -10,10 +13,13 @@
 //!
 //! ```math
 //! \begin{equation}
-//! C^{<}(t,t) = \int^{t}_{0} d\bar{t} A^{R}(t,\bar{t}) f(\bar{t}) B^{<}(\bar{t},t)
+//! C^{<}(t,t) = \int^{t}_{0} d\bar{t} A^{R}(t,\bar{t}) f(\bar{t})
+//!              B^{<}(\bar{t},t)
 //!
-//!            + \int^{t}_{0} d\bar{t} A^{<}(t,\bar{t}) f(\bar{t}) B^{A}(\bar{t},t)
-//!            - i \int^{\beta}_{0} d\tau A^{\rceil}(t,\tau) f(0^-) B^{\lceil}(\tau,t).
+//!            + \int^{t}_{0} d\bar{t} A^{<}(t,\bar{t}) f(\bar{t})
+//!              B^{A}(\bar{t},t)
+//!            - i \int^{\beta}_{0} d\tau A^{\rceil}(t,\tau) f(0^-)
+//!              B^{\lceil}(\tau,t).
 //! \end{equation}
 //! ```
 //!
@@ -42,8 +48,13 @@ use crate::convolution::{conv_mat_at, f0_matrix};
 use crate::fourier::integral_transform_to_freq;
 
 /// Calculate the equal-time lesser component `[A * f * B]^<(t,t)` at
-/// time step `tstp >= 1`, or `-i [A * f * B]^M(beta)` if
+/// time step `tstp >= 0`, or `-i [A * f * B]^M(beta)` if
 /// `tstp == MATSUBARA`.
+///
+/// `a` is the first operand `A`, `acc` the hermitian conjugate partner of `a`,
+/// `b` the second operand `B`, `bcc` the hermitian conjugate partner of `b`,
+/// `integ` the integrator (its order `k` is the quadrature order) and `h` the
+/// real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn convolution_les_timediag(
     tstp: i64,
@@ -94,7 +105,7 @@ pub fn convolution_les_timediag(
         // diagonal (m = tstp) only
         let mut scratch = LessComp::new(tstp as usize, s1, s2, Complex::ZERO);
         // The partial less_adv kernel is used with `diagcc = false`:
-        // the density matrix always uses `A^<(t, t)` (no start-up substitution).
+        // the density matrix always uses `A^<(t, t)`, no start-up substitution.
         conv_ret_less_kernel(
             &mut scratch,
             (tstp, tstp),
@@ -139,6 +150,11 @@ pub fn convolution_les_timediag(
 }
 
 /// Hermitian convenience of `convolution_les_timediag`.
+///
+/// `tstp` is the time step, `a` the first operand `A`, `f` the optional time-
+/// dependent factor, `b` the second operand `B`, `integ` the integrator (its
+/// order `k` is the quadrature order), `beta` the inverse temperature and `h`
+/// the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn convolution_les_timediag_herm(
     tstp: i64,
@@ -154,6 +170,11 @@ pub fn convolution_les_timediag_herm(
 
 /// Density matrix of the convolution `A * f * B`: `-i` times
 /// `convolution_les_timediag`, i.e. `-i C^<(t,t)` or `-C^M(beta)`.
+///
+/// `tstp` is the time step, `a` the first operand `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian
+/// conjugate partner of `b`, `integ` the integrator (its order `k` is the
+/// quadrature order) and `h` the real time step.
 #[allow(clippy::too_many_arguments)]
 pub fn convolution_density_matrix(
     tstp: i64,
@@ -191,6 +212,9 @@ pub(crate) fn convolution_density_matrix_herm(
 /// Density matrix `xi i C^<(0)` of the steady-state convolution
 /// `C = A * B` with `C^<(w) = A^<(w) B^A(w) + A^R(w) B^<(w)`. The
 /// inputs are transformed on local copies and not changed.
+///
+/// `a` is the first operand `A`, `b` the second operand `B` and `sign` the
+/// statistics (`Sign::Fermi` or `Sign::Bose`).
 pub fn steady_convolution_density_matrix(
     a: &SteadyGreen,
     b: &SteadyGreen,
@@ -241,6 +265,8 @@ mod tests {
     use crate::convolution::convolution_ab;
     use crate::equilibrium::from_ham;
 
+    /// The density matrix of a free convolution equals the diagonal of the full
+    /// convolution.
     #[test]
     fn free_density_diagonal_matches_full_convolution() {
         // H = 0, A = B = G: rho(t) = -i [G*G]^<(t,t). Cross-check the

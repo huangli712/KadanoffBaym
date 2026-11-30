@@ -1,9 +1,12 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/check.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : parameter checks of the convolution entry points, of the
 //           pseudo-particle and the bubble families: the shape relation
 //           of the objects and of their partner containers, the aliasing,
 //           the orbital indices, the integration order, the mask
+//
 
 use std::ptr;
 
@@ -13,7 +16,7 @@ use crate::weights::Integrator;
 
 use crate::types::MATSUBARA;
 
-// ---- standard convolution ----
+// --- standard convolution ---
 
 /// The partner objects hold the transposed blocks: `acc` has `a.size2`
 /// rows and `a.size1` columns, `bcc` has `b.size2` rows and `b.size1`
@@ -77,7 +80,7 @@ pub(super) fn check_conv_grids(objs: &[(&str, &ContourGreen)]) {
     );
 }
 
-/// [`check_conv_shapes`], the partner checks and [`check_conv_grids`], for
+/// `check_conv_shapes`, the partner checks and `check_conv_grids`, for
 /// the usual argument list of the convolution entry points.
 pub(super) fn check_conv_args(
     c: (usize, usize),
@@ -121,7 +124,8 @@ pub(super) fn check_conv_mat_shapes(a: &MatComp, b: &MatComp, c: &MatComp) {
 }
 
 /// Contract of the response convolution: `W` and `f` are square, the selected
-/// orbital indices exist, and the imaginary time axis has more than `k` intervals.
+/// orbital indices exist, and the imaginary time axis has more than `k`
+/// intervals.
 pub(super) fn check_response(
     w: &ContourGreen,
     a1: i64,
@@ -161,7 +165,7 @@ pub(super) fn check_response(
     );
 }
 
-// ---- pseudo-particle convolution ----
+// --- pseudo-particle convolution ---
 
 /// Shape contract of the pseudo-particle convolution `C = A * f * B`:
 /// the objects are square of one size, and so is `f`.
@@ -198,7 +202,7 @@ pub(super) fn check_pseudo_mask(mask: Option<&[bool]>, n: usize) {
     }
 }
 
-// ---- bubble diagrams ----
+// --- bubble diagrams ---
 
 /// Every orbital index must lie inside the block of its object.
 pub(super) fn check_bubble_orbital(indices: &[(usize, usize, &str)]) {
