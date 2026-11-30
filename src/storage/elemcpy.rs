@@ -209,25 +209,7 @@ mod tests {
     use crate::types::MATSUBARA;
 
     use crate::equilibrium::from_ham;
-    use crate::math::rand_unit;
-
-    /// Deterministic splitmix64 stream of complex values in `[-1, 1)`.
-    struct Rng(u64);
-
-    impl Rng {
-        /// The next complex value with independent real and imaginary parts.
-        fn c64(&mut self) -> Complex {
-            Complex::new(
-                rand_unit(&mut self.0) * 2.0 - 1.0,
-                rand_unit(&mut self.0) * 2.0 - 1.0,
-            )
-        }
-
-        /// A block of `nel` random complex values.
-        fn block(&mut self, nel: usize) -> Vec<Complex> {
-            (0..nel).map(|_| self.c64()).collect()
-        }
-    }
+    use crate::math::rand_block;
 
     /// A deterministically filled 2 x 2 source object and an empty target.
     fn two_greens() -> (ContourGreen, ContourGreen) {
@@ -312,19 +294,23 @@ mod tests {
         let cs = Contour::new(5, 4, 3, 3, 0.5, 1.0);
         let cd = Contour::new(5, 4, 2, 2, 0.5, 1.0);
         let mut src = ContourGreen::new(&cs, Sign::Fermi, Complex::ZERO);
-        let mut rng = Rng(0xC0FFEE);
+        let mut rng = 0xC0FFEEu64;
         for m in 0..=4 {
-            src.mat_raw_block_mut(m).copy_from_slice(&rng.block(9));
+            src.mat_raw_block_mut(m)
+                .copy_from_slice(&rand_block(&mut rng, 9));
         }
         for i in 0..=5 {
             for j in 0..=i {
-                src.ret_raw_block_mut(i, j).copy_from_slice(&rng.block(9));
+                src.ret_raw_block_mut(i, j)
+                    .copy_from_slice(&rand_block(&mut rng, 9));
             }
             for m in 0..=4 {
-                src.lmix_raw_block_mut(i, m).copy_from_slice(&rng.block(9));
+                src.lmix_raw_block_mut(i, m)
+                    .copy_from_slice(&rand_block(&mut rng, 9));
             }
             for j in i..=5 {
-                src.less_raw_block_mut(i, j).copy_from_slice(&rng.block(9));
+                src.less_raw_block_mut(i, j)
+                    .copy_from_slice(&rand_block(&mut rng, 9));
             }
         }
         let sentinel = Complex::new(7.0, -7.0);
