@@ -1,14 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/math/extrap.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : polynomial extrapolation of a time step
 //
-// `p_l = (-1)^l C(k + 1, l + 1)`; the extrapolated row `n + 1` of
-// ret/lmix/less combines the previous `k + 1` rows with the hermiticity
-// relations for the innermost columns/rows.
-//
-// Index translation: the argument `n` is the 0-based index of the last
-// FILLED row; everything is extrapolated to `n + 1`. The original
-// 1-based absolute times `j` map to `j - 1`.
 
 //!
 //! *Remarks* : *Polynomial Extrapolation*
@@ -40,6 +35,24 @@
 //! along the stored lines of fixed right time. The hermitian conjugate
 //! relations are used if the needed elements are not in the stored triangles.
 //!
+//! *Remarks* : *Moving-Window Extrapolation*
+//!
+//! The leading row (`delti = 0`) of a moving window is extrapolated from
+//! the rows `1, ⋯, k + 1` with the extrapolation weights of order `k`,
+//! usually after the window was moved one step forward; the history rows
+//! are not changed. For `deltj < tc - k` the extrapolation runs along the
+//! lines of fixed relative time,
+//!
+//! ```math
+//! G(t, t - \\delta_j) = \\sum_{l=0}^{k} p_l\\
+//!     G(t - l - 1, t - l - 1 - \\delta_j),
+//! ```
+//!
+//! and for `deltj ≥ tc - k` along the lines of fixed second time,
+//! ``G(t, t - \\delta_j) = \\sum_l p_l\\ G(t - l - 1, t - \\delta_j)``. The
+//! relative index `deltj - l - 1` is read without a check; `tc ≥ 2k + 1`
+//! is required so that every accessed block lies in the window.
+//!
 
 use crate::complex::Complex;
 use crate::types::{ContourGreen, MovingGreen, TimeFunction};
@@ -56,11 +69,22 @@ use crate::types::adjoint_block_into;
 /// or block size `d` than the call passes in. Build one workspace per
 /// solver order and window geometry.
 pub struct MovingStageWorkspace {
+    /// Extrapolation order the scratch was sized for.
     k: i64,
+
+    /// Window width the scratch was sized for.
     tc: i64,
+
+    /// Block dimension the scratch was sized for.
     d: usize,
+
+    /// Snapshot of the `k + 1` history rows, `(k + 1) * (tc + 1)` blocks.
     hist: Vec<Complex>,
+
+    /// Block accumulator.
     gtmp: Vec<Complex>,
+
+    /// Row-copy buffer of `tc + 1` blocks.
     buf: Vec<Complex>,
 }
 
@@ -120,7 +144,8 @@ fn extrapolate_copy(n: i64, g: &mut ContourGreen) {
         let dst = g.ret.idx(n1, 0);
         g.ret.block_mut(dst).copy_from_slice(&sb);
     }
-    // less rows: less(j, n1) = less(j-1, n) for j = 1..=n1 , plus the first row less(0, n1) = less(0, n)
+    // less rows: less(j, n1) = less(j-1, n) for j = 1..=n1,
+    // plus the first row less(0, n1) = less(0, n)
     for j in 1..=n1 {
         let sb = g.less.block(g.less.idx(j - 1, n)).to_vec();
         let dst = g.less.idx(j, n1);
@@ -133,11 +158,10 @@ fn extrapolate_copy(n: i64, g: &mut ContourGreen) {
     }
 }
 
-/// Extrapolation weights for an explicit order `k` (0 = copy):
-/// `p[l] = L_l(-1) = (-1)^l C(k + 1, l + 1)`, the Lagrange basis of the
-/// nodes `0, .., k` at `-1`. The closed form keeps the weights free of
-/// round-off; summing the interpolation weights in `f64` used to miss the
-/// integers by up to `3.6e-15` at `k = 5`.
+/// Extrapolation weights for the order `k` (0 = copy):
+/// `p[l] = L_l(-1) = (-1)^l C(k + 1, l + 1)`, the Lagrange basis of the nodes
+/// `0, .., k` evaluated at `-1`. The closed form keeps the integer weights
+/// exact.
 fn extrapolation_weights_order(k: i64) -> Vec<f64> {
     assert!(
         (0..=5).contains(&k),
@@ -147,29 +171,22 @@ fn extrapolation_weights_order(k: i64) -> Vec<f64> {
         .map(|l| {
             // C(k + 1, l + 1) by the multiplicative formula
             let c = (1..=l + 1).fold(1i64, |acc, t| acc * (k + 2 - t) / t);
-            if l % 2 == 0 {
-                c as f64
-            } else {
-                -(c as f64)
-            }
+            if l % 2 == 0 { c as f64 } else { -(c as f64) }
         })
         .collect()
 }
 
-/// Polynomial extrapolation of the ret/lmix/less rows of `g` to the
-/// time step `n + 1` (0-based `n`) with the order `k` of `integ`: the new
-/// row combines the rows `n - k, ⋯, n` with the weights
-/// `p[l] = (-1)^l C(k + 1, l + 1)`, along the lines of fixed relative
-/// time for ret and of fixed right time for less; the hermitian conjugate
-/// relations supply the innermost blocks of the ret and less rows, which
-/// needs square blocks whenever `n <= 2 k` (a non-square `g` is rejected
-/// there; for `n > 2 k` no such block is needed). The order-0 copy of
-/// [`extrapolate_timestep_of_order`] has no such restriction.
-///
-/// The call reads the stored rows as they are. Repeating it on rows that
-/// were themselves extrapolated recurses, and the round-off of such a
-/// chain grows like `m^(k + 1)` in the number `m` of extrapolated steps;
-/// see [`extrapolate_timestep_cf`].
+/// Polynomial extrapolation of the ret/lmix/less rows of `g` to the time step
+/// `n + 1` (0-based `n`) with the order `k` of `integ`: the new row combines
+/// the rows `n - k, ..., n` with the weights `p[l] = (-1)^l C(k + 1, l + 1)`,
+/// along the lines of fixed relative time for ret and of fixed right time for
+/// less. The innermost blocks of the ret and less rows are supplied by the
+/// hermitian conjugate relations, which needs square blocks whenever `n <= 2k`;
+/// there a non-square `g` is rejected (for `n > 2k` no such block is needed).
+/// The order-0 copy has no such restriction.
+/// The call reads the stored rows as they are. Repeating it on rows that were
+/// themselves extrapolated recurses, and the round-off of such a chain grows
+/// like `m^(k + 1)` in the number `m` of extrapolated steps.
 pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
     let k = integ.k;
     let n1 = n + 1;
@@ -193,7 +210,7 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
     let mut gtmp = vec![Complex::ZERO; b];
     let mut adj = vec![Complex::ZERO; b];
 
-    // lmix row: `for m = 1:ntau` becomes m = 0..=ntau
+    // lmix row, every imaginary time point
     for m in 0..=(g.ntau as i64) {
         gtmp.fill(Complex::ZERO);
         for l in 0..=k {
@@ -206,8 +223,7 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
         g.lmix.block_mut(dst).copy_from_slice(&gtmp);
     }
 
-    // ret row, fixed relative time: `j = 0 : n-1-k`
-    // (relative, inclusive) with a 1-based n + 1 -> j = 0..=(n-k)
+    // ret row, fixed relative time j = 0..=n - k
     for j in 0..=(n - k) {
         gtmp.fill(Complex::ZERO);
         for l in 0..=k {
@@ -220,13 +236,12 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
         g.ret.block_mut(dst).copy_from_slice(&gtmp);
     }
 
-    // ret row, the first k + 1 columns: `j = 1 : k+1`
-    // (absolute) -> column c = j - 1 = 0..=k
+    // ret row, the first k + 1 columns c = 0..=k
     for c in 0..=k {
         gtmp.fill(Complex::ZERO);
         for l in 0..=k {
-            // Blueprint condition `n - l <= j` <=> `n - l <= c + 1 - 1 + 1`
-            // i.e. `n_1based - l <= j` with n_1based = n + 1, j = c + 1
+            // the block ret(n - l, c) with n - l <= c lies outside the stored
+            // triangle: take the adjoint of the stored block ret(c, n - l)
             if n + 1 - l <= c + 1 {
                 // src = ret(c, n - l), subtract its adjoint
                 let src = g.ret.idx(c, n - l);
@@ -245,11 +260,12 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
         g.ret.block_mut(dst).copy_from_slice(&gtmp);
     }
 
-    // less, the first k + 1 rows: `j = 1 : k+1` -> r = 0..=k
+    // less, the first k + 1 rows r = 0..=k
     for r in 0..=k {
         gtmp.fill(Complex::ZERO);
         for l in 0..=k {
-            // Blueprint `n - l < j` with n_1based = n + 1, j = r + 1
+            // the block less(n - l, r) with n - l < r lies outside the stored
+            // triangle: take the adjoint of the stored block less(r, n - l)
             if n + 1 - l < r + 1 {
                 // src = less(n - l, r), subtract its adjoint
                 let src = g.less.idx(n - l, r);
@@ -268,8 +284,8 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
         g.less.block_mut(dst).copy_from_slice(&gtmp);
     }
 
-    // less, fixed relative time: `j = k+2 : n1`
-    // (absolute rows) -> r = j - 1 = k+1..=n+1; src less(r-1-l, n-l)
+    // less, fixed relative time: rows r = k + 1..=n + 1, from the blocks
+    // less(r - 1 - l, n - l)
     for r in (k + 1)..=n1 {
         gtmp.fill(Complex::ZERO);
         for l in 0..=k {
@@ -291,7 +307,7 @@ pub fn extrapolate_timestep(n: i64, g: &mut ContourGreen, integ: &Integrator) {
 /// extrapolation: its round-off grows like `m^(k + 1)` in the number `m` of
 /// extrapolated steps (order 5: of the order of `5e-8` after 80 steps and
 /// `2e-4` after 320 steps), even for a polynomial that a single step
-/// reproduces exactly. [`from_ham_cf`](crate::equilibrium::from_ham_cf) with
+/// reproduces exactly. The equilibrium construction with
 /// `fix_hamiltonian = false` uses the function this way.
 pub fn extrapolate_timestep_cf(n: i64, f: &mut TimeFunction, k: i64) {
     let p = extrapolation_weights_order(k);
@@ -312,22 +328,6 @@ pub fn extrapolate_timestep_cf(n: i64, f: &mut TimeFunction, k: i64) {
 /// rows `1, .., k+1` with the polynomial extrapolation order `order`
 /// (`0` copies the row 1 into the leading row). For `order >= 1` it
 /// requires `tc >= 2k + 1` with `k = order`.
-///
-/// The extrapolation weights of order `k` combine the rows `1, ⋯, k + 1`;
-/// the function is usually called after
-/// [`forward`](crate::variants::forward). The history rows are not
-/// changed. For `deltj < tc - k` the extrapolation runs along the lines
-/// of fixed relative time,
-///
-/// ```math
-/// G(t, t - \\delta_j) = \\sum_{l=0}^{k} p_l\\ G(t - l - 1, t - l - 1 - \\delta_j),
-/// ```
-///
-/// for `deltj ≥ tc - k` along the lines of fixed second time,
-/// ``G(t, t - \\delta_j) = \\sum_l p_l\\ G(t - l - 1, t - \\delta_j)``.
-/// The relative index `deltj - l - 1` is read without a check; here
-/// `tc ≥ 2k + 1` is required so that every accessed block lies in the
-/// window.
 ///
 /// `sws` must have been built for the same `tc` and block size as `g`,
 /// and — for `order >= 1` — the same order; a mismatch panics. The order
@@ -421,7 +421,10 @@ pub fn extrapolate_timestep_moving(
 
 /// Extrapolation of the row `n + 1` with the explicit extrapolation
 /// order `order`; order 0 copies along the time-translation diagonals.
-/// See [`extrapolate_timestep`] for repeated use.
+/// The copy of order 0 is free of the square-block restriction of the higher
+/// orders.
+///
+/// `g` is the Green's function.
 pub fn extrapolate_timestep_of_order(n: i64, g: &mut ContourGreen, order: i64) {
     assert!(
         (0..=5).contains(&order),
@@ -442,25 +445,9 @@ mod tests {
 
     use crate::types::MATSUBARA;
 
-    struct Rng(u64);
+    use crate::math::{rand_block, rand_c64_scaled};
 
-    impl Rng {
-        fn next_f64(&mut self) -> f64 {
-            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^= z >> 31;
-            ((z >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
-        }
-
-        fn block(&mut self, nel: usize) -> Vec<Complex> {
-            (0..nel)
-                .map(|_| Complex::new(self.next_f64(), self.next_f64()))
-                .collect()
-        }
-    }
-
+    /// Evaluate the polynomial with the matrix coefficients `ms` at `t`.
     fn poly_eval(ms: &[Vec<Complex>], t: f64) -> Vec<Complex> {
         let nel = ms[0].len();
         let mut out = vec![Complex::ZERO; nel];
@@ -473,6 +460,8 @@ mod tests {
         out
     }
 
+    /// An empty fermionic 2 x 2 contour object with `nt` time intervals and 3
+    /// imaginary time intervals.
     fn mk(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 3, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
@@ -484,27 +473,22 @@ mod tests {
         let mut g = MovingGreen::new(tc, d, Sign::Fermi);
         g.set_initialized(true);
         g.tstp = tc;
-        let mut n: u64 = 0x9e37_79b9_7f4a_7c15;
-        let mut next = || {
-            n = n
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            ((n >> 33) as f64) / ((1u64 << 31) as f64) - 1.0
-        };
+        let mut rng: u64 = 0x9e37_79b9_7f4a_7c15;
         for i in 0..=tc {
             for j in 0..=tc {
                 let ret = g.ret.mblock_mut(i, j);
                 let less = g.less.mblock_mut(i, j);
                 for q in 0..d * d {
-                    let (re, im) = (next(), next());
-                    ret[q] = Complex::new(re, im);
-                    less[q] = Complex::new(-im, re);
+                    let z = rand_c64_scaled(&mut rng, 2.0);
+                    ret[q] = z;
+                    less[q] = Complex::new(-z.im, z.re);
                 }
             }
         }
         g
     }
 
+    /// The extrapolation weights reproduce linear functions at the next point.
     #[test]
     fn weights_extrapolate_linear_functions() {
         // For k = 1 the weights reproduce f(n+1): p[0] pairs with f(n),
@@ -515,6 +499,7 @@ mod tests {
         assert!((got - (t + 1.0)).abs() < 1e-12, "got {got}");
     }
 
+    /// The extrapolation weights are the exact signed binomial coefficients.
     #[test]
     fn weights_are_the_exact_binomials() {
         // p[l] = (-1)^l C(k + 1, l + 1): exact integers summing to 1, so a
@@ -538,6 +523,8 @@ mod tests {
         }
     }
 
+    /// The zeroth-order extrapolation copies the rows along the
+    /// time-translation diagonals.
     #[test]
     fn zeroth_order_copy_extrapolation() {
         let mut g = mk(4);
@@ -568,6 +555,7 @@ mod tests {
         }
     }
 
+    /// Data linear in time are extrapolated exactly.
     #[test]
     fn linear_data_extrapolates_exactly() {
         // ret(i, j) = i - j: linear in both arguments, k >= 1 is exact
@@ -610,15 +598,17 @@ mod tests {
         }
     }
 
+    /// A polynomial in time is reproduced exactly by the extrapolation of a
+    /// time function, for the orders 1 to 5.
     #[test]
     fn extrapolate_cf_polynomial_exactness() {
         let h = 0.1;
         for k in 0..=5i64 {
             for nel in [1usize, 4] {
                 let dims = if nel == 1 { (1, 1) } else { (2, 2) };
-                let mut rng = Rng(0x5EED + k as u64);
-                let ms: Vec<Vec<Complex>> = (0..=k).map(|_| rng.block(nel)).collect();
-                let ntime = (k + 4) as usize; // Rust nt
+                let mut rng = 0x5EEDu64 + k as u64;
+                let ms: Vec<Vec<Complex>> = (0..=k).map(|_| rand_block(&mut rng, nel)).collect();
+                let ntime = (k + 4) as usize; // number of time intervals
                 let mut f = TimeFunction::new(ntime, dims.0, dims.1, Complex::ZERO);
                 for i in 0..=ntime as i64 {
                     f.block_mut(i)
@@ -638,13 +628,15 @@ mod tests {
         }
     }
 
+    /// A matrix polynomial in both times is reproduced exactly by the
+    /// extrapolation of a contour object.
     #[test]
     fn extrapolate_green_polynomial_exactness() {
         let (ntime, ntau, h) = (12i64, 7i64, 0.1);
         let c = Contour::new(ntime - 1, ntau - 1, 2, 2, (ntime - 1) as f64 * h, 2.0);
         let (nt, ntau_r) = (ntime - 1, ntau - 1);
         for k in 0..=5i64 {
-            let mut rng = Rng(0xBEEF + k as u64);
+            let mut rng = 0xBEEFu64 + k as u64;
             let kk = k as usize;
             let mut q = vec![vec![[Complex::ZERO; 4]; kk + 1]; kk + 1];
             let mut w = vec![vec![[Complex::ZERO; 4]; kk + 1]; kk + 1];
@@ -654,14 +646,14 @@ mod tests {
                         q[a][b] = {
                             let mut v = [Complex::ZERO; 4];
                             for z in v.iter_mut() {
-                                *z = Complex::new(rng.next_f64(), rng.next_f64());
+                                *z = rand_c64_scaled(&mut rng, 2.0);
                             }
                             v
                         };
                         w[a][b] = {
                             let mut v = [Complex::ZERO; 4];
                             for z in v.iter_mut() {
-                                *z = Complex::new(rng.next_f64(), rng.next_f64());
+                                *z = rand_c64_scaled(&mut rng, 2.0);
                             }
                             v
                         };
@@ -726,7 +718,8 @@ mod tests {
                 }
             }
             for m in 0..=ntau_r {
-                g.mat_raw_block_mut(m).copy_from_slice(&rng.block(4));
+                g.mat_raw_block_mut(m)
+                    .copy_from_slice(&rand_block(&mut rng, 4));
             }
             let gref = g.clone();
             let n = nt - 1; // last filled 0-based row
@@ -747,6 +740,8 @@ mod tests {
         }
     }
 
+    /// An extrapolation below the first full window of `k + 1` rows is
+    /// rejected.
     #[test]
     #[should_panic(expected = "extrapolate_timestep: n 2 >= k 3")]
     fn rejects_extrapolate_n_below_k() {
@@ -755,6 +750,7 @@ mod tests {
         extrapolate_timestep(2, &mut g, &Integrator::new(3));
     }
 
+    /// An extrapolation beyond the last time step of the grid is rejected.
     #[test]
     #[should_panic(expected = "extrapolate_timestep: n + 1 <= nt")]
     fn rejects_extrapolate_beyond_nt() {
@@ -763,6 +759,8 @@ mod tests {
         extrapolate_timestep(7, &mut g, &Integrator::new(1));
     }
 
+    /// The extrapolation of a time function is rejected below the first full
+    /// window.
     #[test]
     #[should_panic(expected = "extrapolate_timestep_cf: n >= k")]
     fn rejects_extrapolate_cf_n_below_k() {
@@ -770,6 +768,7 @@ mod tests {
         extrapolate_timestep_cf(1, &mut f, 2);
     }
 
+    /// The extrapolation of a time function is rejected beyond the grid.
     #[test]
     #[should_panic(expected = "extrapolate_timestep_cf: n <= nt-1")]
     fn rejects_extrapolate_cf_beyond_nt() {
@@ -777,6 +776,7 @@ mod tests {
         extrapolate_timestep_cf(7, &mut f, 0);
     }
 
+    /// An extrapolation order above 5 is rejected for time functions.
     #[test]
     #[should_panic(expected = "extrapolation order 0 <= k <= 5, got 6")]
     fn rejects_extrapolate_cf_order_above_5() {
@@ -814,6 +814,7 @@ mod tests {
         assert_eq!(reused.less.raw(), fresh.less.raw());
     }
 
+    /// A moving stage workspace of another order is rejected.
     #[test]
     #[should_panic(expected = "built for (k, tc, d) = (2, 9, 2)")]
     fn rejects_moving_ws_order_mismatch() {
@@ -822,6 +823,7 @@ mod tests {
         extrapolate_timestep_moving(&mut g, 3, &mut sws);
     }
 
+    /// A moving stage workspace of another block size is rejected.
     #[test]
     #[should_panic(expected = "built for (k, tc, d) = (3, 9, 1)")]
     fn rejects_moving_ws_dim_mismatch() {
@@ -830,6 +832,7 @@ mod tests {
         extrapolate_timestep_moving(&mut g, 3, &mut sws);
     }
 
+    /// A moving stage workspace of another window width is rejected.
     #[test]
     #[should_panic(expected = "built for (k, tc, d) = (3, 8, 2)")]
     fn rejects_moving_ws_tc_mismatch() {
@@ -838,6 +841,7 @@ mod tests {
         extrapolate_timestep_moving(&mut g, 3, &mut sws);
     }
 
+    /// The moving row copy is rejected for a workspace of another block size.
     #[test]
     #[should_panic(expected = "built for (tc, d) = (9, 1), the call uses (9, 2)")]
     fn rejects_moving_copy_dim_mismatch() {
@@ -858,7 +862,7 @@ mod tests {
         let t_row1 = 0.7;
         let t_new = t_row1 + h;
         for order in 0..=4i64 {
-            let mut rng = Rng(0xBEEF + order as u64);
+            let mut rng = 0xBEEFu64 + order as u64;
             // polynomial of total degree <= max(order, 1) in both arguments
             let deg = order.max(1) as usize;
             let mut coef: Vec<Vec<Vec<Complex>>> = Vec::new();
@@ -866,7 +870,7 @@ mod tests {
                 let mut ca: Vec<Vec<Complex>> = Vec::new();
                 for bb in 0..=deg {
                     ca.push(if a + bb <= deg {
-                        rng.block(b)
+                        rand_block(&mut rng, b)
                     } else {
                         vec![Complex::ZERO; b]
                     });

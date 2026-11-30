@@ -1,9 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/math/interp.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : polynomial interpolation of a time function
 //
-// (x_l, f_l), l = 0..k, is sum_{p,l} x^p P_pl f_l with `x` measured in
-// time-step units from the first grid point of the interval.
 
 //!
 //! *Remarks* : *Polynomial Interpolation*
@@ -30,7 +30,8 @@ use crate::weights::Integrator;
 /// grid coordinate `tinter` of the interval `[tstp - k, tstp]`
 /// (0-based; the physical time is `tinter * dt`).
 ///
-/// Returns the interpolated matrix.
+/// Returns the interpolated matrix. `k` is the order of `integ`;
+/// `tstp - k <= tinter <= tstp` is required.
 pub fn interpolation(tstp: i64, tinter: f64, f: &TimeFunction, integ: &Integrator) -> DenseMat {
     let k = integ.k;
     assert!(tstp >= k, "interpolation: tstp {tstp} >= k {k}");
@@ -66,34 +67,14 @@ pub fn interpolation(tstp: i64, tinter: f64, f: &TimeFunction, integ: &Integrato
 mod tests {
     use super::*;
 
-    struct Rng(u64);
-
-    impl Rng {
-        fn next_f64(&mut self) -> f64 {
-            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^= z >> 31;
-            ((z >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
-        }
-
-        fn block(&mut self, nel: usize) -> Vec<Complex> {
-            (0..nel)
-                .map(|_| Complex::new(self.next_f64(), self.next_f64()))
-                .collect()
-        }
-    }
+    use crate::math::rand_block;
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
+    /// Evaluate the polynomial with the matrix coefficients `ms` at `t`.
     fn poly_eval(ms: &[Vec<Complex>], t: f64) -> Vec<Complex> {
         let nel = ms[0].len();
         let mut out = vec![Complex::ZERO; nel];
@@ -106,6 +87,8 @@ mod tests {
         out
     }
 
+    /// The interpolation of the cosine at the midpoints of the intervals is
+    /// accurate to order 5.
     #[test]
     fn cosine_interpolation_error() {
         // k = 5 on a fine grid approximates cos well
@@ -126,15 +109,17 @@ mod tests {
         assert!(err < 1e-5, "err = {err}");
     }
 
+    /// A polynomial of degree `k` is reproduced exactly inside the
+    /// interpolation interval, for the orders 1 to 5.
     #[test]
     fn interpolation_polynomial_exactness() {
         let h = 0.1;
         for k in 1..=5i64 {
             for nel in [1usize, 4] {
                 let dims = if nel == 1 { (1, 1) } else { (2, 2) };
-                let mut rng = Rng(0x777 + k as u64);
-                let ms: Vec<Vec<Complex>> = (0..=k).map(|_| rng.block(nel)).collect();
-                let ntime = k + 3; // Rust nt
+                let mut rng = 0x777u64 + k as u64;
+                let ms: Vec<Vec<Complex>> = (0..=k).map(|_| rand_block(&mut rng, nel)).collect();
+                let ntime = k + 3; // number of time intervals
                 let mut f = TimeFunction::new(ntime as usize, dims.0, dims.1, Complex::ZERO);
                 for i in 0..=ntime {
                     f.block_mut(i)
@@ -159,6 +144,7 @@ mod tests {
         }
     }
 
+    /// A coordinate above `tstp` is rejected.
     #[test]
     #[should_panic(expected = "tinter 6.1 out of [3, 6]")]
     fn rejects_tinter_above_tstp() {
@@ -166,6 +152,7 @@ mod tests {
         let _ = interpolation(6, 6.1, &f, &Integrator::new(3));
     }
 
+    /// A coordinate below `tstp - k` is rejected.
     #[test]
     #[should_panic(expected = "tinter 2.9 out of [3, 6]")]
     fn rejects_tinter_below_window() {
