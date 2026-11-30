@@ -1,7 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/check.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : argument checks of the VIE2 solvers (the standard and the
 //           pseudo-particle family)
+//
 
 use crate::types::{ContourGreen, PseudoGreen, Sign};
 use crate::weights::Integrator;
