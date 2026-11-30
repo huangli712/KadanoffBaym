@@ -1,8 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/workspace.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : reusable scratch of the Dyson family time stepping
 //
-// One instance per time-step loop; all inner loops are allocation-free.
 
 use crate::base::{MovingBlockScratch, TimestepScratch};
 use crate::complex::Complex;
@@ -11,18 +12,38 @@ use crate::linalg::{BlockSolver, DenseMat};
 /// Reusable scratch of the Dyson time stepping: one instance per
 /// driver call, all inner loops are allocation-free.
 pub struct DysonWorkspace {
+    /// The shared time-step scratch of the solvers, the convolution workspace
+    /// included.
     pub(super) ts: TimestepScratch,
+
+    /// The `k` integrated `Q` blocks of the previous time steps.
     pub(super) qblocks: Vec<DenseMat>,
+
+    /// A temporary block product.
     pub(super) prod: DenseMat,
+
+    /// A temporary block of the lesser solve.
     pub(super) xj: DenseMat,
+
+    /// The equal-time greater component `-i I`, as a flat block.
     pub(super) gnn: Vec<Complex>,
+
+    /// The equal-time greater component, as a dense matrix.
     pub(super) gnn_dm: DenseMat,
+
+    /// A temporary flat block for the adjoint of a block.
     pub(super) adj: Vec<Complex>,
+
+    /// The difference weights of the time step, `n + 1` flat blocks.
     pub(super) diffw: Vec<Complex>,
+
+    /// The accumulated `Q` rows of the start-up and the time step.
     pub(super) qq: Vec<Complex>,
 }
 
 impl DysonWorkspace {
+    /// Constructor for the solver order `k`, the block size `d`, and `ntau`
+    /// imaginary time intervals.
     pub fn new(k: i64, d: usize, ntau: usize) -> DysonWorkspace {
         let ku = k as usize;
         let mut gnn = vec![Complex::ZERO; d * d];
@@ -49,9 +70,9 @@ impl DysonWorkspace {
         self.ts.wsk.n as i64
     }
 
-    /// Drop the cached `f_0 * Sigma^M` blocks; call this when the
-    /// Matsubara blocks of `sigma` change between two `_ws` calls
-    /// (e.g. between fixed-point iterations).
+    /// Release the memory held by the embedded convolution workspace. The Dyson
+    /// time stepping caches no input blocks, so a reused workspace needs no
+    /// reset when the inputs change.
     pub fn reset(&mut self) {
         self.ts.cws.reset();
     }
@@ -62,21 +83,38 @@ impl DysonWorkspace {
 /// (retarded and lesser solves) and the left-mixing scratch; all
 /// blocks are re-zeroed on every call, so reuse needs no reset.
 ///
-/// The embedded [`DysonWorkspace`] is deliberate: the pseudo retarded
-/// and lesser paths delegate to the standard time-step kernels, so
-/// they need the full standard start-up and marching scratch.
+/// The embedded standard workspace is deliberate: the pseudo retarded and
+/// lesser paths delegate to the standard time-step kernels, so they need the
+/// full standard start-up and marching scratch.
 pub struct PseudoDysonWorkspace {
+    /// The scratch of the standard retarded and lesser paths.
     pub(super) dw: DysonWorkspace,
+
+    /// The identity block.
     pub(super) id: DenseMat,
+
+    /// The `ntau + 1` left-mixing blocks of the Matsubara axis.
     pub(super) xx: Vec<DenseMat>,
+
+    /// The `k x k` blocks of the left-mixing start-up system.
     pub(super) lm_mblocks: Vec<Vec<DenseMat>>,
+
+    /// The block solver of the left-mixing start-up system.
     pub(super) lm_ws: BlockSolver,
+
+    /// The single-block solver.
     pub(super) ws1: BlockSolver,
+
+    /// A temporary block.
     pub(super) qq: DenseMat,
+
+    /// A temporary block.
     pub(super) mm: DenseMat,
 }
 
 impl PseudoDysonWorkspace {
+    /// Constructor for the solver order `k`, the block size `d`, and `ntau`
+    /// imaginary time intervals.
     pub fn new(k: i64, d: usize, ntau: usize) -> PseudoDysonWorkspace {
         let ku = k as usize;
         PseudoDysonWorkspace {
@@ -96,10 +134,9 @@ impl PseudoDysonWorkspace {
         self.dw.order()
     }
 
-    /// Drop the cached `f_0 * Sigma^M` blocks of the embedded
-    /// standard-family scratch; call this when the Matsubara blocks of
-    /// `sigma` change between two `_ws` calls (e.g. between DMFT
-    /// iterations).
+    /// Release the memory held by the embedded workspaces. The pseudo-particle
+    /// time stepping caches no input blocks, so a reused workspace needs no
+    /// reset when the inputs change.
     pub fn reset(&mut self) {
         self.dw.reset();
     }
@@ -111,17 +148,33 @@ impl PseudoDysonWorkspace {
 /// here; only the small per-expression temporaries (borrowing slices)
 /// remain on the call path.
 pub struct MovingDysonWorkspace {
+    /// The identity block.
     pub(super) id: DenseMat,
+
+    /// The shared scratch of the moving time step.
     pub(super) blocks: MovingBlockScratch,
+
+    /// The single-block solver.
     pub(super) ws1: BlockSolver,
+
+    /// A temporary block.
     pub(super) mm: DenseMat,
+
+    /// A temporary block.
     pub(super) mm2: DenseMat,
+
+    /// A temporary block product.
     pub(super) prod: DenseMat,
+
+    /// The equal-time greater block of the current time step.
     pub(super) g00: Vec<Complex>,
+
+    /// The difference weights of the current time step.
     pub(super) diffw: Vec<Complex>,
 }
 
 impl MovingDysonWorkspace {
+    /// Constructor for the solver order `k` and the block size `d`.
     pub fn new(k: i64, d: usize) -> MovingDysonWorkspace {
         let ku = k as usize;
         MovingDysonWorkspace {
