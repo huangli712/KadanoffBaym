@@ -40,9 +40,9 @@
         \code{math}          & 3 & 分布函数、插值、外推、微分、阶数门 \\
         \code{moving}        & 6 & 环形存储、推进、外推、截断解 \\
         \code{pseudo}        & 6 & 赝粒子容器与求解器 \\
-        \code{schema}        & 7 & ref-v1 参考格式的契约 \\
+        \code{schema}        & 6 & ref-v1 参考格式的契约 \\
         \code{steady}        & 5 & 稳态 Dyson、浴、平衡化 \\
-        \code{types}         & 5 & 容器构造、索引、属性、距离 \\
+        \code{types}         & 4 & 容器构造、索引、属性、距离 \\
         \code{vie}           & 6 & VIE2 全流程与奇异核 \\
         \code{weights}       & 2 & 六张权重表、阶数精确性 \\
 % END GENERATED TEST TARGET ROWS (gen_modules.py)
@@ -68,8 +68,9 @@
 \section{集成测试}
 \label{sec:integration-tests}
 
-集成测试按物理主题组织。每个目标是一个独立的 crate，共享
-\code{tests/common} 中的辅助函数（网格生成、随机块、参考数据读取）。
+集成测试按物理主题组织。每个目标是一个独立的 crate，按需引入共享的
+辅助代码：夹具与阶数门位于 \code{tests/util}，参考数据读取位于
+\code{util}，随机块取自 \code{math} 模块导出的随机数函数。
 
 单元测试与集成测试的分工是明确的：单元测试验证“一个函数在给定
 输入下是否给出预期结果”，集成测试验证“多个组件串起来是否仍然

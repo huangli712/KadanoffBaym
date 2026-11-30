@@ -162,7 +162,7 @@ domain component index i j re im
 
 \cref{tab:formatters}列出文本写出时使用的数值格式。
 
-四个格式化函数与 C 的对应格式逐位对齐：
+五个格式化函数与 C 的对应格式逐位对齐：
 \begin{table}[htbp]
     \centering
     \caption[格式化函数]{格式化函数}
@@ -175,6 +175,7 @@ domain component index i j re im
         \code{fmt_i4} & \code{\%4i} & 宽度 4 的整数，空格填充 \\
         \code{fmt_f12} & \code{\%16.12f} & 定点，宽度 16，12 位小数 \\
         \code{fmt_e16} & \code{\%.16e} & 科学计数，16 位小数 \\
+        \code{fmt_e17} & \code{\%.17e} & 科学计数，17 位小数，参考数据的写法 \\
         \code{fmt_g17} & \code{\%.17g} & 17 位有效数字，最短表示 \\
         \bottomrule
     \end{tabularx}
@@ -188,6 +189,13 @@ domain component index i j re im
           若不判断小数点，\code{1e16} 会被裁成 \code{"1"}，
           而 C 的 \code{\%g} 保留整数位的零。
 \end{itemize}
+
+\code{fmt_e16} 与 \code{fmt_e17} 只差一位小数，用途却不同：前者的指数沿用
+Rust 格式化宏的写法（\code{e-2}、\code{e0}），用于库自身的文本格式；
+后者连指数也按 C printf 写出（\code{e-02}、\code{e+00}），非有限值写作
+\code{nan}、\code{inf} 与 \code{-inf}，这也是参考数据（附录\ref{app:data}）
+中数值的写法。前三个函数只在 \code{io} 模块内使用，\code{fmt_e17} 与
+\code{fmt_g17} 公开导出。
 
 \section{读取校验}
 \label{sec:io-validation}

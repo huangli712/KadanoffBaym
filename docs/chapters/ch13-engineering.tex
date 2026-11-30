@@ -31,7 +31,7 @@
             fourier/{傅里叶变换},
             io/{文本输入与输出},
             linalg/{矩阵运算与线性求解},
-            math/{分布函数、插值与外推},
+            math/{分布函数、插值外推与伪随机数},
             observables/{密度、能量、电流与谱函数},
             types/{轮廓与格林函数容器},
             vie2/{第二类 Volterra 积分方程求解},
@@ -74,6 +74,13 @@
 同一系数矩阵的多个右端可以共享一次分解。系数随时间变化时，仍需重新分解，
 但组装和求解使用的存储可以复用。这样的生命周期区分便于判断某一处优化减少的是分配、
 重复乘积，还是分解次数。
+
+\paragraph{测试基础设施的归属。}
+\code{math} 导出的随机数函数不参与任何求解路径：它们提供确定性的伪随机数流
+（splitmix64 及其上的均匀、正态与复数分布），供库内单元测试、集成测试
+与基准程序生成可复现的随机输入，库的生产代码不调用它。
+随机数源只保留这一处，是因为各测试模块各写一份生成器时写法难免有别
+（例如实部与虚部取自同一个输出），“随机”数据会悄悄失去独立性。
 
 \section{可见性策略}
 \label{sec:visibility}
@@ -199,25 +206,25 @@
         模块 & 文件数 & 行数 & \code{pub fn} 数 \\
         \midrule
 % BEGIN GENERATED SIZE TABLE (gen_modules.py)
-        \code{complex} & 4 &  412 & 8 \\
-        \code{linalg} & 7 & 2339 & 28 \\
-        \code{math} & 7 & 2432 & 19 \\
-        \code{types} & 14 & 2901 & 108 \\
-        \code{base} & 6 &  696 & 1 \\
-        \code{storage} & 6 & 1378 & 50 \\
-        \code{algebra} & 5 & 2858 & 87 \\
-        \code{variants} & 4 & 1038 & 30 \\
-        \code{weights} & 8 & 2213 & 13 \\
-        \code{convolution} & 13 & 7108 & 44 \\
-        \code{dyson} & 10 & 3433 & 26 \\
-        \code{vie2} & 10 & 3210 & 24 \\
-        \code{equilibrium} & 6 & 2084 & 10 \\
-        \code{fourier} & 7 & 2681 & 26 \\
-        \code{observables} & 5 &  490 & 11 \\
-        \code{io} & 8 & 2246 & 12 \\
-        \code{lib.rs} & 1 &   55 & 0 \\
+        \code{complex} & 4 &  503 & 8 \\
+        \code{linalg} & 7 & 2392 & 28 \\
+        \code{math} & 8 & 2633 & 23 \\
+        \code{types} & 14 & 3261 & 108 \\
+        \code{base} & 6 &  818 & 1 \\
+        \code{storage} & 6 & 1525 & 50 \\
+        \code{algebra} & 5 & 2995 & 87 \\
+        \code{variants} & 4 & 1082 & 30 \\
+        \code{weights} & 8 & 2293 & 13 \\
+        \code{convolution} & 13 & 7425 & 44 \\
+        \code{dyson} & 10 & 3602 & 26 \\
+        \code{vie2} & 10 & 3340 & 24 \\
+        \code{equilibrium} & 6 & 2165 & 10 \\
+        \code{fourier} & 7 & 2769 & 26 \\
+        \code{observables} & 5 &  521 & 11 \\
+        \code{io} & 8 & 2439 & 13 \\
+        \code{lib.rs} & 1 &   83 & 0 \\
         \midrule
-        合计 & 121 & 37\,574 & 497 \\
+        合计 & 122 & 39\,846 & 502 \\
 % END GENERATED SIZE TABLE (gen_modules.py)
         \bottomrule
     \end{tabular}
