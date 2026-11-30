@@ -1,15 +1,23 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/storage/copyzone.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : rectangular orbital region driving the block copies
 //
 
 /// Rectangular orbital region `[x1..=x2, y1..=y2]` for copying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CopyZone {
+    /// First orbital row.
     pub(super) x1: i64,
+
+    /// First orbital column.
     pub(super) y1: i64,
+
+    /// Last orbital row.
     pub(super) x2: i64,
+
+    /// Last orbital column.
     pub(super) y2: i64,
 }
 
@@ -61,6 +69,7 @@ impl CopyZone {
 mod tests {
     use super::*;
 
+    /// Validity, extent and shape compatibility of zones.
     #[test]
     fn zone_validity_and_shapes() {
         assert!(CopyZone::point(0, 0).is_valid());
