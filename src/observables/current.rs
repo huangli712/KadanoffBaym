@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/observables/current.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : current observables
 //
 
@@ -9,6 +10,9 @@ use crate::linalg::DenseMat;
 
 /// Discrete k sum of the current `J = sum_k w_k Re Tr[v_k rho_k]`. The
 /// matrices `v_k` and `rho_k` must be square.
+///
+/// `v` holds the velocity matrices `v_k`, `rho` the density matrices
+/// `rho_k` and `w` the weights `w_k`.
 pub fn current(v: &[DenseMat], rho: &[DenseMat], w: &[f64]) -> f64 {
     assert_eq!(v.len(), rho.len());
     assert_eq!(v.len(), w.len());
@@ -36,6 +40,8 @@ pub fn current(v: &[DenseMat], rho: &[DenseMat], w: &[f64]) -> f64 {
 mod tests {
     use super::*;
 
+    /// A diagonal density matrix gives a vanishing current for an off-diagonal
+    /// velocity matrix.
     #[test]
     fn current_diagonal_trace() {
         let rho = DenseMat::from_vec(
@@ -54,6 +60,8 @@ mod tests {
         assert!(j.abs() < 1e-14); // tr(v rho) = 0 for the diagonal rho
     }
 
+    /// Two `k` points with weights 2 and 0.5; only the real part of the trace
+    /// enters.
     #[test]
     fn current_offdiagonal_trace() {
         // tr(sigma_x rho) = rho[1,0] + rho[0,1]; two k points with the

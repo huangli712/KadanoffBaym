@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/observables/energy.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : energy observables: kinetic and correlation energies of
 //           the standard and truncated (moving) containers
 //
@@ -13,8 +14,12 @@ use crate::weights::Integrator;
 use crate::base::check_moving_solver;
 use crate::convolution::convolution_density_matrix_herm;
 
-/// Correlation energy `E_corr = 1/2 Re Tr[rho_{Sigma G}]` with
-/// `rho_{Sigma G} = convolution_density_matrix(Sigma, G)`.
+/// Correlation energy at the time step `tstp`, `E_corr = 1/2 Re Tr[rho]`, where
+/// `rho` is the equal-time density matrix of the convolution of the self-energy
+/// `sigma` with the Green's function `g`. `beta` is the inverse temperature and
+/// `h` the time step.
+///
+/// `integ` is the integrator.
 pub fn correlation_energy(
     tstp: i64,
     g: &ContourGreen,
@@ -33,20 +38,18 @@ pub fn correlation_energy(
     0.5 * tr.re
 }
 
-/// Truncated kinetic (or correlation) energy integral at the leading
-/// row `tstp`,
-/// `E = Im Tr h sum_l w_l [G^{R}(0,l)^dagger D^{<}(0,l) -
-/// G^{<}(0,l)^dagger D^{R}(0,l)]` with the Gregory end weights at both
-/// ends and the weight 1 in between.
+/// Truncated kinetic (or correlation) energy at the leading time step `tstp` of
+/// the moving objects `g` and `dmat`, over the window of `tc + 1` time steps:
 ///
 /// ```math
-/// E = \\mathrm{Im}\\,\\mathrm{Tr}\\, h\\sum_{l=0}^{t_c} w_l
-/// \\left[G^{R}(t,t-l)^{\\dagger} D^{<}(t,t-l)
-/// - G^{<}(t,t-l)^{\\dagger} D^{R}(t,t-l)\\right],
+/// E = \mathrm{Im}\,\mathrm{Tr}\, h\sum_{l=0}^{t_c} w_l
+/// \left[G^{R}(t,t-l)^{\dagger} D^{<}(t,t-l)
+/// - G^{<}(t,t-l)^{\dagger} D^{R}(t,t-l)\right],
 /// ```
 ///
-/// with the Gregory end weights ``\\omega`` at both ends and the weight 1
-/// in between. It requires `tc ≥ 2k + 2`.
+/// with the Gregory end weights at both ends of the window and the weight 1 in
+/// between; `h` is the time step. The solve order `k` of `integ` must fulfill
+/// `tc >= 2k + 2`.
 pub fn kinetic_energy_trunc(
     tstp: i64,
     g: &MovingGreen,

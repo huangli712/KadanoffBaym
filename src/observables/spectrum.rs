@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/observables/spectrum.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Wigner slices and windowed spectral functions
 //
 
@@ -12,20 +13,19 @@ use crate::fourier::dft_cplx;
 /// Method of the windowed spectral function.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SpectrumMethod {
+    /// Corrected discrete Fourier transform of the windowed data.
     Cubic,
+
+    /// Exact Fourier integral of the piecewise linear interpolation.
     Linear,
 }
 
-/// Extract the retarded and lesser components at the fixed average
-/// time step `tav` (0-based) as functions of the relative time: for
-/// `j = 0, ..., min(tav, nt - tav)` with `nt` the number of real time
-/// intervals, the times are `t1 = tav + j` and `t2 = tav - j`.
-///
-/// Returns the relative times `2jh`, the retarded blocks `G^R(t_1, t_2)`
-/// and the lesser blocks `G^<(t_1, t_2)`, one flat `d x d` vector per
-/// time point.
-///
-/// HDF5 is not supported; the slices are taken from `G` directly.
+/// Extract the retarded and lesser components of `g` at the fixed average time
+/// step `tav` as functions of the relative time: for
+/// `j = 0, ..., min(tav, nt - tav)` the times are `t1 = tav + j` and
+/// `t2 = tav - j`. Returns the relative times `2 j h`, the retarded blocks
+/// `G^R(t_1, t_2)` and the lesser blocks `G^<(t_1, t_2)`, one flat block per
+/// time point. The blocks must be square, `0 <= tav <= nt` and `h > 0`.
 pub fn wigner_slices(
     g: &ContourGreen,
     tav: i64,
@@ -80,27 +80,27 @@ fn linear_fourier(v: &[Complex], t: &[f64], w: f64) -> Complex {
     res
 }
 
-/// Windowed spectral function of the diagonal elements,
+/// Windowed spectral function of the diagonal elements on the frequencies
+/// `omega`:
 ///
 /// ```math
-/// A_{ii}(\\omega) = -\\frac{1}{\\pi}\\mathrm{Im}\\int dt\\ e^{i\\omega t}
+/// A_{ii}(\omega) = -\frac{1}{\pi}\mathrm{Im}\int dt\ e^{i\omega t}
 /// W(t) G^R_{ii}(t),
 /// ```
 ///
-/// on the arbitrary frequencies `omega`. The integral runs over the
-/// equidistant grid `t_rel`; `gret` holds one `d x d` block per time
-/// point (see `wigner_slices`).
+/// The integral runs over the equidistant grid `t_rel`; `gret` holds one square
+/// block per time point, as returned by the extraction of the Wigner slices.
+/// `window` maps the time grid to a complex vector of the same length and
+/// provides `W`.
 ///
-/// * `method = SpectrumMethod::Cubic`: the corrected DFT `dft_cplx()`. The number of the
-///   intervals `t_rel.len() - 1` must be even and larger than 16,
-///   otherwise the call panics (there is no fallback to
-///   `SpectrumMethod::Linear`).
-/// * `method = SpectrumMethod::Linear`: the exact integral of the linear interpolation, at
-///   least two points are needed.
+/// Two methods are available: with `Cubic` the corrected discrete Fourier
+/// transform is used, which needs an even number of intervals `t_rel.len() - 1`
+/// larger than 16 (the call panics otherwise, there is no fallback); with
+/// `Linear` the exact integral of the linear interpolation is used, which needs
+/// at least two points. Returns `A[w][i]` for every frequency index `w` and
+/// every orbital `i`.
 ///
-/// Returns the spectral function `A[w][i]` for every frequency index `w`
-/// of `omega` and every orbital `i`. `window` maps the time grid to a
-/// complex vector of the length `nt`.
+/// `method` is the transform method.
 pub fn evaluate_spectrum_windowed(
     gret: &[Vec<Complex>],
     t_rel: &[f64],
