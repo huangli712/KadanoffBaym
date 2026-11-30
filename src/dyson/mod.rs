@@ -1,11 +1,11 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/dyson/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the Dyson equation family (mat / start / timestep stages,
-//           moving-window, NESS, pseudo-particle); the shared Matsubara
-//           iteration helpers (MatsubaraMethod, the fixpoint/CG
-//           drivers) live in `crate::base` and are
-//           reused by the VIE2 family.
+//           moving-window, steady-state, pseudo-particle); the
+//           iteration helpers (MatsubaraMethod, the fixpoint and CG
+//           drivers) are shared with the VIE2 family.
 //
 
 mod check;

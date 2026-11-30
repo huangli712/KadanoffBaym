@@ -1,7 +1,10 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/dyson/timestep.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : time stepping of the real time Dyson components: the
-//           per-component kernels (the public drivers live in full.rs)
+//           per-component kernels
+//
 
 //!
 //! *Remarks* : *Real Time Dyson Equation*
@@ -15,8 +18,8 @@
 //!
 //! **Start-up**: For the first `k + 1` time steps, the time derivatives and
 //! integrals are evaluated by polynomial differentiation and integration.
-//! For each `j = 0, ⋯, k - 1`, the unknowns ``G^{R}(n,j)`` (`n = j + 1, ⋯,
-//! k`) satisfy
+//! For each `j = 0, ⋯, k - 1`, the unknowns ``G^{R}(n,j)`` with
+//! `n = j + 1, ⋯, k` satisfy
 //!
 //! ```math
 //! \begin{equation}
@@ -473,11 +476,15 @@ pub(super) fn dyson_timestep_less_ws(
 /// `[Sigma^rangle * G^lceil + Sigma^< * G^A](j, n)`; on exit the
 /// solution (also written into `g`).
 ///
-/// `ws = None` builds a fresh workspace on every call; pass
-/// `Some(&mut ws)` to reuse one across the time-step loop (the driver
-/// `dyson_timestep_ws` does this).
+/// `ws = None` builds a fresh workspace on every call; pass `Some(&mut ws)` to
+/// reuse one across the time-step loop (the driver `dyson_timestep_ws` does
+/// this). A test-support export, exercised directly by the integration tests.
+///
+/// `mu` is the chemical potential, `h` the Hamiltonian `H(t)`, `sigma` the
+/// self-energy `Sigma(t,t')`, `hstep` the real time step and `integ` the
+/// integrator (its order `k` is the solver order).
 #[allow(clippy::too_many_arguments)]
-#[doc(hidden)] // test-support export: exercised directly by the integration tests
+#[doc(hidden)]
 pub fn dyson_less_core(
     n: i64,
     gles: &mut [Vec<Complex>],
@@ -665,7 +672,7 @@ pub fn dyson_less_core(
 }
 
 /// Fixed-size (`D x D`) form of one column of the retarded convolution
-/// in [`dyson_timestep_ret_ws`]: add
+/// in `dyson_timestep_ret_ws`: add
 /// `Omega[n-j2][n-m] * G^R(n, m) * Sigma^R(m, j2)` to `qq[j2]` for
 /// `j2 = 0..=jhi`; the product is accumulated in `prod`.
 #[allow(clippy::too_many_arguments)]
@@ -694,7 +701,7 @@ fn acc_ret_row<const D: usize, const N: usize>(
 }
 
 /// Fixed-size (`D x D`) form of the first convolution sum of
-/// [`dyson_timestep_ret_ws`]: the contributions of `G^R(n, m)`,
+/// `dyson_timestep_ret_ws`: the contributions of `G^R(n, m)`,
 /// `m = n-k, .., n`.
 #[inline(always)]
 fn acc_ret_start<const D: usize, const N: usize>(
@@ -721,7 +728,7 @@ fn acc_ret_start<const D: usize, const N: usize>(
 }
 
 /// Fixed-size (`D x D`) form of the convolution sum of
-/// [`dyson_less_core`]: add
+/// `dyson_less_core`: add
 /// `h Omega[j][m] * Sigma^R(j, m) * G^<(m, n)` to `qq` for `m = 0..j`.
 #[inline(always)]
 fn acc_less_col<const D: usize, const N: usize>(
