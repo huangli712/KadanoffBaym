@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/variants/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : container family operations: moving-window, pseudo-particle,
 //           and steady-state containers
 //

@@ -1,9 +1,10 @@
-// Project : KadanoffBaym
-// File    : src/variants/pseudo.rs
-// Purpose : operations on the pseudo-particle containers
 //
-// Split from types/pseudo.rs: the type definitions and conversions
-// live there, the operation impl block lives here.
+// Project : SuDi (苏堤)
+// File    : src/variants/pseudo.rs
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : element-wise operations and the time-step view of the
+//           pseudo-particle containers
+//
 
 use crate::complex::Complex;
 use crate::linalg::Adjoint;
@@ -33,6 +34,8 @@ impl PseudoGreen {
     }
 
     /// Elementwise scaling of all the components.
+    ///
+    /// `alpha` is the scaling factor.
     pub fn smul(&mut self, alpha: Complex) {
         self.mat.smul(alpha);
         self.ret.smul(alpha);
@@ -40,7 +43,7 @@ impl PseudoGreen {
         self.less.smul(alpha);
     }
 
-    /// Copy the components at time step `tstp`.
+    /// Copy the components at time step `tstp` of `src` into `self`.
     pub fn memcpy_step(&mut self, tstp: i64, src: &PseudoGreen) {
         memcpy_at(
             (&mut self.mat, &mut self.ret, &mut self.lmix, &mut self.less),
@@ -108,12 +111,12 @@ impl PseudoGreen {
         );
     }
 
-    /// Per-time-step distance.
+    /// Distance between the time step `tstp` of `self` and the one of `g2`.
     pub fn distance_at(&self, g2: &PseudoGreen, tstp: i64) -> f64 {
         self.to_contour().distance_at(&g2.to_contour(), tstp)
     }
 
-    /// Compatibility check.
+    /// Same statistics, grid and block shape as `h`.
     #[cfg(test)]
     pub(crate) fn is_compatible(&self, h: &PseudoGreen) -> bool {
         self.sign == h.sign
@@ -127,6 +130,8 @@ impl PseudoGreen {
 /// Extract the timestep `tstp` of a `PseudoGreen`. For the Matsubara
 /// axis the returned object carries only the Matsubara component, and its
 /// `tstp` field is 0 (the Matsubara step is step 0).
+///
+/// `g` is the pseudo-particle Green's function.
 pub fn pseudo_timestep(g: &PseudoGreen, tstp: i64) -> GreenTimeStep {
     if tstp == MATSUBARA {
         let mut x = GreenTimeStep {
@@ -206,6 +211,8 @@ mod tests {
         }
     }
 
+    /// The time-step view of every step restores the step exactly after it
+    /// was cleared; incompatible statistics are detected.
     #[test]
     fn pseudo_timestep_getset_and_distance() {
         // 6 real-time points and 7 tau points -> nt = 5, ntau = 6, 2x2

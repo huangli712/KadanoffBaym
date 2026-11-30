@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/variants/steady.rs
-// Purpose : operations on the steady-state containers
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : element-wise operations of the steady-state containers
+//
 
 use crate::complex::Complex;
 use crate::types::{FftDomain, SteadyFunction, SteadyGreen};
@@ -17,6 +20,8 @@ impl SteadyFunction {
     }
 
     /// Add `alpha * B` to `self` in the domain `dom`.
+    ///
+    /// `b` is the added function `B`.
     pub fn incr(&mut self, b: &SteadyFunction, alpha: Complex, dom: FftDomain) {
         assert!(
             self.time.len() == b.time.len(),
@@ -67,7 +72,7 @@ impl SteadyFunction {
     }
 
     /// Left multiplication of every matrix of the domain `dom` by `M`
-    /// (or `M^dagger` with `hermconj`).
+    /// in row-major order (or `M^dagger` with `hermconj`).
     #[cfg(test)]
     pub(crate) fn left_multiply(&mut self, m: &[Complex], dom: FftDomain, hermconj: bool) {
         let d = self.size1;
@@ -146,6 +151,8 @@ impl SteadyGreen {
     }
 
     /// Add `alpha * B` to `self` in the domain `dom`.
+    ///
+    /// `b` is the added function `B`.
     pub fn incr(&mut self, b: &SteadyGreen, alpha: Complex, dom: FftDomain) {
         self.ret.incr(&b.ret, alpha, dom);
         self.les.incr(&b.les, alpha, dom);
@@ -173,14 +180,16 @@ impl SteadyGreen {
         self.les.set_matrixelement(i1, i2, &b.les, k1, k2, dom);
     }
 
-    /// Left multiplication of both components.
+    /// Left multiplication of both components by `M` (or `M^dagger` with
+    /// `hermconj`) in the domain `dom`.
     #[cfg(test)]
     pub(crate) fn left_multiply(&mut self, m: &[Complex], dom: FftDomain, hermconj: bool) {
         self.ret.left_multiply(m, dom, hermconj);
         self.les.left_multiply(m, dom, hermconj);
     }
 
-    /// Right multiplication of both components.
+    /// Right multiplication of both components by `M` (or `M^dagger` with
+    /// `hermconj`) in the domain `dom`.
     #[cfg(test)]
     pub(crate) fn right_multiply(&mut self, m: &[Complex], dom: FftDomain, hermconj: bool) {
         self.ret.right_multiply(m, dom, hermconj);
@@ -205,10 +214,13 @@ mod tests {
 
     use crate::types::SteadyGrid;
 
+    /// Run `f` and report whether it panicked.
     fn panics<F: FnOnce() -> R, R>(f: F) -> bool {
         catch_unwind(AssertUnwindSafe(f)).is_err()
     }
 
+    /// Block access and `set_matrixelement` of a steady function, including
+    /// the rejection of a mismatched size.
     #[test]
     fn steady_function_elements() {
         let mut a = SteadyFunction::new(4, 2);
@@ -245,6 +257,8 @@ mod tests {
         )));
     }
 
+    /// The element-wise operations, the left and right multiplications and
+    /// the distance of a steady function.
     #[test]
     fn steady_function_ops() {
         let mut a = SteadyFunction::new(4, 2);
@@ -336,16 +350,19 @@ mod tests {
         assert!(a.freq.iter().all(|z| *z == Complex::new(2.0, 0.0)));
         a.zeros_domain(FftDomain::Time);
         a.zeros_domain(FftDomain::Freq);
-        assert!(a
-            .time
-            .iter()
-            .chain(a.freq.iter())
-            .all(|z| *z == Complex::ZERO));
+        assert!(
+            a.time
+                .iter()
+                .chain(a.freq.iter())
+                .all(|z| *z == Complex::ZERO)
+        );
         let mut e = SteadyFunction::new(4, 2);
         e.time[2 * 4 + 1] = Complex::new(3.0, 4.0);
         assert_eq!(e.distance(&SteadyFunction::new(4, 2), FftDomain::Time), 5.0);
     }
 
+    /// Access, construction, the element-wise operations, the multiplications
+    /// and the zeroing of both components of a steady Green's function.
     #[test]
     fn steady_green_elements_and_ops() {
         let mut g = SteadyGreen::new(SteadyGrid::new(16, 0.1), 2);
@@ -401,35 +418,39 @@ mod tests {
         assert!(b.distance(&g, FftDomain::Time) < 1e-12);
         // filling and zeroing act on both components of the domain only
         b.memset(FftDomain::Freq, Complex::ONE);
-        assert!(b
-            .ret
-            .freq
-            .iter()
-            .chain(b.les.freq.iter())
-            .all(|z| *z == Complex::ONE));
+        assert!(
+            b.ret
+                .freq
+                .iter()
+                .chain(b.les.freq.iter())
+                .all(|z| *z == Complex::ONE)
+        );
         assert!(b.distance(&g, FftDomain::Time) < 1e-12);
         b.zeros_domain(FftDomain::Time);
-        assert!(b
-            .ret
-            .time
-            .iter()
-            .chain(b.les.time.iter())
-            .all(|z| *z == Complex::ZERO));
-        assert!(b
-            .ret
-            .freq
-            .iter()
-            .chain(b.les.freq.iter())
-            .all(|z| *z == Complex::ONE));
+        assert!(
+            b.ret
+                .time
+                .iter()
+                .chain(b.les.time.iter())
+                .all(|z| *z == Complex::ZERO)
+        );
+        assert!(
+            b.ret
+                .freq
+                .iter()
+                .chain(b.les.freq.iter())
+                .all(|z| *z == Complex::ONE)
+        );
         b.zeros_domain(FftDomain::Freq);
-        assert!(b
-            .ret
-            .time
-            .iter()
-            .chain(b.les.time.iter())
-            .chain(b.ret.freq.iter())
-            .chain(b.les.freq.iter())
-            .all(|z| *z == Complex::ZERO));
+        assert!(
+            b.ret
+                .time
+                .iter()
+                .chain(b.les.time.iter())
+                .chain(b.ret.freq.iter())
+                .chain(b.les.freq.iter())
+                .all(|z| *z == Complex::ZERO)
+        );
         let mut c2 = g.clone();
         c2.set_matrixelement(0, 0, &g, 1, 1, FftDomain::Time);
         for t in 0..4 {
@@ -442,6 +463,7 @@ mod tests {
         assert!(!c2.is_compatible(&SteadyGreen::new(SteadyGrid::new(8, 0.1), 2)));
     }
 
+    /// Adding a steady function of another size is rejected.
     #[test]
     #[should_panic(expected = "A and B must have the same size")]
     fn rejects_incr_incompatible() {

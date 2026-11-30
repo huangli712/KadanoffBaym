@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/variants/moving.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : moving (truncated) window container algebra, propagation
 //           stages, and distances
 //
@@ -8,11 +9,12 @@
 //!
 //! *Remarks* : *Moving Window*
 //!
-//! The moving container stores a truncated window of time steps.  The
-//! window algebra (copying, scaling, left/right multiplication, and
-//! distances) and the propagation stages (initialization, extrapolation,
-//! and advance) live together here; the time-step solves live in
-//! `dyson`/`vie2`.
+//! The moving container stores a truncated window of the last `tc + 1`
+//! time steps. This file holds the algebra of the window (copying a time
+//! step, scaling, left and right multiplication by a single-time
+//! function, distances) and the stages of its propagation: the
+//! initialization from a contour object or from the steady state, and
+//! the advance by one time step.
 //!
 
 use crate::complex::Complex;
@@ -23,6 +25,8 @@ use crate::types::{MovingGreen, MovingGreenTimeStep, MovingTimeFunction};
 use crate::algebra::frobenius_distance;
 
 /// Return an owning copy (`MovingGreenTimeStep`) of the logical row `delti`.
+///
+/// `g` is the moving Green's function.
 pub fn copy_timestep(g: &MovingGreen, delti: i64) -> MovingGreenTimeStep {
     assert!(g.is_initialized(), "the moving object is not initialized");
     assert!(
@@ -36,9 +40,7 @@ pub fn copy_timestep(g: &MovingGreen, delti: i64) -> MovingGreenTimeStep {
     x
 }
 
-// ------------------------------------------------------------------
-// algebra of the moving time steps
-// ------------------------------------------------------------------
+// --- algebra of the moving time steps ---
 
 /// `dst[i] += a * src[i]` on both components of a moving time step.
 pub fn incr_step(dst: &mut MovingGreenTimeStep, src: &MovingGreenTimeStep, a: Complex) {
@@ -57,6 +59,8 @@ pub fn incr_step(dst: &mut MovingGreenTimeStep, src: &MovingGreenTimeStep, a: Co
 }
 
 /// Multiply both components of a moving time step by the scalar `a`.
+///
+/// `x` is the moving time step.
 pub fn smul_step(x: &mut MovingGreenTimeStep, a: Complex) {
     for c in [x.ret.raw_mut(), x.less.raw_mut()] {
         for z in c.iter_mut() {
@@ -68,6 +72,8 @@ pub fn smul_step(x: &mut MovingGreenTimeStep, a: Complex) {
 /// Left multiplication of the leading time step of a moving Green's
 /// function, `G(t, t - delt_j) <- f(t) G(t, t - delt_j)`, where `f(t)`
 /// is the slot 0 of `f`. With `adj`, `f(t)^dagger` is used.
+///
+/// `x` is the moving time step.
 pub fn lmul_step(x: &mut MovingGreenTimeStep, f: &MovingTimeFunction, adj: bool) {
     check_mfunc(x.tc, x.tstp, x.ret.size1, x.ret.size2, f);
     let d = x.ret.size1;
@@ -90,18 +96,20 @@ pub fn lmul_step(x: &mut MovingGreenTimeStep, f: &MovingTimeFunction, adj: bool)
 /// function, `G(t, t - delt_j) <- G(t, t - delt_j) f(t - delt_j)`,
 /// where `f(t - delt_j)` is the slot `deltj` of `f`. With `adj`,
 /// `f(t - delt_j)^dagger` is used.
+///
+/// `x` is the moving time step.
 pub fn rmul_step(x: &mut MovingGreenTimeStep, f: &MovingTimeFunction, adj: bool) {
     check_mfunc(x.tc, x.tstp, x.ret.size1, x.ret.size2, f);
     let d = x.ret.size1;
     rmul_rows(f, adj, [x.ret.raw_mut(), x.less.raw_mut()], d);
 }
 
-// ------------------------------------------------------------------
-// distances
-// ------------------------------------------------------------------
+// --- distances ---
 
 /// Distance between two moving time steps: the sum of the Frobenius
 /// norms of the block differences of both components.
+///
+/// `x` is the moving time step and `y` the second time step.
 pub fn moving_distance(x: &MovingGreenTimeStep, y: &MovingGreenTimeStep) -> f64 {
     assert!(
         x.tc == y.tc && x.ret.size1 == y.ret.size1 && x.ret.size2 == y.ret.size2,
@@ -119,6 +127,8 @@ pub fn moving_distance(x: &MovingGreenTimeStep, y: &MovingGreenTimeStep) -> f64 
 
 /// Distance between the rows of the absolute time step `tstp` of two
 /// moving Green's functions.
+///
+/// `g1` is the first moving Green's function and `g2` the second.
 pub fn moving_distance_at(g1: &MovingGreen, g2: &MovingGreen, tstp: i64) -> f64 {
     assert!(
         g1.is_initialized() && g2.is_initialized(),
@@ -143,9 +153,7 @@ pub fn moving_distance_at(g1: &MovingGreen, g2: &MovingGreen, tstp: i64) -> f64 
     err
 }
 
-// ------------------------------------------------------------------
-// propagation stages
-// ------------------------------------------------------------------
+// --- propagation stages ---
 
 /// Initialize the window from the full contour Green's function `g` at
 /// the 0-based time step `n0`: the row `delti` is the time step
@@ -192,6 +200,8 @@ pub fn init_from_green(gm: &mut MovingGreen, g: &ContourGreen, gcc: &ContourGree
 }
 
 /// `init_from_green` with the hermitian partner `gcc = g`.
+///
+/// `gm` is the moving Green's function initialized and `n0` the time step.
 pub fn init_from_green_herm(gm: &mut MovingGreen, g: &ContourGreen, n0: i64) {
     init_from_green(gm, g, g, n0);
 }
@@ -221,6 +231,8 @@ pub fn init_from_function(f: &mut MovingTimeFunction, cf: &TimeFunction, n0: i64
 /// `delt_j <= min(tc, Nft/2 - 1)`, the remaining blocks are zero.
 /// The relative steady step 0 is the 0-based time step 0, the first
 /// `forward` leads to the step 1.
+///
+/// `gm` is the moving Green's function initialized.
 pub fn init_from_steady(gm: &mut MovingGreen, gsteady: &SteadyGreen) {
     let d = gm.ret.size1;
     assert!(
@@ -247,6 +259,8 @@ pub fn init_from_steady(gm: &mut MovingGreen, gsteady: &SteadyGreen) {
 /// Move the window forward by one time step. The physical rows are
 /// rotated, the new leading row (`delti = 0`) is set to zero, `tstp` is
 /// incremented and every existing view becomes stale. No data are copied.
+///
+/// `g` is the moving Green's function.
 pub fn forward(g: &mut MovingGreen) {
     assert!(g.is_initialized(), "the moving object is not initialized");
     g.ret.rotate_forward();
@@ -255,9 +269,7 @@ pub fn forward(g: &mut MovingGreen) {
     g.bump_generation();
 }
 
-// ------------------------------------------------------------------
-// private helpers
-// ------------------------------------------------------------------
+// --- private helpers ---
 
 /// Check that the single-time function `f` fits to the moving time
 /// step `x`: initialized, the same matrix size, the window large enough,
@@ -324,6 +336,7 @@ mod tests {
 
     use crate::types::Sign;
 
+    /// An uninitialized window is rejected by `copy_timestep`.
     #[test]
     #[should_panic(expected = "not initialized")]
     fn rejects_copy_timestep_uninitialized() {
@@ -331,6 +344,7 @@ mod tests {
         let _ = copy_timestep(&g, 0);
     }
 
+    /// An uninitialized window is rejected by `forward`.
     #[test]
     #[should_panic(expected = "not initialized")]
     fn rejects_forward_uninitialized() {
