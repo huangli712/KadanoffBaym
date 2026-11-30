@@ -1,8 +1,9 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/equilibrium/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : closed-form equilibrium propagators (from_ham, single
-//           pole, from_dos) and their steady-state (NESS) counterparts
+//           pole, from_dos) and their steady-state counterparts
 //
 
 mod dos;

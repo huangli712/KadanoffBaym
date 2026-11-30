@@ -1,7 +1,41 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/equilibrium/steady.rs
-// Purpose : the equilibrium steady-state Green's functions on the NESS2
-//           grid
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : the equilibrium steady-state Green's functions on the
+//           steady-state grid
+//
+
+//!
+//! *Remarks* : *Steady-State Green's Functions From DOS*
+//!
+//! The equilibrium steady-state Green's function of the density of
+//! states ``A(\omega)``, diagonal in the orbital space, reads
+//!
+//! ```math
+//! G^R(t) = -i\\int d\\omega\\ A(\\omega) e^{-i\\omega t},\\quad
+//! G^<(t) = -\\xi i\\int d\\omega\\ A(\\omega) f(\\omega - \\mu)
+//! e^{-i\\omega t},
+//! ```
+//!
+//! where ``\xi`` is the statistics sign and ``f`` is the Fermi or Bose
+//! function. For bosons the limit ``A'(\mu)/\beta`` is used at
+//! ``\omega \approx \mu`` (the density of states is assumed to vanish
+//! linearly there).
+//!
+//! *Remarks* : *Equilibrium Lesser Component*
+//!
+//! The equilibrium lesser component follows from the retarded component
+//! by the fluctuation-dissipation relation,
+//!
+//! ```math
+//! G^<(\\omega) = 2\\xi f(\\omega - \\mu)
+//! \\frac{G^R(\\omega) - G^R(\\omega)^\\dagger}{2},
+//! ```
+//!
+//! where ``\xi`` is the statistics sign and ``f`` is the Fermi or Bose
+//! function (with the cut-offs ``\pm 100``).
+//!
 
 use std::f64::consts::PI;
 
@@ -13,6 +47,7 @@ use crate::fourier::{adft_eval, adft_sample, fft_to_time_array};
 use crate::fourier::{integral_transform_to_freq, integral_transform_to_time};
 use crate::math::fermi;
 
+/// The imaginary unit times `-1`.
 const NEG_I: Complex = Complex::new(0.0, -1.0);
 
 /// `A(w) n_B(w - mu)` with the cut-offs `+-100` and the DOS-slope
@@ -99,31 +134,20 @@ fn retarded_component_adaptive(
     }
 }
 
-/// Equilibrium steady-state Green's function of the density of states `dos`
-/// (a callable object, `dos(omega)` returns a real number), diagonal in the
-/// orbital space,
+/// The equilibrium steady-state Green's function of the density of states `dos`
+/// (`dos(omega)` returns a real number), written into `g`.
 ///
-/// ```math
-/// G^R(t) = -i\\int d\\omega\\ A(\\omega) e^{-i\\omega t},\\quad
-/// G^<(t) = -\\xi i\\int d\\omega\\ A(\\omega) f(\\omega - \\mu) e^{-i\\omega t},
-/// ```
+/// * `FftIntegralMethod::Trapez`: the spectral function and the lesser
+///   component are set on the frequency grid (the Nyquist mode is zero) and
+///   transformed back in time; `lo`, `hi`, `limit`, and `nn` are not used.
+/// * `FftIntegralMethod::Adaptive`: the time data is computed by the adaptive
+///   Fourier integral on `[lo, hi]` with `nn` subintervals per panel (even,
+///   larger than 16) and the panel budget `limit`; the frequency data is not
+///   changed.
 ///
-/// where ``\\xi`` is `sign` (FERMI or BOSE) and ``f`` is the Fermi or Bose
-/// function. For bosons the limit ``A'(\\mu)/\\beta`` is used at
-/// ``\\omega \\approx \\mu`` (the DOS is assumed to vanish linearly there).
-///
-/// * `FftIntegralMethod::Trapez`: ``\\mathrm{Im} G^R(\\omega) = -\\pi A`` and the lesser
-///   component are set on the frequency grid (the Nyquist mode is zero), and
-///   transformed back by `integral_transform_to_time`. `lo`, `hi`,
-///   `limit`, and `nn` are not used.
-/// * `FftIntegralMethod::Adaptive`: the time data is computed by the adaptive Fourier
-///   integral on `[lo, hi]` with `nn` subintervals per panel and the panel
-///   budget `limit`. The frequency data is not changed.
-///
-/// The result is written into `g`. With `FftIntegralMethod::Adaptive`,
-/// `lo` and `hi` must be given and bound the integration window, `nn`
-/// (even and larger than 16) is the number of subintervals per panel and
-/// `limit` the panel budget.
+/// `sign` is the statistics (`Sign::Fermi` or `Sign::Bose`), `beta` the inverse
+/// temperature, `mu` the chemical potential and `method` the end correction of
+/// the Fourier integral.
 #[allow(clippy::too_many_arguments)]
 pub fn from_dos_steady(
     g: &mut SteadyGreen,
@@ -205,25 +229,18 @@ pub fn from_dos_steady(
 }
 
 /// Replace the lesser component by the equilibrium one obtained from the
-/// retarded component by the fluctuation-dissipation relation,
+/// retarded component by the fluctuation-dissipation relation. The retarded
+/// component is first transformed to the frequency domain (trapezoidal rule);
+/// the retarded time data is not changed. The lesser time data satisfies
+/// ``G^<(-t) = -G^<(t)^\dagger`` and is zero at the Nyquist point.
 ///
-/// ```math
-/// G^<(\\omega) = 2\\xi f(\\omega - \\mu)\\frac{G^R(\\omega) - G^R(\\omega)^\\dagger}{2},
-/// ```
+/// For bosons and a frequency mode at ``\omega = \mu`` the factor ``f``
+/// diverges; the limit ``A'(\mu)/\beta`` of ``A n_B`` is used if the spectral
+/// matrix vanishes there and the left and right slopes agree (relative
+/// tolerances ``10^{-12}`` and ``10^{-6}``), otherwise the function panics.
 ///
-/// where ``\\xi`` is `sign` and ``f`` is the Fermi or Bose function (with the
-/// cut-offs ``\\pm 100``). The retarded component is first transformed to the
-/// frequency domain (trapezoidal rule), the retarded time data is not changed.
-/// The lesser time data satisfies ``G^<(-t) = -G^<(t)^\\dagger`` and is zero at
-/// the Nyquist point.
-///
-/// For bosons and a frequency mode at ``\\omega = \\mu`` (``|\\beta(\\omega -
-/// \\mu)| < 10^{-8}``) the factor ``f`` diverges. If the spectral matrix
-/// ``A = -(G^R - G^{R\\dagger})/(2\\pi i)`` vanishes there (relative to its
-/// maximum, tolerance ``10^{-12}``) and the left and right slopes from the
-/// neighbouring modes agree (relative tolerance ``10^{-6}``), the limit
-/// ``A'(\\mu)/\\beta`` of ``A n_B`` is used with the averaged slope; otherwise
-/// the function panics.
+/// `g` is the Green's function filled and `sign` the statistics (`Sign::Fermi`
+/// or `Sign::Bose`).
 pub fn equilibrate_lesser(g: &mut SteadyGreen, sign: Sign, beta: f64, mu: f64) {
     assert!(beta > 0.0, "beta must be positive, got {beta}");
     let grid = g.grid;

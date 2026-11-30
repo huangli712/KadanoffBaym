@@ -1,51 +1,60 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/equilibrium/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : initial steps from the Matsubara component
 //
-//
-//   G^mix(t_n, tau_m) = i * xi * G^M(beta - tau_m)
-//   G^<(t_n, t_n)     = G^mix(0, 0)
-//   G^R(t_n, t_n)     = i * G^M(0) - G^<(0, 0)
-//
-// with `xi = -1 (+1)` for fermions (bosons). The original 1-based
-// `n = 1` maps to `n = 0` here.
+
+//!
+//! The initial real-time steps follow from the Matsubara component:
+//!
+//! ```text
+//!   G^mix(t_n, tau_m) = i * xi * G^M(beta - tau_m)
+//!   G^<(t_n, t_n)     = G^mix(0, 0)
+//!   G^R(t_n, t_n)     = i * G^M(0) - G^<(0, 0)
+//! ```
+//!
+//! with `xi = -1 (+1)` for fermions (bosons).
+//!
+//! *Remarks* : *Boundary Values From Matsubara Component*
+//!
+//! At ``t = 0``, the real-time components are determined by the Matsubara
+//! component:
+//!
+//! ```math
+//! \begin{equation}
+//! G^{\rceil}(0,\tau) = i \xi G^{M}(\beta - \tau),
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! G^{<}(0,0) = G^{\rceil}(0,0),
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! G^{R}(0,0) = i G^{M}(0) - G^{<}(0,0).
+//! \end{equation}
+//! ```
+//!
+//! Here ``\xi = -1`` (``+1``) for fermions (bosons).
+//!
 
 use crate::complex::Complex;
 use crate::types::ContourGreen;
 
-///
-/// *Remarks* : *Boundary Values From Matsubara Component*
-///
-/// At ``t = 0``, the real-time components are determined by the Matsubara
-/// component:
-///
-/// ```math
-/// \begin{equation}
-/// G^{\rceil}(0,\tau) = i \xi G^{M}(\beta - \tau),
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// G^{<}(0,0) = G^{\rceil}(0,0),
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// G^{R}(0,0) = i G^{M}(0) - G^{<}(0,0).
-/// \end{equation}
-/// ```
-///
-/// Here ``\xi = -1`` (``+1``) for fermions (bosons).
-///
-///
 /// Set up the first real time step (`n = 0`).
+///
+/// `g` is the Green's function set up.
 pub fn from_mat(g: &mut ContourGreen) {
     from_mat_step(0, g);
 }
 
 /// Set up the steps `0..=k`.
+///
+/// `g` is the Green's function set up.
 pub fn from_mat_k(g: &mut ContourGreen, k: i64) {
     assert!(k >= 0);
     assert!(g.nt as i64 > k);
@@ -54,14 +63,13 @@ pub fn from_mat_k(g: &mut ContourGreen, k: i64) {
     }
 }
 
-/// Set up the lmix row at (0-based) time step `n` and the diagonal
-/// elements of ret/less at `(n, n)` from the Matsubara component.
+/// Set up the left-mixing row at the time step `n` and the diagonal elements of
+/// the retarded and lesser components at `(n, n)` from the Matsubara component.
 fn from_mat_step(n: i64, g: &mut ContourGreen) {
     let ntau = g.ntau;
     let xi = g.sign.as_i64() as f64;
     let f_i_xi = Complex::new(0.0, xi);
-    // G^mix(n, m) = i * xi * G^M(beta - tau_m); the 1-based
-    // mat[ntau - m + 1] becomes the mat index ntau - m here
+    // G^mix(n, m) = i * xi * G^M(beta - tau_m), the Matsubara block ntau - m
     for m in 0..=(ntau as i64) {
         let src = g.mat.block(ntau - m as usize).to_vec();
         let dst = g.lmix_raw_block_mut(n, m);
@@ -95,6 +103,8 @@ mod tests {
     use crate::algebra::frobenius_distance;
     use crate::equilibrium::from_ham;
 
+    /// The boundary values of a fermionic object follow the Matsubara
+    /// component.
     #[test]
     fn fermion_relations() {
         let c = Contour::new(3, 4, 2, 2, 1.0, 1.0);
@@ -116,6 +126,7 @@ mod tests {
         assert_eq!(g.get_ret(0, 0, 0, 0), Complex::new(0.0, 3.0));
     }
 
+    /// The bosonic boundary values carry the opposite sign.
     #[test]
     fn boson_sign_flips() {
         let c = Contour::new(2, 2, 1, 1, 1.0, 1.0);
@@ -148,7 +159,8 @@ mod tests {
                     let want = s * Complex::new((2 - m) as f64 + a as f64, b as f64 + 1.0);
                     assert_eq!(g.get_lmix(0, m, a, b), want, "lmix ({m}) ({a}, {b})");
                 }
-                // less(0, 0) = lmix(0, 0) and ret(0, 0) = i * mat(0) - less(0, 0)
+                // less(0, 0) = lmix(0, 0) and
+                // ret(0, 0) = i * mat(0) - less(0, 0)
                 let l00 = g.get_lmix(0, 0, a, b);
                 assert_eq!(g.get_less(0, 0, a, b), l00);
                 let mat0 = Complex::new(a as f64, b as f64 + 1.0);
@@ -170,6 +182,8 @@ mod tests {
         );
     }
 
+    /// The boundary values of the free Green's function match the
+    /// Matsubara-based setup.
     #[test]
     fn from_mat_matches_from_ham() {
         let (ntime, ntau, beta, h) = (9i64, 41i64, 5.0, 0.05);
@@ -227,6 +241,7 @@ mod tests {
         }
     }
 
+    /// A last step beyond `nt` is rejected.
     #[test]
     #[should_panic(expected = "assertion failed: g.nt as i64 > k")]
     fn rejects_from_mat_k_beyond_nt() {

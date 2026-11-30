@@ -1,8 +1,39 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/equilibrium/pole.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : the bosonic single pole
 //
-// Split from the former standard.rs
+
+//!
+//! *Remarks* : *Bosonic Single Pole*
+//!
+//! For the displacement ``X = (b + b^{\dagger})/\sqrt{2}`` of a harmonic
+//! oscillator with frequency ``w``, ``n_B = n_B(w)``,
+//!
+//! ```math
+//! \begin{equation}
+//! D^{M}(\tau) = -\frac{1}{2}[e^{\tau w} n_B(w) - e^{-\tau w} n_B(-w)],
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! D^{<}(t',t) = -\frac{i}{2}[e^{-iw(t-t')} + 2n_B\cos w(t-t')],
+//! \quad
+//! D^{R}(t,t') = -\sin w(t-t'),
+//! \end{equation}
+//! ```
+//!
+//! ```math
+//! \begin{equation}
+//! D^{\rceil}(t,\tau) = -\frac{i}{2}\{e^{iwt}e^{-w\tau}
+//! + n_B[e^{iwt}e^{-w\tau} + e^{-iwt}e^{w\tau}]\}.
+//! \end{equation}
+//! ```
+//!
+//! Only the (0, 0) element is written.
+//!
 
 use crate::complex::Complex;
 use crate::types::{ContourGreen, Sign};
@@ -56,37 +87,10 @@ fn green_single_pole_timestep(tstp: i64, d0: &mut ContourGreen, w: f64, beta: f6
     }
 }
 
-///
-/// *Remarks* : *Bosonic Single Pole*
-///
-/// For the displacement ``X = (b + b^{\dagger})/\sqrt{2}`` of a harmonic
-/// oscillator with frequency ``w``, ``n_B = n_B(w)``,
-///
-/// ```math
-/// \begin{equation}
-/// D^{M}(\tau) = -\frac{1}{2}[e^{\tau w} n_B(w) - e^{-\tau w} n_B(-w)],
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// D^{<}(t',t) = -\frac{i}{2}[e^{-iw(t-t')} + 2n_B\cos w(t-t')],
-/// \quad
-/// D^{R}(t,t') = -\sin w(t-t'),
-/// \end{equation}
-/// ```
-///
-/// ```math
-/// \begin{equation}
-/// D^{\rceil}(t,\tau) = -\frac{i}{2}\{e^{iwt}e^{-w\tau}
-///     + n_B[e^{iwt}e^{-w\tau} + e^{-iwt}e^{w\tau}]\}.
-/// \end{equation}
-/// ```
-///
-/// Only the (1,1) element is written.
-///
-///
 /// All the components of the bosonic single pole Green's function.
+///
+/// `d0` is the bosonic Green's function filled (`Sign::Bose`), `w` the pole
+/// position, `beta` the inverse temperature and `hstep` the real time step.
 pub fn green_single_pole(d0: &mut ContourGreen, w: f64, beta: f64, hstep: f64) {
     green_single_pole_mat(d0, w, beta);
     for tstp in 0..=(d0.nt as i64) {
@@ -126,7 +130,8 @@ mod tests {
             let d = d0.get_mat(m as i64, 0, 0) - d0.get_mat((ntau - m) as i64, 0, 0);
             assert!(d.abs() < 1e-12, "symmetry at m = {m}");
         }
-        // D^R(t,t') = -sin w (t - t'), D^<(t',t) = -i/2 [e^{-i w dt} + 2 n_B cos w dt]
+        // D^R(t,t') = -sin w (t - t')
+        // D^<(t',t) = -i/2 [e^{-i w dt} + 2 n_B cos w dt]
         for (tstp, tp) in [(0i64, 0), (5, 0), (20, 7), (20, 20)] {
             let dt = (tstp - tp) as f64 * hstep;
             let cw = (w * dt).cos();
