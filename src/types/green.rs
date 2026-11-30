@@ -276,4 +276,69 @@ mod tests {
         // payload = 16 * 4 * (2*ntri + 1001*401 + 401) bytes
         assert_eq!(f.nwords() * 8, 89_907_456);
     }
+
+    /// `adv_block(i, j)` reads `ret_block(j, i)`: a negative `i` is a
+    /// negative column of the retarded component.
+    #[test]
+    #[should_panic(expected = "ret: column")]
+    fn gadv_bounds_low() {
+        let g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        let _ = g.adv_block(-1, 0);
+    }
+
+    /// `adv_block(i, j)` with `i` above `nt`.
+    #[test]
+    #[should_panic(expected = "ret: tstp 4 out of range")]
+    fn gadv_bounds_high() {
+        let g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        let _ = g.adv_block(0, 4);
+    }
+
+    /// `get_mat` rejects a negative Matsubara index.
+    #[test]
+    #[should_panic(expected = "mat: tau index")]
+    fn get_bounds_mat() {
+        let g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        let _ = g.get_mat(-1, 0, 0);
+    }
+
+    /// `ret_block` rejects a negative row.
+    #[test]
+    #[should_panic(expected = "ret: column")]
+    fn get_bounds_ret() {
+        let g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        let _ = g.ret_block(-1, 0);
+    }
+
+    /// `lmix_block` rejects a Matsubara index above `ntau`.
+    #[test]
+    #[should_panic(expected = "lmix: tau index")]
+    fn get_bounds_lmix() {
+        let g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        let _ = g.lmix_block(0, 5);
+    }
+
+    /// `less_block` rejects a time step above `nt`.
+    #[test]
+    #[should_panic(expected = "less: tstp")]
+    fn get_bounds_less() {
+        let g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        let _ = g.less_block(4, 0);
+    }
+
+    /// `set_ret` cannot write into the upper triangle.
+    #[test]
+    #[should_panic(expected = "ret: column")]
+    fn set_nonstored_ret() {
+        let mut g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        g.set_ret(0, 2, 0, 0, Complex::ONE);
+    }
+
+    /// `set_less` cannot write into the lower triangle.
+    #[test]
+    #[should_panic(expected = "less: column")]
+    fn set_nonstored_less() {
+        let mut g = ContourGreen::new(&small_contour(), Sign::Fermi, Complex::ZERO);
+        g.set_less(2, 0, 0, 0, Complex::ONE);
+    }
 }

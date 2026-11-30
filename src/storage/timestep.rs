@@ -143,4 +143,20 @@ mod tests {
             }
         }
     }
+
+    /// `timestep_at` rejects a negative time step.
+    #[test]
+    #[should_panic(expected = "timestep_at: tstp")]
+    fn timestep_get_bounds_low() {
+        let (_, g) = free_green(3, 4, 0.1, 2.0);
+        let _ = timestep_at(&g, -1);
+    }
+
+    /// `timestep_at` rejects a time step above `nt`.
+    #[test]
+    #[should_panic(expected = "timestep_at: tstp")]
+    fn timestep_get_bounds_high() {
+        let (_, g) = free_green(3, 4, 0.1, 2.0);
+        let _ = timestep_at(&g, 4);
+    }
 }
