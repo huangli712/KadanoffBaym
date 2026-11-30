@@ -537,7 +537,7 @@ mod tests {
     use crate::types::{Contour, Sign};
 
     /// A fermionic 2 x 2 contour object on a grid with `nt = ntau = 3`.
-    fn mk_green() -> ContourGreen {
+    fn empty_green() -> ContourGreen {
         let c = Contour::new(3, 3, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
@@ -546,7 +546,7 @@ mod tests {
     /// of its partner.
     #[test]
     fn ret_hermiticity_fallback() {
-        let mut g = mk_green();
+        let mut g = empty_green();
         // stored: ret[2,1][0,0] = 1+2i
         g.set_ret(2, 1, 0, 0, Complex::new(1.0, 2.0));
         assert_eq!(g.get_ret(2, 1, 0, 0), Complex::new(1.0, 2.0));
@@ -558,7 +558,7 @@ mod tests {
     /// its partner.
     #[test]
     fn less_hermiticity_fallback() {
-        let mut g = mk_green();
+        let mut g = empty_green();
         g.set_less(1, 2, 0, 1, Complex::new(0.5, -0.5));
         assert_eq!(g.get_less(1, 2, 0, 1), Complex::new(0.5, -0.5));
         // fallback: less[2,1] element (1,0) = -(less[1,2])†[1,0]
@@ -570,12 +570,12 @@ mod tests {
     /// `rmix` is the adjoint left-mixing block times `-sign`.
     #[test]
     fn matsubara_minus_kms_and_rmix() {
-        let mut g = mk_green();
+        let mut g = empty_green();
         g.set_mat(1, 0, 0, Complex::new(3.0, 0.0));
         // ntau = 3: matminus(2) = mat[3 - 2] * (-1) = -mat[1]
         assert_eq!(g.get_matminus(2, 0, 0), Complex::new(-3.0, 0.0));
         // bosons flip the sign
-        let mut gb = mk_green();
+        let mut gb = empty_green();
         gb.sign = Sign::Bose;
         gb.set_mat(1, 0, 0, Complex::new(3.0, 0.0));
         assert_eq!(gb.get_matminus(2, 0, 0), Complex::new(3.0, 0.0));
@@ -589,7 +589,7 @@ mod tests {
     /// `adv = ret^dagger`.
     #[test]
     fn gtr_and_adv_blocks() {
-        let mut g = mk_green();
+        let mut g = empty_green();
         // an off-diagonal complex element of the stored ret(2, 1)
         let r = Complex::new(0.25, -0.5);
         let l = Complex::new(0.75, 0.25);
