@@ -348,7 +348,7 @@ mod tests {
     use crate::types::{Contour, Sign};
 
     /// An empty Green's function with `ntau = 2` and 2 x 2 blocks.
-    fn mk(nt: usize) -> ContourGreen {
+    fn empty_green(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
@@ -356,13 +356,13 @@ mod tests {
     /// Compatibility and equality of two Green's functions.
     #[test]
     fn compat_and_equal() {
-        let a = mk(2);
-        let mut b = mk(2);
+        let a = empty_green(2);
+        let mut b = empty_green(2);
         assert!(a.is_compatible(&b));
         assert!(a.equal(&b));
         b.set_mat(0, 0, 0, Complex::ONE);
         assert!(!a.equal(&b));
-        let c = mk(3);
+        let c = empty_green(3);
         // different nt: components differ, dims agree
         assert!(a.equaldims(&c));
         assert!(!a.is_compatible(&c));
@@ -371,8 +371,8 @@ mod tests {
     /// The Frobenius distances of single-element differences.
     #[test]
     fn frobenius_row_distances() {
-        let a = mk(2);
-        let mut b = mk(2);
+        let a = empty_green(2);
+        let mut b = empty_green(2);
         // mat differs by (1,0): distance_mat = 1
         b.set_mat(0, 0, 0, Complex::ONE);
         assert!((a.distance_mat(&b) - 1.0).abs() < 1e-15);
@@ -394,8 +394,8 @@ mod tests {
     /// differences.
     #[test]
     fn legacy_component_distance() {
-        let a = mk(1);
-        let mut b = mk(1);
+        let a = empty_green(1);
+        let mut b = empty_green(1);
         b.set_mat(0, 0, 0, Complex::new(1.0, 1.0));
         b.set_mat(0, 0, 1, Complex::new(2.0, -3.0));
         b.set_mat(1, 0, 0, Complex::new(0.0, 1.0));

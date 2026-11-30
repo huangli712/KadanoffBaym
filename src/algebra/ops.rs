@@ -637,18 +637,18 @@ mod tests {
     use crate::storage::timestep_at;
 
     /// An empty Green's function with `ntau = 2` and 2 x 2 blocks.
-    fn mk(nt: usize) -> ContourGreen {
+    fn empty_green(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
 
     /// Sum of the element-wise distances of two blocks.
-    fn dist(a: &[Complex], b: &[Complex]) -> f64 {
+    fn block_distance(a: &[Complex], b: &[Complex]) -> f64 {
         a.iter().zip(b).map(|(x, y)| (*x - *y).abs()).sum()
     }
 
     /// Set a few distinct elements of the four components.
-    fn fill(g: &mut ContourGreen) {
+    fn set_few_elements(g: &mut ContourGreen) {
         for n in 0..=2 {
             g.set_mat(n, 0, 0, Complex::new(n as f64, 1.0));
         }
@@ -660,8 +660,8 @@ mod tests {
     /// Small-grid object with random content: the tests below check
     /// structural contracts (copy/zero/memset/scale), which are
     /// independent of the fill content.
-    fn filled(nt: usize) -> ContourGreen {
-        let mut g = mk(nt);
+    fn randomly_filled_green(nt: usize) -> ContourGreen {
+        let mut g = empty_green(nt);
         let mut rng = 0x5EEDu64;
         for q in 0..=(g.ntau as i64) {
             g.mat_raw_block_mut(q)
@@ -687,9 +687,9 @@ mod tests {
     /// Copy, add, scale and zero of the whole object.
     #[test]
     fn green_whole_ops_chain() {
-        let mut a = mk(2);
-        fill(&mut a);
-        let mut b = mk(2);
+        let mut a = empty_green(2);
+        set_few_elements(&mut a);
+        let mut b = empty_green(2);
         b.memcpy_from(&a);
         assert_eq!(b.get_mat(2, 0, 0), Complex::new(2.0, 1.0));
         assert_eq!(b.get_ret(2, 1, 0, 1), Complex::new(3.0, 0.0));
@@ -704,19 +704,19 @@ mod tests {
     /// The copy, the scaled accumulation and the scaling of one time step.
     #[test]
     fn green_row_scoped_ops_chain() {
-        let mut a = mk(2);
-        fill(&mut a);
-        let mut b = mk(2);
+        let mut a = empty_green(2);
+        set_few_elements(&mut a);
+        let mut b = empty_green(2);
         b.memcpy_from_at(2, &a);
         assert_eq!(b.get_ret(2, 1, 0, 1), Complex::new(3.0, 0.0));
         assert_eq!(b.get_mat(2, 0, 0), Complex::ZERO); // mat untouched
         // (Matsubara scope)
-        let mut c = mk(2);
+        let mut c = empty_green(2);
         c.memcpy_from_at(MATSUBARA, &a);
         assert_eq!(c.get_mat(1, 0, 0), Complex::new(1.0, 1.0));
         assert_eq!(c.get_ret(2, 1, 0, 1), Complex::ZERO);
         // incr and smul at one step
-        let mut d = mk(2);
+        let mut d = empty_green(2);
         d.incr_scaled_at(2, &a, Complex::ONE);
         d.incr_scaled_at(2, &a, Complex::ONE);
         assert_eq!(d.get_ret(2, 1, 0, 1), Complex::new(6.0, 0.0));
@@ -803,8 +803,8 @@ mod tests {
     /// same all-zero storage.
     #[test]
     fn set_zero_whole_and_parts() {
-        let g1 = filled(4);
-        assert!(!g1.equal(&mk(4)));
+        let g1 = randomly_filled_green(4);
+        assert!(!g1.equal(&empty_green(4)));
         let mut whole = g1.clone();
         whole.set_zero();
         let mut parts = g1;
@@ -812,7 +812,7 @@ mod tests {
         parts.ret.set_zero();
         parts.lmix.set_zero();
         parts.less.set_zero();
-        let zero = mk(4);
+        let zero = empty_green(4);
         assert!(whole.equal(&zero));
         assert!(parts.equal(&zero));
     }
@@ -820,8 +820,8 @@ mod tests {
     /// A whole copy and a per-step copy reproduce the source.
     #[test]
     fn memcpy_full_and_per_step() {
-        let g4 = filled(4);
-        let mut g1 = mk(4);
+        let g4 = randomly_filled_green(4);
+        let mut g1 = empty_green(4);
         g1.memcpy_from(&g4);
         for tstp in -1..=4 {
             assert_eq!(g1.distance_at(&g4, tstp), 0.0, "full copy at {tstp}");
@@ -901,7 +901,7 @@ mod tests {
                             g5.mat_raw_block(q),
                             g1.mat_raw_block(q),
                         );
-                        err += dist(got, sl) + dist(got, &scaled(orig));
+                        err += block_distance(got, sl) + block_distance(got, &scaled(orig));
                     }
                 } else {
                     for j in 0..=tstp {
@@ -910,13 +910,13 @@ mod tests {
                             g5.ret_raw_block(tstp, j),
                             g1.ret_raw_block(tstp, j),
                         );
-                        err += dist(got, sl) + dist(got, &scaled(orig));
+                        err += block_distance(got, sl) + block_distance(got, &scaled(orig));
                         let (got, sl, orig) = (
                             g4.less_raw_block(j, tstp),
                             g5.less_raw_block(j, tstp),
                             g1.less_raw_block(j, tstp),
                         );
-                        err += dist(got, sl) + dist(got, &scaled(orig));
+                        err += block_distance(got, sl) + block_distance(got, &scaled(orig));
                     }
                     for m in 0..=ntau {
                         let (got, sl, orig) = (
@@ -924,7 +924,7 @@ mod tests {
                             g5.lmix_raw_block(tstp, m),
                             g1.lmix_raw_block(tstp, m),
                         );
-                        err += dist(got, sl) + dist(got, &scaled(orig));
+                        err += block_distance(got, sl) + block_distance(got, &scaled(orig));
                     }
                 }
             }

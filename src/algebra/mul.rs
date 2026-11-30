@@ -648,7 +648,7 @@ mod tests {
     use crate::storage::timestep_at;
 
     /// An empty Green's function with `ntau = 2` and 2 x 2 blocks.
-    fn mk(nt: usize) -> ContourGreen {
+    fn empty_green(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
@@ -659,7 +659,7 @@ mod tests {
     }
 
     /// The `q`-th element of a 2 x 2 matrix in row-major order.
-    fn elem(m: &DenseMat, q: usize) -> Complex {
+    fn element_2x2(m: &DenseMat, q: usize) -> Complex {
         m.get(q / 2, q % 2)
     }
 
@@ -685,7 +685,7 @@ mod tests {
         let got = DenseMat::from_vec(2, 2, a.ret_raw_block(tstp, j).to_vec());
         let wantm = adjoint_of_block(f.block(tstp)).mat_mul(&want);
         for q in 0..4 {
-            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
             assert!(d < 1e-13, "ret l ({tstp},{j})");
         }
         // less: w * f[j]' * less
@@ -693,7 +693,7 @@ mod tests {
         let got = DenseMat::from_vec(2, 2, a.less_raw_block(j, tstp).to_vec());
         let wantm = adjoint_of_block(f.block(j)).mat_mul(&want);
         for q in 0..4 {
-            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
             assert!(d < 1e-13, "less l ({j},{tstp})");
         }
     }
@@ -702,7 +702,7 @@ mod tests {
     #[test]
     fn mat_block_lmul_rmul_adjoint() {
         // B = [[2,0],[0,3]], M = [[1,i],[0,1]], M' = [[1,0],[-i,1]]
-        let mut a = mk(1);
+        let mut a = empty_green(1);
         let set_b = |a: &mut ContourGreen| {
             a.set_mat(0, 0, 0, Complex::new(2.0, 0.0));
             a.set_mat(0, 0, 1, Complex::ZERO);
@@ -737,7 +737,7 @@ mod tests {
     /// untouched.
     #[test]
     fn lmul_at_touches_only_the_row() {
-        let mut a = mk(2);
+        let mut a = empty_green(2);
         a.set_ret(2, 0, 0, 0, Complex::new(2.0, 0.0));
         a.set_mat(0, 0, 0, Complex::new(9.0, 0.0));
         let mut m = DenseMat::identity(2);
@@ -753,7 +753,7 @@ mod tests {
     /// slot of the function.
     #[test]
     fn lmul_cf_at_matsubara_branch() {
-        let mut a = mk(1);
+        let mut a = empty_green(1);
         a.set_mat(0, 0, 0, Complex::new(2.0, 0.0));
         let mut cf = TimeFunction::new(1, 2, 2, Complex::ZERO);
         cf.set(MATSUBARA, 0, 0, Complex::new(1.0, 1.0));
@@ -798,7 +798,7 @@ mod tests {
                         let fadj = adjoint_of_block(f.block(MATSUBARA));
                         let wantm = fadj.mat_mul(&want);
                         for q in 0..4 {
-                            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+                            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
                             assert!(d < 1e-13, "mat {m} {d}");
                         }
                     }
@@ -813,7 +813,7 @@ mod tests {
                         let fadj = adjoint_of_block(f.block(tstp));
                         let wantm = fadj.mat_mul(&want);
                         for q in 0..4 {
-                            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+                            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
                             assert!(d < 1e-13);
                         }
                     }
@@ -866,7 +866,7 @@ mod tests {
                         let fadj = adjoint_of_block(f.block(MATSUBARA));
                         let wantm = want.mat_mul(&fadj);
                         for q in 0..4 {
-                            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+                            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
                             assert!(d < 1e-13);
                         }
                     }
@@ -879,7 +879,7 @@ mod tests {
                         let fadj = adjoint_of_block(f.block(j));
                         let wantm = want.mat_mul(&fadj);
                         for q in 0..4 {
-                            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+                            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
                             assert!(d < 1e-13, "ret r ({tstp},{j})");
                         }
                         // less * f[tstp]'
@@ -888,7 +888,7 @@ mod tests {
                         let fadj = adjoint_of_block(f.block(tstp));
                         let wantm = want.mat_mul(&fadj);
                         for q in 0..4 {
-                            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+                            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
                             assert!(d < 1e-13, "less r ({j},{tstp})");
                         }
                     }
@@ -898,7 +898,7 @@ mod tests {
                         let fadj = adjoint_of_block(f.block(MATSUBARA));
                         let wantm = want.mat_mul(&fadj);
                         for q in 0..4 {
-                            let d = (elem(&got, q) - elem(&wantm, q).scale(w)).abs();
+                            let d = (element_2x2(&got, q) - element_2x2(&wantm, q).scale(w)).abs();
                             assert!(d < 1e-13);
                         }
                     }
@@ -1002,19 +1002,19 @@ mod tests {
             let lr = DenseMat::from_vec(2, 2, right.less_raw_block(j, tstp).to_vec());
             for q in 0..4 {
                 assert!(
-                    (elem(&gl, q) - elem(&fm.mat_mul(&ret), q)).abs() < 1e-13,
+                    (element_2x2(&gl, q) - element_2x2(&fm.mat_mul(&ret), q)).abs() < 1e-13,
                     "ret left ({tstp}, {j})"
                 );
                 assert!(
-                    (elem(&gr, q) - elem(&ret.mat_mul(&fm), q)).abs() < 1e-13,
+                    (element_2x2(&gr, q) - element_2x2(&ret.mat_mul(&fm), q)).abs() < 1e-13,
                     "ret right ({tstp}, {j})"
                 );
                 assert!(
-                    (elem(&ll, q) - elem(&fm.mat_mul(&less), q)).abs() < 1e-13,
+                    (element_2x2(&ll, q) - element_2x2(&fm.mat_mul(&less), q)).abs() < 1e-13,
                     "less left ({j}, {tstp})"
                 );
                 assert!(
-                    (elem(&lr, q) - elem(&less.mat_mul(&fm), q)).abs() < 1e-13,
+                    (element_2x2(&lr, q) - element_2x2(&less.mat_mul(&fm), q)).abs() < 1e-13,
                     "less right ({j}, {tstp})"
                 );
             }
