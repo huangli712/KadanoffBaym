@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/convolution/bubble.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : bubble diagrams
+//
 
 //!
 //! *Remarks* : *Bubble Diagrams*
@@ -40,8 +43,12 @@
 //! \end{equation}
 //! ```
 //!
-//! where ``B^{\lceil}_{b_2b_1}(\tau,t) = -\xi_B [B^{\rceil}_{b_1b_2}(t,\beta -
-//! \tau)]^{*}``.
+//! where
+//!
+//! ```math
+//! B^{\lceil}_{b_2b_1}(\tau,t)
+//!     = -\xi_B [B^{\rceil}_{b_1b_2}(t,\beta - \tau)]^{*}.
+//! ```
 //!
 //! **Bubble2**:
 //!
@@ -57,33 +64,74 @@
 //! ```math
 //! \begin{equation}
 //! C^{M}(\tau) = -A^{M}_{a_1a_2}(\tau) B^{M}_{b_1b_2}(\tau), \quad
-//! C^{\gtrless}(t,t') = i A^{\gtrless}_{a_1a_2}(t,t') B^{\gtrless}_{b_1b_2}(t,t'),
+//! C^{\gtrless}(t,t') = i A^{\gtrless}_{a_1a_2}(t,t')
+//!     B^{\gtrless}_{b_1b_2}(t,t'),
 //! \end{equation}
 //! ```
 //!
 //! ```math
 //! \begin{equation}
 //! C^{R} = C^{>} - C^{<}, \quad
-//! C^{\rceil}(t,\tau) = i A^{\rceil}_{a_1a_2}(t,\tau) B^{\rceil}_{b_1b_2}(t,\tau).
+//! C^{\rceil}(t,\tau) = i A^{\rceil}_{a_1a_2}(t,\tau)
+//!     B^{\rceil}_{b_1b_2}(t,\tau).
 //! \end{equation}
 //! ```
 //!
 //! The values at ``t' > t`` are obtained from the hermitian conjugate
 //! partners, e.g., ``A^{<}_{12}(t,t') = -[A^{cc,<}_{21}(t',t)]^{*}``. At time
 //! step `tstp`, only ``C^{R}(t,t')``, ``C^{<}(t',t)`` (``t' \le t``), and
-//! ``C^{\rceil}(t,\tau)`` are written. At `tstp = 0`, only ``C^{M}`` is
+//! ``C^{\rceil}(t,\tau)`` are written. At `MATSUBARA`, only ``C^{M}`` is
 //! written. The other orbital elements of `C` are not changed.
+//!
+//! *Remarks* : *Moving Bubbles*
+//!
+//! The moving bubbles evaluate the leading time step (`delti = 0`) of the
+//! result, ``C(t, t - \delta_j)`` for ``\delta_j = 0, \cdots, t_c``, from the
+//! leading time steps of `A`, `Acc`, `B`, and `Bcc`. Only the retarded and
+//! lesser components exist. With ``A^{>} = A^{R} + A^{<}``,
+//!
+//! Bubble1: ``C_{12}(t,t') = i A_{a_1a_2}(t,t') B_{b_2b_1}(t',t)``,
+//!
+//! ```math
+//! C^{>}(t,t') = i A^{>}(t,t') B^{<}(t',t),\quad
+//! C^{<}(t,t') = i A^{<}(t,t') B^{>}(t',t),
+//! ```
+//!
+//! where ``B^{<}_{21}(t',t) = -B^{cc,<}_{12}(t,t')^{*}`` and
+//! ``B^{>}_{21}(t',t) = B^{<}_{21}(t',t) - B^{cc,R}_{12}(t,t')^{*}``.
+//!
+//! Bubble2: ``C_{12}(t,t') = i A_{a_1a_2}(t,t') B_{b_1b_2}(t,t')``,
+//!
+//! ```math
+//! C^{>}(t,t') = i A^{>}(t,t') B^{>}(t,t'),\quad
+//! C^{<}(t,t') = i A^{<}(t,t') B^{<}(t,t').
+//! ```
+//!
+//! In both cases ``C^{R} = C^{>} - C^{<}`` for ``t \ge t'``. The
+//! alternative convention takes the lesser elements of ``A^{>}`` and of
+//! the intermediate ``C^{<}`` with the transposed orbital pairs `(a2, a1)` and
+//! `(b2, b1)`, which is inconsistent with the stored lesser element
+//! ``A^{<}_{12}(t,t')`` and with the full contour Bubble2. Here the
+//! elements `(a1,a2)` and `(b1,b2)` are used, so that the moving Bubble2
+//! agrees with the full contour Bubble2.
 //!
 
 use crate::complex::Complex;
-use crate::convolution::check::{check_bubble, check_bubble_orbital, check_moving_bubble};
 use crate::types::{ContourGreen, FftDomain, MovingGreen, SteadyGreen};
 
 use crate::types::MATSUBARA;
 
+use crate::convolution::check::{check_bubble, check_bubble_orbital, check_moving_bubble};
+
 /// Bubble1 diagram `C_{c1c2}(t,t') = i A_{a1a2}(t,t') B_{b2b1}(t',t)`
 /// at time step `tstp`. All indices are 0-based. Only the ret row, less
 /// column, and lmix row at `tstp` are written (mat only at `MATSUBARA`).
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `c` the target
+/// `C`, `a` the first propagator `A`, `acc` the hermitian conjugate partner of
+/// `a`, `b` the second propagator `B` and `bcc` the hermitian conjugate partner
+/// of `b`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble1(
     tstp: i64,
@@ -181,6 +229,11 @@ pub fn bubble1(
 }
 
 /// Hermitian convenience of `bubble1`.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `tstp` the time
+/// step, `c` the target `C`, `a` the first propagator `A` and `b` the second
+/// propagator `B`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble1_herm(
     tstp: i64,
@@ -199,6 +252,12 @@ pub fn bubble1_herm(
 
 /// Bubble2 diagram `C_{c1c2}(t,t') = i A_{a1a2}(t,t') B_{b1b2}(t,t')`
 /// at time step `tstp`.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `c` the target
+/// `C`, `a` the first propagator `A`, `acc` the hermitian conjugate partner of
+/// `a`, `b` the second propagator `B` and `bcc` the hermitian conjugate partner
+/// of `b`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble2(
     tstp: i64,
@@ -283,6 +342,11 @@ pub fn bubble2(
 }
 
 /// Hermitian convenience of `bubble2`.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `tstp` the time
+/// step, `c` the target `C`, `a` the first propagator `A` and `b` the second
+/// propagator `B`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble2_herm(
     tstp: i64,
@@ -299,44 +363,15 @@ pub fn bubble2_herm(
     bubble2(tstp, c, c1, c2, a, a, a1, a2, b, b, b1, b2);
 }
 
-// ---- moving (truncated) bubbles -------------------------------------------
+// --- moving (truncated) bubbles ---
 
-///
-/// *Remarks* : *Moving Bubbles*
-///
-/// The moving bubbles evaluate the leading time step (`delti = 0`) of the
-/// result, ``C(t, t - \delta_j)`` for ``\delta_j = 0, \cdots, t_c``, from the
-/// leading time steps of `A`, `Acc`, `B`, and `Bcc`. Only the retarded and
-/// lesser components exist. With ``A^{>} = A^{R} + A^{<}``,
-///
-/// Bubble1: ``C_{12}(t,t') = i A_{a_1a_2}(t,t') B_{b_2b_1}(t',t)``,
-///
-/// ```math
-/// C^{>}(t,t') = i A^{>}(t,t') B^{<}(t',t),\quad
-/// C^{<}(t,t') = i A^{<}(t,t') B^{>}(t',t),
-/// ```
-///
-/// where ``B^{<}_{21}(t',t) = -B^{cc,<}_{12}(t,t')^{*}`` and
-/// ``B^{>}_{21}(t',t) = B^{<}_{21}(t',t) - B^{cc,R}_{12}(t,t')^{*}``.
-///
-/// Bubble2: ``C_{12}(t,t') = i A_{a_1a_2}(t,t') B_{b_1b_2}(t,t')``,
-///
-/// ```math
-/// C^{>}(t,t') = i A^{>}(t,t') B^{>}(t,t'),\quad
-/// C^{<}(t,t') = i A^{<}(t,t') B^{<}(t,t').
-/// ```
-///
-/// In both cases ``C^{R} = C^{>} - C^{<}`` for ``t \ge t'``. The
-/// alternative convention takes the lesser elements of ``A^{>}`` and of
-/// the intermediate ``C^{<}`` with the transposed orbital indices (`a21`,
-/// `b21`), which is inconsistent with the stored lesser element
-/// ``A^{<}_{12}(t,t')`` and with the full contour Bubble2. Here the
-/// elements `(a1,a2)` and `(b1,b2)` are used, so that the moving Bubble2
-/// agrees with the full contour Bubble2.
-///
 /// Moving Bubble1 diagram
 /// `C_{c1 c2}(t, t') = i A_{a1 a2}(t, t') B_{b2 b1}(t', t)` for the
 /// leading time step `tstp` of the windows.
+///
+/// `c` is the target `C`, `a` the first propagator `A`, `acc` the hermitian
+/// conjugate partner of `a`, `b` the second propagator `B` and `bcc` the
+/// hermitian conjugate partner of `b`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble1_moving(
     tstp: i64,
@@ -368,6 +403,10 @@ pub fn bubble1_moving(
 }
 
 /// Hermitian version (`acc = a`, `bcc = b`) of the moving Bubble1.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `tstp` the time
+/// step and `c` the target `C`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble1_moving_herm(
     tstp: i64,
@@ -389,6 +428,9 @@ pub fn bubble1_moving_herm(
 /// leading time step `tstp` of the windows. `acc` and `bcc` are not
 /// needed by the formula, they are accepted for the symmetry with the full
 /// contour API.
+///
+/// `c` is the target `C`, `a` the first propagator `A`, `_acc` unused, `b` the
+/// second propagator `B` and `_bcc` unused.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble2_moving(
     tstp: i64,
@@ -420,6 +462,11 @@ pub fn bubble2_moving(
 }
 
 /// Hermitian version of the moving Bubble2.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `tstp` the time
+/// step, `c` the target `C`, `a` the first propagator `A` and `b` the second
+/// propagator `B`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble2_moving_herm(
     tstp: i64,
@@ -436,9 +483,7 @@ pub fn bubble2_moving_herm(
     bubble2_moving(tstp, c, c1, c2, a, a, a1, a2, b, b, b1, b2);
 }
 
-// ------------------------------------------------------------------
-// steady-state (NESS2) bubbles
-// ------------------------------------------------------------------
+// --- steady-state bubbles ---
 
 /// Common driver of `bubble1_steady` and `bubble2_steady`. The matrix
 /// element `(c1, c2)` of `C` is written at
@@ -500,8 +545,8 @@ fn bubble_steady(
     c.les.block_mut(FftDomain::Time, nft / 2)[c2 * dc + c1] = Complex::ZERO;
 }
 
-/// Steady-state particle-hole bubble ``C_{c_1c_2}(t) = i A_{a_1a_2}(t)
-/// B_{b_2b_1}(-t)``, for ``0 \\le t < N_{ft}/2`` in the time domain:
+/// Steady-state particle-hole bubble for ``0 \\le t < N_{ft}/2`` in the time
+/// domain:
 ///
 /// ```math
 /// C^<_{c_1c_2}(t) = i A^<_{a_1a_2}(t) [-B^>(t)^\\dagger]_{b_2b_1},\\quad
@@ -511,6 +556,10 @@ fn bubble_steady(
 ///
 /// with ``C^<_{c_2c_1}(-t) = -C^<_{c_1c_2}(t)^*``. The orbital indices are
 /// 0-based.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `c` the target
+/// `C`, `a` the first propagator `A` and `b` the second propagator `B`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble1_steady(
     c: &mut SteadyGreen,
@@ -528,13 +577,16 @@ pub fn bubble1_steady(
 
 /// Scalar version of `bubble1_steady`, all matrices are 1 x 1. The time
 /// data of `C` is reset to zero first.
+///
+/// `c` is the target `C`, `a` the first propagator `A` and `b` the second
+/// propagator `B`.
 pub fn bubble1_steady_scalar(c: &mut SteadyGreen, a: &SteadyGreen, b: &SteadyGreen) {
     c.zeros_domain(FftDomain::Time);
     bubble_steady(c, 0, 0, a, 0, 0, b, 0, 0, 0);
 }
 
-/// Steady-state particle-particle bubble ``C_{c_1c_2}(t) = i A_{a_1a_2}(t)
-/// B_{b_1b_2}(t)``, for ``0 \\le t < N_{ft}/2`` in the time domain:
+/// Steady-state particle-particle bubble for ``0 \\le t < N_{ft}/2`` in the
+/// time domain:
 ///
 /// ```math
 /// C^<_{c_1c_2}(t) = i A^<_{a_1a_2}(t) B^<_{b_1b_2}(t),\\quad
@@ -543,6 +595,10 @@ pub fn bubble1_steady_scalar(c: &mut SteadyGreen, a: &SteadyGreen, b: &SteadyGre
 ///
 /// with ``C^<_{c_2c_1}(-t) = -C^<_{c_1c_2}(t)^*``. The orbital indices are
 /// 0-based.
+///
+/// `c1` and `c2` are the orbital indices of `C`, `a1` and `a2` the orbital
+/// indices of `A`, `b1` and `b2` the orbital indices of `B`, `c` the target
+/// `C`, `a` the first propagator `A` and `b` the second propagator `B`.
 #[allow(clippy::too_many_arguments)]
 pub fn bubble2_steady(
     c: &mut SteadyGreen,
@@ -559,6 +615,9 @@ pub fn bubble2_steady(
 }
 
 /// Scalar version of `bubble2_steady`.
+///
+/// `c` is the target `C`, `a` the first propagator `A` and `b` the second
+/// propagator `B`.
 pub fn bubble2_steady_scalar(c: &mut SteadyGreen, a: &SteadyGreen, b: &SteadyGreen) {
     c.zeros_domain(FftDomain::Time);
     bubble_steady(c, 0, 0, a, 0, 0, b, 0, 0, 1);
@@ -590,9 +649,15 @@ mod tests {
 
     use crate::equilibrium::from_ham;
 
-    /// One fermionic level at energy `eps` and `mu = 0`: `G^M(tau) =
-    /// -e^{-eps tau} / (1 + e^{-beta eps})`.
-    fn level(nt: i64, ntau: i64, beta: f64, h: f64, eps: f64) -> (Contour, ContourGreen) {
+    /// One fermionic level at energy `eps` and `mu = 0`, whose Matsubara
+    /// component is `-e^{-eps tau} / (1 + e^{-beta eps})`.
+    fn single_level_green(
+        nt: i64,
+        ntau: i64,
+        beta: f64,
+        h: f64,
+        eps: f64,
+    ) -> (Contour, ContourGreen) {
         let cc = Contour::new(nt, ntau, 1, 1, 1.0, beta);
         let mut h0 = DenseMat::zeros(1);
         h0.set(0, 0, Complex::new(eps, 0.0));
@@ -601,6 +666,8 @@ mod tests {
         (cc, g)
     }
 
+    /// Bubble1 of a free level against the closed form of the Matsubara
+    /// component.
     #[test]
     fn bubble1_free_mat() {
         // B enters with the reversed Matsubara index: C^M(tau) =
@@ -608,7 +675,7 @@ mod tests {
         // e^{-beta eps} / (1 + e^{-beta eps})^2, the same for every tau
         let (nt, ntau, beta, h) = (2i64, 10i64, 1.0, 0.1);
         let eps = -0.4f64;
-        let (cc, g) = level(nt, ntau, beta, h, eps);
+        let (cc, g) = single_level_green(nt, ntau, beta, h, eps);
         let fe = 1.0 / (1.0 + (-beta * eps).exp());
         for m in 0..=ntau {
             let tau = m as f64 * beta / ntau as f64;
@@ -624,12 +691,14 @@ mod tests {
         }
     }
 
+    /// Bubble2 of a free level against the closed forms of the components.
     #[test]
     fn bubble2_free_components() {
-        // one level: C^M(tau) = -G^M(tau)^2 = -e^{-2 eps tau} / (1 + e^{-beta eps})^2
+        // one level: C^M(tau) = -G^M(tau)^2
+        //           = -e^{-2 eps tau} / (1 + e^{-beta eps})^2
         let (nt, ntau, beta, h) = (4i64, 10i64, 1.0, 0.1);
         let eps = -0.4f64;
-        let (cc, g) = level(nt, ntau, beta, h, eps);
+        let (cc, g) = single_level_green(nt, ntau, beta, h, eps);
         let mut c = ContourGreen::new(&cc, Sign::Bose, Complex::ZERO);
         bubble2_herm(MATSUBARA, &mut c, 0, 0, &g, 0, 0, &g, 0, 0);
         let fe = 1.0 / (1.0 + (-beta * eps).exp());
@@ -644,7 +713,8 @@ mod tests {
         bubble2_herm(3, &mut c, 0, 0, &g, 0, 0, &g, 0, 0);
         let i_c = Complex::new(0.0, 1.0);
         for m in 0..=3 {
-            // the lesser at (3, m) from its stored partner: G^<(t_3, t_m) = -[G^<(t_m, t_3)]*
+            // the lesser at (3, m) from its stored partner:
+            // G^<(t_3, t_m) = -[G^<(t_m, t_3)]*
             let les = -g.get_less(m, 3, 0, 0).conj();
             let gtr = les + g.get_ret(3, m, 0, 0);
             let want_ret = i_c * (gtr * gtr - les * les);

@@ -195,11 +195,6 @@ fn mat_inner(x: &MatComp, y: &MatComp, integ: &Integrator) -> f64 {
 mod tests {
     use super::*;
 
-    /// Shorthand for a complex number.
-    fn c(re: f64, im: f64) -> Complex {
-        Complex::new(re, im)
-    }
-
     /// The inner product sums the real parts of all the elements of
     /// `X^dagger Y` (not the trace); the first and the last `k + 1`
     /// Matsubara points carry the Gregory end weights.
@@ -209,8 +204,18 @@ mod tests {
         let integ = Integrator::new(5);
         let mut x = MatComp::new(ntau, 2, 2, Complex::ZERO);
         let mut y = MatComp::new(ntau, 2, 2, Complex::ZERO);
-        let xb = [c(1.0, 0.0), c(0.0, 2.0), c(0.5, 0.0), c(-1.0, 0.0)];
-        let yb = [c(0.3, 0.0), c(1.0, 0.0), c(0.0, -2.0), c(0.7, 0.0)];
+        let xb = [
+            Complex::new(1.0, 0.0),
+            Complex::new(0.0, 2.0),
+            Complex::new(0.5, 0.0),
+            Complex::new(-1.0, 0.0),
+        ];
+        let yb = [
+            Complex::new(0.3, 0.0),
+            Complex::new(1.0, 0.0),
+            Complex::new(0.0, -2.0),
+            Complex::new(0.7, 0.0),
+        ];
         x.block_mut(39).copy_from_slice(&xb);
         y.block_mut(39).copy_from_slice(&yb);
         // sum of the real parts of all the elements of X^dagger Y
