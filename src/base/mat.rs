@@ -1,19 +1,20 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/base/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : shared Matsubara-axis solving components of the Dyson and
 //           VIE2 families: the method selector, the Gregory-weighted
 //           inner product, and the fixpoint / conjugate-gradient
 //           iteration drivers
+//
 
 //!
 //! *Remarks* : *Solver Commons*
 //!
-//! The components sit in a separate layer above the kernel algebra
-//! (`convolution::conv_mat`) and the frequency-domain seed
-//! (`base::seed::MatsubaraSeed`), and are shared by both solver families:
-//!
-//! `{dyson, vie2} -> base -> {convolution, fourier, types,
-//! weights}`.
+//! Both solver families solve the Matsubara component of their equation
+//! `G + F * G = Q` with the same two iteration drivers. The fixpoint driver
+//! applies preconditioned residual corrections; the conjugate-gradient driver
+//! treats the hermitian form `G + [F * G + G * Fcc] / 2 = Q`.
 //!
 
 use crate::base::MatsubaraSeed;
@@ -26,7 +27,7 @@ use crate::convolution::conv_mat;
 /// Method for the Matsubara component of the Dyson and VIE2 equations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MatsubaraMethod {
-    /// Preconditioned residual corrections (default, 6 iterations).
+    /// Preconditioned residual corrections; the default method.
     Fixpoint,
 
     /// Fletcher-Reeves conjugate gradient.
@@ -43,10 +44,10 @@ pub enum MatsubaraMethod {
 /// solution of `[1 + F] G = Q` (`pcf = 3`, boundary correction of
 /// order 3) and returns the number of performed iterations.
 ///
-/// The two convergence tests differ in scale, as established by the
-/// reference solver: no iteration is performed when the initial
-/// residual satisfies `||R||^2 <= tol`, while the iterations stop as
-/// soon as `||R|| < tol`. The count is capped by `maxiter`.
+/// The two convergence tests differ in scale: no iteration is performed
+/// when the initial residual satisfies `||R||^2 <= tol`, while the
+/// iterations stop as soon as `||R|| < tol`; at most `maxiter` iterations
+/// are performed. `g_mat` holds the iterate and receives the solution.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn matsubara_cg(
     g_mat: &mut MatComp,
@@ -125,6 +126,7 @@ pub(crate) fn matsubara_cg(
 /// `G <- G - P^{-1} R` with `R = F * G + G - Q` for `maxiter` times.
 /// The preconditioner `P^{-1}` is the same seeded solve applied to the
 /// residual.
+/// `g_mat` receives the solution.
 pub(crate) fn matsubara_fixpoint(
     g_mat: &mut MatComp,
     f_mat: &MatComp,
@@ -193,6 +195,7 @@ fn mat_inner(x: &MatComp, y: &MatComp, integ: &Integrator) -> f64 {
 mod tests {
     use super::*;
 
+    /// Shorthand for a complex number.
     fn c(re: f64, im: f64) -> Complex {
         Complex::new(re, im)
     }

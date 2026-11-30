@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/base/kernel.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : retarded kernel blocks shared by the Dyson and VIE2 start-up
 //
 
@@ -9,10 +10,11 @@ use crate::types::ContourGreen;
 
 use crate::types::adjoint_block_into;
 
-/// Return `(K^R(n, l), sign)` for 0-based indices: the block itself with
-/// the sign `1` for `n >= l`, or its adjoint partner `Kcc^R(l, n)` with
-/// the sign `-1` otherwise. The Dyson start-up passes the self-energy as
-/// both `k` and `kcc`; the VIE2 start-up passes `F` and `Fcc`.
+/// Return `(K^R(n, l), sign)` for 0-based indices: for `n >= l` the
+/// stored block `K^R(n, l)` with the sign `1`, otherwise the adjoint of
+/// the block `Kcc^R(l, n)` with the sign `-1`. `kcc` is the
+/// hermitian-conjugate partner container of `k`: the Dyson start-up
+/// passes the self-energy twice, the VIE2 start-up `F` and `Fcc`.
 pub(crate) fn kernel_ret(
     k: &ContourGreen,
     kcc: &ContourGreen,

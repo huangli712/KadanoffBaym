@@ -1,13 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/base/check.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : moving-window preconditions shared by the truncated solvers
 //           and the observables
+//
 
 use crate::types::MovingGreen;
 
-/// Check the moving objects of the truncated solvers: initialized, the
-/// same cut-off, the leading time step `tstp`, the matrix size, and
-/// `tc >= 2k + 2`.
+/// Check the preconditions of the moving-window solvers: the solve order
+/// `k` is in 1 to 5, every object is initialized, all share the cut-off
+/// `tc` and the block size, `tstp` is the leading time step of every
+/// object, and `tc >= 2k + 2`.
 pub(crate) fn check_moving_solver(tstp: i64, k: i64, objs: &[&MovingGreen]) {
     assert!((1..=5).contains(&k), "solve_order must be in 1:5, got {k}");
     for x in objs {
