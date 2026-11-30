@@ -34,7 +34,7 @@
         \code{bubble}        & 3 & 两类气泡图的完整/移动/稳态 \\
         \code{config_parser} & 1 & 算例配置的解析与校验 \\
         \code{convolution}   & 7 & 三类卷积的分量、启动、伴随重构 \\
-        \code{dyson}         & 4 & Matsubara 三方法、启动、推进 \\
+        \code{dyson}         & 5 & Matsubara 三方法、启动、推进 \\
         \code{fourier}       & 5 & FFT、修正、Matsubara、谱函数、阶数门 \\
         \code{io}            & 2 & 四种格式的往返与错误输入 \\
         \code{math}          & 3 & 分布函数、插值、外推、微分、阶数门 \\
@@ -44,7 +44,6 @@
         \code{steady}        & 5 & 稳态 Dyson、浴、平衡化 \\
         \code{types}         & 4 & 容器构造、索引、属性、距离 \\
         \code{vie}           & 6 & VIE2 全流程与奇异核 \\
-        \code{weights}       & 2 & 六张权重表、阶数精确性 \\
 % END GENERATED TEST TARGET ROWS (gen_modules.py)
         \bottomrule
     \end{tabularx}
@@ -115,17 +114,18 @@
         \toprule
         目录 & 文件数 & 用途 & 内容 \\
         \midrule
-        \code{data/test}  & 47 & 集成测试 &
-            卷积、权重、线性响应、移动窗、稳态、赝粒子 \\
+        \code{data/test}  & 35 & 集成测试 &
+            全轮廓卷积、傅里叶 Matsubara VIE2、移动窗求解器、稳态、赝粒子 \\
         \code{data/tutor} & 19  & 算例回归 &
             各模型的时间序列与观测量 \\
         \bottomrule
     \end{tabularx}
 \end{table}
 
-文件覆盖的主题包括推迟、左混合与小于卷积、权重表、
-线性响应卷积、FFT 与 Matsubara 变换、移动窗的推进与求解、
-稳态的变换与密度、以及赝粒子的各分量。每个文件的头部记录网格参数、生成器与用例
+文件覆盖的主题包括推迟、左混合与小于卷积、傅里叶 Matsubara VIE2、
+移动窗求解器、稳态的变换与密度、以及赝粒子 Dyson 与 VIE2 的各分量。
+权重表、线性响应卷积、FFT 与修正傅里叶积分、Matsubara 变换和移动窗代数的对照
+已由闭式解或精确离散性质的测试取代。每个文件的头部记录网格参数、生成器与用例
 编号，读取端据此校验。
 
 \section{比对流程}

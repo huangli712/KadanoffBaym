@@ -16,15 +16,10 @@
 // amp = 0.3 + 0.1w + 0.05c + 0.1a - 0.07b. These objects are not physical
 // Green's functions; they only fix the input data of the algorithms.
 //
-// The Hamiltonian of the Dyson cases is H(t) = H0 + 0.3 sin(2t), the
-// contour function of the convolution cases is f(t) = F(t) (t = i h) and
-// f(-1) = F(-0.5), F(t) = [1 + 0.2t, 0.1 + 0.3it; -0.2 + 0.05i, 0.8]. For
+// The Hamiltonian of the Dyson cases is H(t) = H0 + 0.3 sin(2t). For
 // size 1 the top-left corners are used.
 //
 // Every file contains one case (data_kind pseudo):
-//   pseudo_storage.dat          storage of one input object
-//   pseudo_convolution_*.dat    C = A * f * B (pseudo_convolution) and
-//                               the density matrix of A * f * B
 //   pseudodyson_*.dat           pseudodyson (matrix/function/scalar H),
 //                               its density matrix (herm_pseudo::
 //                               density_matrix), and the lesser
@@ -98,15 +93,6 @@ static cdmatrix hamiltonian(int d, double t) {
     return M.topLeftCorner(d, d);
 }
 
-static cdmatrix middle(int d, double t) {
-    cdmatrix F(2, 2);
-    F(0, 0) = 1.0 + 0.2 * t;
-    F(0, 1) = cplx(0.1, 0.3 * t);
-    F(1, 0) = cplx(-0.2, 0.05);
-    F(1, 1) = 0.8;
-    return F.topLeftCorner(d, d);
-}
-
 static FILE *open_case(const std::string &outdir, const std::string &name, int sig,
                        int d, int k, const reference::Metadata &extra) {
     FILE *fp = reference::open_output(outdir, name + ".dat");
@@ -151,56 +137,6 @@ static void write_start_source(FILE *fp, GP &G, GP &A, GP &Acc, int k, double si
         for (int j = n + 1; j <= k; j++)
             write_block(fp, "les_start_source", j, n, d, k, buf.data() + j * sg);
     }
-}
-
-static void write_storage(const std::string &outdir) {
-    GP A(NT, NTAU, 2, -1);
-    build(A, 0, 1.0);
-    reference::Metadata extra;
-    extra.push_back(std::make_pair("object", "0"));
-    FILE *fp = open_case(outdir, "pseudo_storage", -1, 2, 1, extra);
-    cdmatrix M;
-    reference::write_herm_pseudo(fp, A, M);
-    std::fclose(fp);
-}
-
-static void write_convolution(const std::string &outdir, int d, int k, int sig, bool usef) {
-    GP A(NT, NTAU, d, sig), Acc(NT, NTAU, d, sig), B(NT, NTAU, d, sig),
-        Bcc(NT, NTAU, d, sig), C(NT, NTAU, d, sig);
-    build(A, 1, 1.0);
-    build(Acc, 2, 1.0);
-    build(B, 3, 1.0);
-    build(Bcc, 4, 1.0);
-    function<double> f(NT, d);
-    for (int i = -1; i <= NT; i++) {
-        cdmatrix F = middle(d, i < 0 ? -0.5 : i * H);
-        f.set_value(i, F);
-    }
-    integration::Integrator<double> &I = integration::I<double>(k);
-    if (usef)
-        pseudo_convolution<double>(C, A, Acc, f, B, Bcc, I, BETA, H);
-    else
-        pseudo_convolution<double>(C, A, Acc, B, Bcc, I, BETA, H);
-
-    std::string name = "pseudo_convolution_size" + std::to_string(d) + "_k" +
-                       std::to_string(k) + (sig == -1 ? "_fermi" : "_bose") +
-                       (usef ? "_f" : "_nof");
-    reference::Metadata extra;
-    extra.push_back(std::make_pair("f", usef ? "yes" : "no"));
-    FILE *fp = open_case(outdir, name, sig, d, k, extra);
-    cdmatrix M;
-    reference::write_herm_pseudo(fp, C, M);
-    std::vector<cplx> rho(d * d);
-    for (int tstp = -1; tstp <= NT; tstp++) {
-        if (usef)
-            convolution_density_matrix<double, GP>(tstp, rho.data(), A, Acc, f, B, Bcc, I,
-                                                   BETA, H);
-        else
-            convolution_density_matrix<double, GP>(tstp, rho.data(), A, Acc, B, Bcc, I,
-                                                   BETA, H);
-        write_block(fp, "density", tstp, -1, d, k, rho.data());
-    }
-    std::fclose(fp);
 }
 
 // hpath: 0 = matrix, 1 = function, 2 = scalar (size 1 only)
@@ -293,14 +229,6 @@ int main(int argc, char **argv) {
     // The Matrix version of pseudodyson_timestep prints a debug line to
     // std::cout (cntr_pseudodyson_impl.hpp:403); it is silenced here.
     std::cout.setstate(std::ios_base::failbit);
-
-    write_storage(outdir);
-
-    write_convolution(outdir, 1, 4, -1, false);
-    write_convolution(outdir, 1, 4, -1, true);
-    write_convolution(outdir, 2, 4, -1, false);
-    write_convolution(outdir, 2, 4, 1, true);
-    write_convolution(outdir, 2, 1, -1, true);
 
     write_dyson(outdir, 2, 3, -1, 0, true);
     write_dyson(outdir, 2, 4, -1, 0, false);

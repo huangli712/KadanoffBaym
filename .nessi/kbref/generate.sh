@@ -11,9 +11,9 @@
 # data/test (function-level reference data) and data/tutor (the siam,
 # bethe, gw, and truncated Bethe example data). Running this script twice
 # must produce byte-identical files. The generators no test reads
-# (utilities, differentiation, convolution_utilities, dyson_ref,
-# equilibrium_ref, vie2, bubble, observables) stay buildable but are
-# not run.
+# (weights, response, utilities, differentiation, convolution_utilities,
+# dyson_ref, equilibrium_ref, vie2, bubble, observables, moving_ref) stay
+# buildable but are not run.
 #
 # The example drivers: <model> is one of
 # hubbard, fkm, holstein_bethe, holstein_nambu, holstein_impurity, all;
@@ -99,13 +99,11 @@ cmake --build .nessi/build --parallel 2 > /dev/null
 cmake --install .nessi/build > /dev/null
 
 cmake -S .nessi/kbref -B "${BUILD}" > /dev/null
-cmake --build "${BUILD}" --target weights > /dev/null
 cmake --build "${BUILD}" --target convolution > /dev/null
-cmake --build "${BUILD}" --target response > /dev/null
 cmake --build "${BUILD}" --target pseudo_reference > /dev/null
 STEADY_FOURIER_TARGETS="fourier_ref steady_ref"
 EXAMPLE_REF_TARGETS="examples_siam_ref examples_bethe_ref examples_bethe_prop_ref"
-MOVING_TARGETS="moving_ref moving_solver_ref"
+MOVING_TARGETS="moving_solver_ref"
 EXAMPLE_SERIES_TARGETS="trunc_bethe_ref steady_bethe_trunc_ref gw_ref"
 for t in ${STEADY_FOURIER_TARGETS} ${EXAMPLE_REF_TARGETS} ${MOVING_TARGETS} \
          ${EXAMPLE_SERIES_TARGETS}; do
@@ -113,16 +111,9 @@ for t in ${STEADY_FOURIER_TARGETS} ${EXAMPLE_REF_TARGETS} ${MOVING_TARGETS} \
 done
 
 mkdir -p "${TEST_OUT}" "${TUTOR_OUT}"
-rm -f "${TEST_OUT}"/weights_k1_k5.dat "${TEST_OUT}"/convolution_type*_size*_k*.dat
+rm -f "${TEST_OUT}"/convolution_type*_size*_k*.dat
 
-"${BUILD}/weights" "${TEST_OUT}"
 "${BUILD}/convolution" "${TEST_OUT}"
-
-# Linear response: the generator also writes a labels companion file
-# (the order of every case), which no test reads
-rm -f "${TEST_OUT}"/response_*.dat
-"${BUILD}/response" "${TEST_OUT}"
-rm -f "${TEST_OUT}/response_labels.dat"
 
 # Pseudo particles: all files are in ${TEST_OUT}/pseudo
 rm -rf "${TEST_OUT}/pseudo"
@@ -142,7 +133,7 @@ for t in ${EXAMPLE_REF_TARGETS}; do
 done
 
 # Moving-window solvers: into data/test
-rm -f "${TEST_OUT}"/moving_case*.dat "${TEST_OUT}"/moving_solver.dat
+rm -f "${TEST_OUT}"/moving_solver.dat
 for t in ${MOVING_TARGETS}; do
     "${BUILD}/${t}" "${TEST_OUT}"
 done
