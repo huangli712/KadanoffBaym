@@ -1,12 +1,15 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/algebra/mul.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : matrix multiplication operations (lmul/rmul and the
 //           time-dependent Cf variants)
 //
-// encodes the multiplication side (`lmul(x, G)` = x * G, `rmul(G,
-// x)` = G * x); here the side is part of the method/function name
-// (`lmul` / `rmul`).
+
+//!
+//! The multiplication side is part of the names: `lmul(G, x)` computes
+//! `x * G`, and `rmul(G, x)` computes `G * x`.
+//!
 
 use crate::complex::Complex;
 use crate::linalg::{Adjoint, DenseMat};
@@ -17,12 +20,12 @@ use crate::types::MATSUBARA;
 
 use crate::algebra::ops::check_tstp;
 
-// ------------------------------------------------------------------
-// green-level ops
-// ------------------------------------------------------------------
+// --- green-level ops ---
 
 impl ContourGreen {
     /// Left-multiply every block of every component by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         self.mat.lmul(m, adjoint);
         self.ret.lmul(m, adjoint);
@@ -31,6 +34,8 @@ impl ContourGreen {
     }
 
     /// Right-multiply every block of every component by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         self.mat.rmul(m, adjoint);
         self.ret.rmul(m, adjoint);
@@ -39,6 +44,8 @@ impl ContourGreen {
     }
 
     /// Left-multiply the blocks at `tstp` by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul_at(&mut self, tstp: i64, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         if tstp == MATSUBARA {
@@ -83,6 +90,8 @@ impl ContourGreen {
     }
 
     /// Right-multiply the blocks at `tstp` by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul_at(&mut self, tstp: i64, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         if tstp == MATSUBARA {
@@ -130,6 +139,8 @@ impl ContourGreen {
     /// block's FIRST time argument: the ret and lmix rows carry the row
     /// time `tstp`, the less blocks `(j, tstp)` carry their own `j`, and
     /// the mat component the Matsubara slot.
+    ///
+    /// `adjoint` selects the adjoint of the multiplier.
     pub fn lmul_cf_at(&mut self, tstp: i64, cf: &TimeFunction, adjoint: Adjoint) {
         assert!(
             self.size1 == self.size2,
@@ -149,6 +160,8 @@ impl ContourGreen {
     /// block's SECOND time argument: the ret blocks `(tstp, j)` carry
     /// their column `j`, the less blocks `(j, tstp)` carry `tstp`, and the
     /// lmix blocks and the mat component carry the Matsubara slot.
+    ///
+    /// `adjoint` selects the adjoint of the multiplier.
     pub fn rmul_cf_at(&mut self, tstp: i64, cf: &TimeFunction, adjoint: Adjoint) {
         assert!(
             self.size1 == self.size2,
@@ -167,6 +180,8 @@ impl ContourGreen {
 
 impl GreenTimeStep {
     /// Left-multiply every block of every component by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         self.mat.lmul(m, adjoint);
         self.ret.lmul(m, adjoint);
@@ -175,6 +190,8 @@ impl GreenTimeStep {
     }
 
     /// Right-multiply every block of every component by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         self.mat.rmul(m, adjoint);
         self.ret.rmul(m, adjoint);
@@ -186,6 +203,8 @@ impl GreenTimeStep {
     /// `cf(†)` at each block's FIRST time argument: the ret and lmix rows
     /// carry the row time `tstp`, the less blocks `(j, tstp)` carry their
     /// own `j`, and the (shared) mat component the Matsubara slot.
+    ///
+    /// `adjoint` selects the adjoint of the multiplier.
     pub fn lmul_cf(&mut self, cf: &TimeFunction, adjoint: Adjoint) {
         assert!(
             self.size1 == self.size2,
@@ -236,6 +255,8 @@ impl GreenTimeStep {
     /// SECOND time argument: the ret blocks `(tstp, j)` carry their column
     /// `j`, the less blocks `(j, tstp)` carry `tstp`, the lmix blocks and
     /// the (shared) mat component the Matsubara slot.
+    ///
+    /// `adjoint` selects the adjoint of the multiplier.
     pub fn rmul_cf(&mut self, cf: &TimeFunction, adjoint: Adjoint) {
         assert!(
             self.size1 == self.size2,
@@ -285,6 +306,8 @@ impl GreenTimeStep {
 
 impl TimeFunction {
     /// Left-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let mut scratch = vec![Complex::ZERO; s1 * s2];
@@ -294,6 +317,8 @@ impl TimeFunction {
     }
 
     /// Right-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let mut scratch = vec![Complex::ZERO; s1 * s2];
@@ -303,12 +328,12 @@ impl TimeFunction {
     }
 }
 
-// ------------------------------------------------------------------
-// component ops
-// ------------------------------------------------------------------
+// --- component ops ---
 
 impl MatComp {
     /// Left-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -317,6 +342,8 @@ impl MatComp {
     }
 
     /// Right-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -327,6 +354,8 @@ impl MatComp {
 
 impl RetComp {
     /// Left-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -335,6 +364,8 @@ impl RetComp {
     }
 
     /// Right-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -345,6 +376,8 @@ impl RetComp {
 
 impl LmixComp {
     /// Left-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -353,6 +386,8 @@ impl LmixComp {
     }
 
     /// Right-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -363,6 +398,8 @@ impl LmixComp {
 
 impl LessComp {
     /// Left-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn lmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -371,6 +408,8 @@ impl LessComp {
     }
 
     /// Right-multiply every block by `M(†)`.
+    ///
+    /// `m` is the matrix and `adjoint` selects the adjoint of the multiplier.
     pub fn rmul(&mut self, m: &DenseMat, adjoint: Adjoint) {
         let (s1, s2) = (self.size1, self.size2);
         let n = self.nblocks();
@@ -379,13 +418,12 @@ impl LessComp {
     }
 }
 
-// ------------------------------------------------------------------
-// step bodies shared by the contour and the pseudo-particle objects:
-// both pass their four components (mat, ret, lmix, less) as a tuple
-// ------------------------------------------------------------------
+// --- step bodies shared by the contour and the pseudo-particle objects ---
 
-/// The body of `ContourGreen::lmul_cf_at` on the four components `(mat,
-/// ret, lmix, less)`: shared with the pseudo-particle object.
+// Both pass their four components (mat, ret, lmix, less) as a tuple.
+
+/// The body of `ContourGreen::lmul_cf_at` on the four components
+/// `(mat, ret, lmix, less)`: shared with the pseudo-particle object.
 pub(crate) fn lmul_cf_at(
     dst: (&mut MatComp, &mut RetComp, &mut LmixComp, &mut LessComp),
     (s1, s2): (usize, usize),
@@ -437,8 +475,8 @@ pub(crate) fn lmul_cf_at(
     }
 }
 
-/// The body of `ContourGreen::rmul_cf_at` on the four components `(mat,
-/// ret, lmix, less)`: shared with the pseudo-particle object.
+/// The body of `ContourGreen::rmul_cf_at` on the four components
+/// `(mat, ret, lmix, less)`: shared with the pseudo-particle object.
 pub(crate) fn rmul_cf_at(
     dst: (&mut MatComp, &mut RetComp, &mut LmixComp, &mut LessComp),
     (s1, s2): (usize, usize),
@@ -491,10 +529,9 @@ pub(crate) fn rmul_cf_at(
     }
 }
 
-// ------------------------------------------------------------------
-// block-level kernels (each loop written once)
-// ------------------------------------------------------------------
+// --- block-level kernels (each loop written once) ---
 
+/// The block of `cf` at `tstp` as a dense matrix, adjoint if requested.
 fn cf_block(cf: &TimeFunction, tstp: i64, adjoint: Adjoint) -> DenseMat {
     let b = cf.block(tstp);
     let mut m = DenseMat::from_slice(cf.size1, cf.size2, b);
@@ -504,6 +541,8 @@ fn cf_block(cf: &TimeFunction, tstp: i64, adjoint: Adjoint) -> DenseMat {
     m
 }
 
+/// Left-multiply the block `dst` by `M(†)` in place; `scratch` is workspace of
+/// the block size, fully overwritten.
 fn left_mul_block(
     dst: &mut [Complex],
     m: &DenseMat,
@@ -518,7 +557,6 @@ fn left_mul_block(
         m.nrows(),
         m.ncols()
     );
-    // dst = M(†) * B; `scratch` is dst-sized workspace (fully overwritten)
     for i in 0..size1 {
         for j in 0..size2 {
             let mut acc = Complex::ZERO;
@@ -535,6 +573,8 @@ fn left_mul_block(
     dst.copy_from_slice(scratch);
 }
 
+/// Right-multiply the block `dst` by `M(†)` in place; `scratch` is workspace of
+/// the block size, fully overwritten.
 fn right_mul_block(
     dst: &mut [Complex],
     m: &DenseMat,
@@ -549,7 +589,6 @@ fn right_mul_block(
         m.nrows(),
         m.ncols()
     );
-    // dst = B * M(†); `scratch` is dst-sized workspace (fully overwritten)
     for i in 0..size1 {
         for j in 0..size2 {
             let mut acc = Complex::ZERO;
@@ -605,49 +644,34 @@ mod tests {
     use crate::types::{Contour, Sign};
 
     use crate::equilibrium::from_ham;
+    use crate::math::rand_block;
     use crate::storage::timestep_at;
 
-    struct Rng(u64);
-
-    impl Rng {
-        fn c64(&mut self) -> Complex {
-            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^= z >> 31;
-            let unit = |v: u64| (v >> 11) as f64 / (1u64 << 53) as f64;
-            let re = unit(z) * 2.0 - 1.0;
-            // a second mixing step gives an independent imaginary part
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            let im = unit(z) * 2.0 - 1.0;
-            Complex::new(re, im)
-        }
-
-        fn block(&mut self, nel: usize) -> Vec<Complex> {
-            (0..nel).map(|_| self.c64()).collect()
-        }
-    }
-
+    /// An empty Green's function with `ntau = 2` and 2 x 2 blocks.
     fn mk(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
 
+    /// The adjoint of a 2 x 2 block.
     fn adjoint_of_block(b: &[Complex]) -> DenseMat {
         DenseMat::from_vec(2, 2, b.to_vec()).adjoint()
     }
 
+    /// The `q`-th element of a 2 x 2 matrix in row-major order.
     fn elem(m: &DenseMat, q: usize) -> Complex {
         m.get(q / 2, q % 2)
     }
 
+    /// Sum of the squared element distances of two blocks.
     fn block_sqdist(a: &[Complex], b: &[Complex]) -> f64 {
         a.iter()
             .zip(b)
             .fold(0.0, |e, (x, y)| e + (*x - *y).abs() * (*x - *y).abs())
     }
 
+    /// Check the left-multiplied ret and less blocks of one column against the
+    /// manual block products.
     fn check_left_row(
         a: &ContourGreen,
         g: &ContourGreen,
@@ -674,6 +698,7 @@ mod tests {
         }
     }
 
+    /// Left and right multiplication of a block by a matrix and its adjoint.
     #[test]
     fn mat_block_lmul_rmul_adjoint() {
         // B = [[2,0],[0,3]], M = [[1,i],[0,1]], M' = [[1,0],[-i,1]]
@@ -708,6 +733,8 @@ mod tests {
         assert_eq!(a.get_mat(0, 0, 1), Complex::ZERO);
     }
 
+    /// The multiplication of one time step leaves the other components
+    /// untouched.
     #[test]
     fn lmul_at_touches_only_the_row() {
         let mut a = mk(2);
@@ -722,6 +749,8 @@ mod tests {
         assert_eq!(a.get_mat(0, 0, 0), Complex::new(9.0, 0.0));
     }
 
+    /// The Matsubara step multiplies the Matsubara component by the Matsubara
+    /// slot of the function.
     #[test]
     fn lmul_cf_at_matsubara_branch() {
         let mut a = mk(1);
@@ -733,9 +762,11 @@ mod tests {
         assert_eq!(a.get_mat(0, 0, 0), Complex::new(2.0, 2.0));
     }
 
+    /// The time-dependent multiplication agrees with the manual block products
+    /// and with the single-time-step variant.
     #[test]
     fn lmul_cf_at_matches_manual_and_timestep() {
-        // grid: 7 x 6 points
+        // nt = 6, ntau = 5
         let c = Contour::new(6, 5, 2, 2, 0.6, 1.0);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let mut h = DenseMat::zeros(2);
@@ -744,10 +775,10 @@ mod tests {
         h.set(0, 1, Complex::new(0.0, 0.2));
         h.set(1, 0, Complex::new(0.0, -0.2));
         from_ham(&mut g, 0.0, &h, 1.0, 0.1);
-        let mut rng = Rng(0xABCD);
+        let mut rng = 0xABCDu64;
         let mut f = TimeFunction::new(6, 2, 2, Complex::ZERO);
         for t in -1..=6 {
-            f.block_mut(t).copy_from_slice(&rng.block(4));
+            f.block_mut(t).copy_from_slice(&rand_block(&mut rng, 4));
         }
         let w = 0.7f64;
         let mut fw = f.clone();
@@ -911,6 +942,7 @@ mod tests {
         assert!(q < 1e-13);
     }
 
+    /// The time-dependent left multiplication of non-square blocks is rejected.
     #[test]
     #[should_panic(expected = "requires square blocks")]
     fn rejects_lmul_cf_rectangular() {
@@ -920,6 +952,8 @@ mod tests {
         g.lmul_cf_at(2, &f, Adjoint::Yes);
     }
 
+    /// The time-dependent right multiplication of non-square blocks is
+    /// rejected.
     #[test]
     #[should_panic(expected = "requires square blocks")]
     fn rejects_rmul_cf_rectangular() {
@@ -933,7 +967,7 @@ mod tests {
     /// multiplies from the left and from the right, other rows untouched.
     #[test]
     fn cf_multiply_normal_mode() {
-        // grid: 51 x 51 points
+        // nt = ntau = 50
         let (nt, ntau, dt, beta) = (50i64, 50i64, 0.01f64, 10.0f64);
         let mut h1 = DenseMat::zeros(2);
         h1.set(0, 0, Complex::new(-0.4, 0.0));

@@ -1,11 +1,13 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/algebra/ops.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : element-wise operations (memcpy/memset/zeros/incr/smul)
 //
-// element-wise loops live once as private slice-level kernels; the
-// per-type methods are one-line delegations.
 
+//!
+//! The element-wise loops live once as private slice-level kernels; the
+//! per-type methods are one-line delegations.
 //!
 //! *Remarks* : *Stored Components*
 //!
@@ -21,9 +23,7 @@ use crate::types::{LessComp, LmixComp, MatComp, RetComp};
 
 use crate::types::MATSUBARA;
 
-// ------------------------------------------------------------------
-// green-level ops
-// ------------------------------------------------------------------
+// --- green-level ops ---
 
 impl ContourGreen {
     /// Copy all components `self <- src` (grids must match).
@@ -83,7 +83,7 @@ impl ContourGreen {
         self.less.smul(a);
     }
 
-    // ---- row-scoped at one time step ----
+    // --- row-scoped at one time step ---
 
     /// Copy the components at `tstp` (`MATSUBARA` = mat) from `src`.
     pub fn memcpy_from_at(&mut self, tstp: i64, src: &ContourGreen) {
@@ -174,7 +174,7 @@ impl ContourGreen {
         check_tstp(self.nt, tstp);
     }
 
-    // ---- test helpers ----
+    // --- test helpers ---
 
     /// Fill the components at `tstp` with `v`.
     #[cfg(test)]
@@ -264,6 +264,8 @@ impl TimeFunction {
     }
 
     /// Fill every element (including the Matsubara slot).
+    ///
+    /// `v` is the fill value.
     pub fn memset(&mut self, v: Complex) {
         self.raw_mut().fill(v);
     }
@@ -288,9 +290,7 @@ impl TimeFunction {
     }
 }
 
-// ------------------------------------------------------------------
-// component ops
-// ------------------------------------------------------------------
+// --- component ops ---
 
 impl MatComp {
     /// Whole-component copy `self <- src`.
@@ -303,6 +303,8 @@ impl MatComp {
     }
 
     /// Whole-component fill.
+    ///
+    /// `v` is the fill value.
     pub fn memset(&mut self, v: Complex) {
         self.raw_mut().fill(v);
     }
@@ -366,6 +368,8 @@ impl RetComp {
     }
 
     /// Whole-component fill.
+    ///
+    /// `v` is the fill value.
     pub fn memset(&mut self, v: Complex) {
         self.raw_mut().fill(v);
     }
@@ -410,6 +414,8 @@ impl LmixComp {
     }
 
     /// Whole-component fill.
+    ///
+    /// `v` is the fill value.
     pub fn memset(&mut self, v: Complex) {
         self.raw_mut().fill(v);
     }
@@ -454,6 +460,8 @@ impl LessComp {
     }
 
     /// Whole-component fill.
+    ///
+    /// `v` is the fill value.
     pub fn memset(&mut self, v: Complex) {
         self.raw_mut().fill(v);
     }
@@ -487,11 +495,9 @@ impl LessComp {
     }
 }
 
-// ------------------------------------------------------------------
-// the algebra at one time step, shared by the contour and the
-// pseudo-particle objects: both pass their four components
-// (mat, ret, lmix, less) as a tuple
-// ------------------------------------------------------------------
+// --- algebra at one time step, shared by the contour and pseudo-particle ---
+
+// Both pass their four components (mat, ret, lmix, less) as a tuple.
 
 /// Range check of a real-time step shared by the step operations.
 #[inline]
@@ -587,9 +593,7 @@ pub(crate) fn incr_scaled_at(
     }
 }
 
-// ------------------------------------------------------------------
-// slice-level kernels (each loop written once)
-// ------------------------------------------------------------------
+// --- slice-level kernels (each loop written once) ---
 
 /// `dst <- src` with a length check.
 fn slice_memcpy(dst: &mut [Complex], src: &[Complex]) {
@@ -629,27 +633,10 @@ mod tests {
 
     use crate::algebra::{add, smul_c};
     use crate::equilibrium::from_ham;
+    use crate::math::rand_block;
     use crate::storage::timestep_at;
 
-    struct Rng(u64);
-
-    impl Rng {
-        fn next_f64(&mut self) -> f64 {
-            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^= z >> 31;
-            ((z >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
-        }
-
-        fn block(&mut self, nel: usize) -> Vec<Complex> {
-            (0..nel)
-                .map(|_| Complex::new(self.next_f64(), self.next_f64()))
-                .collect()
-        }
-    }
-
+    /// An empty Green's function with `ntau = 2` and 2 x 2 blocks.
     fn mk(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
@@ -660,6 +647,7 @@ mod tests {
         a.iter().zip(b).map(|(x, y)| (*x - *y).abs()).sum()
     }
 
+    /// Set a few distinct elements of the four components.
     fn fill(g: &mut ContourGreen) {
         for n in 0..=2 {
             g.set_mat(n, 0, 0, Complex::new(n as f64, 1.0));
@@ -674,24 +662,29 @@ mod tests {
     /// independent of the fill content.
     fn filled(nt: usize) -> ContourGreen {
         let mut g = mk(nt);
-        let mut rng = Rng(0x5EED);
+        let mut rng = 0x5EEDu64;
         for q in 0..=(g.ntau as i64) {
-            g.mat_raw_block_mut(q).copy_from_slice(&rng.block(4));
+            g.mat_raw_block_mut(q)
+                .copy_from_slice(&rand_block(&mut rng, 4));
         }
         for i in 0..=(nt as i64) {
             for j in 0..=i {
-                g.ret_raw_block_mut(i, j).copy_from_slice(&rng.block(4));
+                g.ret_raw_block_mut(i, j)
+                    .copy_from_slice(&rand_block(&mut rng, 4));
             }
             for q in 0..=(g.ntau as i64) {
-                g.lmix_raw_block_mut(i, q).copy_from_slice(&rng.block(4));
+                g.lmix_raw_block_mut(i, q)
+                    .copy_from_slice(&rand_block(&mut rng, 4));
             }
             for j in i..=(nt as i64) {
-                g.less_raw_block_mut(i, j).copy_from_slice(&rng.block(4));
+                g.less_raw_block_mut(i, j)
+                    .copy_from_slice(&rand_block(&mut rng, 4));
             }
         }
         g
     }
 
+    /// Copy, add, scale and zero of the whole object.
     #[test]
     fn green_whole_ops_chain() {
         let mut a = mk(2);
@@ -708,6 +701,7 @@ mod tests {
         assert_eq!(b.get_less(0, 1, 0, 0), Complex::ZERO);
     }
 
+    /// The copy, the scaled accumulation and the scaling of one time step.
     #[test]
     fn green_row_scoped_ops_chain() {
         let mut a = mk(2);
@@ -716,7 +710,7 @@ mod tests {
         b.memcpy_from_at(2, &a);
         assert_eq!(b.get_ret(2, 1, 0, 1), Complex::new(3.0, 0.0));
         assert_eq!(b.get_mat(2, 0, 0), Complex::ZERO); // mat untouched
-                                                       // Matsubara scope
+        // (Matsubara scope)
         let mut c = mk(2);
         c.memcpy_from_at(MATSUBARA, &a);
         assert_eq!(c.get_mat(1, 0, 0), Complex::new(1.0, 1.0));
@@ -730,6 +724,7 @@ mod tests {
         assert_eq!(d.get_ret(2, 1, 0, 1), Complex::new(3.0, 0.0));
     }
 
+    /// Copy, add, scale and zero of a single-time function.
     #[test]
     fn time_function_whole_ops_chain() {
         let mut cf = TimeFunction::new(2, 1, 1, Complex::ZERO);
@@ -746,17 +741,20 @@ mod tests {
         assert_eq!(d.get(MATSUBARA, 0, 0), Complex::ZERO);
     }
 
+    /// The Matsubara blocks are hermitized to `(B + B^dagger) / 2`.
     #[test]
     fn mat_force_matsubara_hermitian() {
         let c = Contour::new(4, 5, 2, 2, 0.4, 1.0);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut rng = Rng(0xF00D);
+        let mut rng = 0xF00Du64;
         for m in 0..=5 {
-            g.mat_raw_block_mut(m).copy_from_slice(&rng.block(4));
+            g.mat_raw_block_mut(m)
+                .copy_from_slice(&rand_block(&mut rng, 4));
         }
         for i in 0..=4 {
             for j in 0..=i {
-                g.ret_raw_block_mut(i, j).copy_from_slice(&rng.block(4));
+                g.ret_raw_block_mut(i, j)
+                    .copy_from_slice(&rand_block(&mut rng, 4));
             }
         }
         let gref = g.clone();
@@ -819,6 +817,7 @@ mod tests {
         assert!(parts.equal(&zero));
     }
 
+    /// A whole copy and a per-step copy reproduce the source.
     #[test]
     fn memcpy_full_and_per_step() {
         let g4 = filled(4);
@@ -840,6 +839,7 @@ mod tests {
         }
     }
 
+    /// The hermitization of non-square blocks is rejected.
     #[test]
     #[should_panic(expected = "requires square blocks")]
     fn rejects_non_square_mat() {
@@ -853,7 +853,7 @@ mod tests {
     /// scales its row like the block-wise product.
     #[test]
     fn per_step_ops_match_whole_object() {
-        // grid: 51 x 51 points, two non-commuting Hamiltonians
+        // nt = ntau = 50, two non-commuting Hamiltonians
         let (nt, ntau, dt, beta) = (50i64, 50i64, 0.01f64, 10.0f64);
         let wz = Complex::new(0.5, -0.3);
         let mut h1 = DenseMat::zeros(2);

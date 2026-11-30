@@ -1,10 +1,14 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/algebra/core.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : non-in-place algebra
 //
-// The in-place kernels live in `ops`; these are the owned counterparts
-// (`add`, `sub`, `smul_c` returning new objects) for every type that
-// implements `Algebra`.
+
+//!
+//! The in-place kernels are the methods of the containers; the functions
+//! here are their owned counterparts, returning new objects.
+//!
 
 use crate::complex::Complex;
 use crate::types::{ContourGreen, GreenTimeStep, TimeFunction};
@@ -20,70 +24,112 @@ pub trait Algebra: Clone {
 }
 
 impl Algebra for ContourGreen {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         ContourGreen::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         ContourGreen::smul(self, alpha);
     }
 }
 
 impl Algebra for GreenTimeStep {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         GreenTimeStep::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         GreenTimeStep::smul(self, alpha);
     }
 }
 
 impl Algebra for TimeFunction {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         TimeFunction::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         TimeFunction::smul(self, alpha);
     }
 }
 
 impl Algebra for MatComp {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         MatComp::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         MatComp::smul(self, alpha);
     }
 }
 
 impl Algebra for RetComp {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         RetComp::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         RetComp::smul(self, alpha);
     }
 }
 
 impl Algebra for LmixComp {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         LmixComp::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         LmixComp::smul(self, alpha);
     }
 }
 
 impl Algebra for LessComp {
+    /// Forwards to the inherent `incr_by`.
+    ///
+    /// `other` is the object added.
     fn incr_by(&mut self, other: &Self) {
         LessComp::incr_by(self, other);
     }
 
+    /// Forwards to the inherent `smul`.
+    ///
+    /// `alpha` is the scaling factor.
     fn smul_c(&mut self, alpha: Complex) {
         LessComp::smul(self, alpha);
     }
@@ -127,7 +173,7 @@ mod tests {
         smul_c(a, Complex::new(alpha, 0.0))
     }
 
-    /// Blueprint `algebra_block(seed)` as a row-major 2x2 block.
+    /// A deterministic 2 x 2 block in row-major order, distinct for every seed.
     fn algebra_block(seed: f64) -> [Complex; 4] {
         [
             Complex::new(seed, 1.0),
@@ -137,6 +183,7 @@ mod tests {
         ]
     }
 
+    /// Fill the four components of `g` with distinct blocks.
     fn fill_algebra_green(g: &mut ContourGreen, offset: f64) {
         let (nt, ntau) = (g.nt as i64, g.ntau as i64);
         for q in 0..=ntau {
@@ -173,6 +220,7 @@ mod tests {
         assert!(combined == *m3);
     }
 
+    /// Addition, subtraction and scaling of single-time functions.
     #[test]
     fn time_function_basic_algebra() {
         let (v1, v2, v3) = (
@@ -186,6 +234,7 @@ mod tests {
         basic_algebra_checks(&cf1, &cf2, &cf3);
     }
 
+    /// Addition, subtraction and scaling of Matsubara components.
     #[test]
     fn mat_basic_algebra() {
         let (v1, v2, v3) = (
@@ -199,6 +248,7 @@ mod tests {
         basic_algebra_checks(&m1, &m2, &m3);
     }
 
+    /// Addition, subtraction and scaling of retarded components.
     #[test]
     fn ret_basic_algebra() {
         let (v1, v2, v3) = (
@@ -212,6 +262,7 @@ mod tests {
         basic_algebra_checks(&m1, &m2, &m3);
     }
 
+    /// Addition, subtraction and scaling of mixed components.
     #[test]
     fn lmix_basic_algebra() {
         let (v1, v2, v3) = (
@@ -225,6 +276,7 @@ mod tests {
         basic_algebra_checks(&m1, &m2, &m3);
     }
 
+    /// Addition, subtraction and scaling of lesser components.
     #[test]
     fn less_basic_algebra() {
         let (v1, v2, v3) = (
@@ -238,10 +290,10 @@ mod tests {
         basic_algebra_checks(&m1, &m2, &m3);
     }
 
+    /// Addition, subtraction and scaling of single-time-step objects.
     #[test]
     fn green_timestep_basic_algebra() {
-        // g* variants: whole GreenTimeStep algebra (covers the timestep
-        // component objects)
+        // whole GreenTimeStep algebra (covers the single-time-step components)
         let c = Contour::new(100, 1000, 2, 2, 5.0, 4.0);
         let (v1, v2, v3) = (
             Complex::new(1.0, 0.0),
@@ -254,6 +306,7 @@ mod tests {
         basic_algebra_checks(&m1, &m2, &m3);
     }
 
+    /// Addition, subtraction and scaling of full Green's functions.
     #[test]
     fn green_whole_basic_algebra() {
         let c = Contour::new(200, 1000, 2, 2, 5.0, 4.0);
@@ -268,6 +321,7 @@ mod tests {
         basic_algebra_checks(&m1, &m2, &m3);
     }
 
+    /// The owned algebra returns new objects and leaves the operands untouched.
     #[test]
     fn green_add_sub_scale() {
         let c = Contour::new(2, 2, 1, 1, 1.0, 1.0);
@@ -288,8 +342,8 @@ mod tests {
         assert_eq!(b.get_mat(0, 0, 0), Complex::new(0.0, 1.0));
     }
 
-    /// Non-in-place algebra contracts exercised through the whole-object
-    /// API.
+    /// The owned algebra on a fully populated object, checked against the
+    /// in-place operations, with the operands untouched.
     #[test]
     fn full_component_non_in_place_algebra() {
         let c = Contour::new(3, 4, 2, 2, 1.0, 2.0);
