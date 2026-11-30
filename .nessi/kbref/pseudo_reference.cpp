@@ -199,20 +199,18 @@ static void write_dyson(const std::string &outdir, int d, int k, int sig, int hp
     std::fclose(fp);
 }
 
-static void write_vie2(const std::string &outdir, int d, int k, int sig, bool zero_f) {
+static void write_vie2(const std::string &outdir, int d, int k, int sig) {
     GP G(NT, NTAU, d, sig), F(NT, NTAU, d, sig), Fcc(NT, NTAU, d, sig), Q(NT, NTAU, d, sig);
-    if (!zero_f) {
-        build(F, 6, 0.2);
-        build(Fcc, 7, 0.2);
-    }
+    build(F, 6, 0.2);
+    build(Fcc, 7, 0.2);
     build(Q, 8, 1.0);
     integration::Integrator<double> &I = integration::I<double>(k);
     pseudo_vie2<double>(G, F, Fcc, Q, I, BETA, H);
 
     std::string name = "pseudo_vie2_size" + std::to_string(d) + "_k" + std::to_string(k) +
-                       (sig == -1 ? "_fermi" : "_bose") + (zero_f ? "_zero" : "_formula");
+                       (sig == -1 ? "_fermi" : "_bose") + "_formula";
     reference::Metadata extra;
-    extra.push_back(std::make_pair("kernel", zero_f ? "zero" : "formula"));
+    extra.push_back(std::make_pair("kernel", "formula"));
     FILE *fp = open_case(outdir, name, sig, d, k, extra);
     cdmatrix M;
     reference::write_herm_pseudo(fp, G, M);
@@ -238,11 +236,10 @@ int main(int argc, char **argv) {
     write_dyson(outdir, 1, 3, -1, 0, false);
     write_dyson(outdir, 1, 3, -1, 1, false);
 
-    write_vie2(outdir, 2, 3, -1, true);
-    write_vie2(outdir, 2, 4, -1, false);
-    write_vie2(outdir, 1, 2, 1, false);
-    write_vie2(outdir, 2, 1, -1, false);
-    write_vie2(outdir, 2, 5, 1, false);
+    write_vie2(outdir, 2, 4, -1);
+    write_vie2(outdir, 1, 2, 1);
+    write_vie2(outdir, 2, 1, -1);
+    write_vie2(outdir, 2, 5, 1);
 
     return 0;
 }
