@@ -227,7 +227,10 @@ mod tests {
 
     /// A contour with 2 x 2 blocks, a constant Hamiltonian as a time function
     /// and as a matrix, and a self-energy.
-    fn setup(nt: usize, ntau: usize) -> (Contour, TimeFunction, DenseMat, ContourGreen) {
+    fn contour_hamiltonian_sigma(
+        nt: usize,
+        ntau: usize,
+    ) -> (Contour, TimeFunction, DenseMat, ContourGreen) {
         let (beta, hstep, _mu) = (4.0f64, 0.05, 0.0);
         let c = Contour::new(nt as i64, ntau as i64, 2, 2, hstep * nt as f64, beta);
         let mut h = TimeFunction::new(nt, 2, 2, Complex::ZERO);
@@ -259,7 +262,7 @@ mod tests {
     #[test]
     fn zero_kernel_returns_source() {
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
-        let (c, _h, h0, _sigma) = setup(nt, ntau);
+        let (c, _h, h0, _sigma) = contour_hamiltonian_sigma(nt, ntau);
         let f = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         let fcc = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         // a physical source: the free propagator of the same Hamiltonian
@@ -315,7 +318,7 @@ mod tests {
     #[test]
     fn zero_singular_reduces_to_plain() {
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
-        let (c, _h, h0, sigma) = setup(nt, ntau);
+        let (c, _h, h0, sigma) = contour_hamiltonian_sigma(nt, ntau);
         let mut g0 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         from_ham(&mut g0, 0.0, &h0, beta, hstep);
         let integ = Integrator::new(k);
@@ -403,7 +406,7 @@ mod tests {
     #[test]
     fn vie2_matches_dyson() {
         let (nt, ntau, beta, hstep, mu, k) = (15usize, 100, 4.0f64, 0.05, 0.0, 5i64);
-        let (c, h, _h0, sigma) = setup(nt, ntau);
+        let (c, h, _h0, sigma) = contour_hamiltonian_sigma(nt, ntau);
 
         // dyson reference
         let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -479,7 +482,7 @@ mod tests {
         // wrappers per step (this path passes no cached `f_0 * F^M`
         // blocks, so the reused scratch buffers must not change the numbers)
         let (nt, ntau, beta, hstep, k) = (15usize, 100, 4.0f64, 0.05, 5i64);
-        let (c, _h, h0, sigma) = setup(nt, ntau);
+        let (c, _h, h0, sigma) = contour_hamiltonian_sigma(nt, ntau);
         let mut q = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         from_ham(&mut q, 0.0, &h0, beta, hstep);
         let f = sigma.clone();
