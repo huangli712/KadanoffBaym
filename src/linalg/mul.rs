@@ -281,7 +281,7 @@ mod tests {
     use crate::math::rand_c64_scaled;
 
     /// Deterministic splitmix64 stream of complex values in `[-1, 1)^2`.
-    fn rand_c64() -> impl FnMut() -> Complex {
+    fn complex_stream() -> impl FnMut() -> Complex {
         let mut s = 0x243F6A8885A308D3u64;
         move || rand_c64_scaled(&mut s, 2.0)
     }
@@ -314,7 +314,7 @@ mod tests {
     /// The 2x2 kernel is bit-identical to the generic one.
     #[test]
     fn mul_acc_c2_matches_generic_bitwise() {
-        let mut rc = rand_c64();
+        let mut rc = complex_stream();
         for _ in 0..64 {
             let a: Vec<Complex> = (0..4).map(|_| rc()).collect();
             let b: Vec<Complex> = (0..4).map(|_| rc()).collect();
@@ -330,7 +330,7 @@ mod tests {
     /// The 4x4 kernel is bit-identical to the generic one.
     #[test]
     fn mul_acc_c4_matches_generic_bitwise() {
-        let mut rc = rand_c64();
+        let mut rc = complex_stream();
         for _ in 0..64 {
             let a: Vec<Complex> = (0..16).map(|_| rc()).collect();
             let b: Vec<Complex> = (0..16).map(|_| rc()).collect();

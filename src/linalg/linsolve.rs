@@ -303,7 +303,7 @@ mod tests {
     use super::*;
 
     /// Deterministic, non-hermitian and non-commuting complex block.
-    fn la_block(d: usize, s: i64) -> DenseMat {
+    fn test_block(d: usize, s: i64) -> DenseMat {
         let mut m = DenseMat::zeros(d);
         for i in 1..=d {
             for j in 1..=d {
@@ -316,7 +316,7 @@ mod tests {
     }
 
     /// sum_q M[p][q] X[q] - Q[p], normalized.
-    fn la_res_right(m: &[Vec<DenseMat>], x: &[DenseMat], q: &[DenseMat]) -> f64 {
+    fn right_residual(m: &[Vec<DenseMat>], x: &[DenseMat], q: &[DenseMat]) -> f64 {
         let k = q.len();
         let r: f64 = (0..k)
             .map(|p| {
@@ -333,7 +333,7 @@ mod tests {
     }
 
     /// sum_q X[q] M[p][q] - Q[p], normalized.
-    fn la_res_left(m: &[Vec<DenseMat>], x: &[DenseMat], q: &[DenseMat]) -> f64 {
+    fn left_residual(m: &[Vec<DenseMat>], x: &[DenseMat], q: &[DenseMat]) -> f64 {
         let k = q.len();
         let r: f64 = (0..k)
             .map(|p| {
@@ -350,11 +350,11 @@ mod tests {
     }
 
     /// Diagonally dominant block system with k x k blocks of size d x d.
-    fn la_system(k: usize, d: usize) -> Vec<Vec<DenseMat>> {
+    fn block_system(k: usize, d: usize) -> Vec<Vec<DenseMat>> {
         let mut m: Vec<Vec<DenseMat>> = (0..k)
             .map(|p| {
                 (0..k)
-                    .map(|q| la_block(d, 10 * (p + 1) as i64 + (q + 1) as i64))
+                    .map(|q| test_block(d, 10 * (p + 1) as i64 + (q + 1) as i64))
                     .collect()
             })
             .collect();
@@ -369,9 +369,9 @@ mod tests {
     }
 
     /// Two 2 x 2 blocks of size 2 x 2 with matching right-hand sides.
-    fn la_small_system() -> (Vec<Vec<DenseMat>>, Vec<DenseMat>) {
-        let m = la_system(2, 2);
-        let q: Vec<DenseMat> = (0..2).map(|p| la_block(2, (p + 1) as i64)).collect();
+    fn small_system() -> (Vec<Vec<DenseMat>>, Vec<DenseMat>) {
+        let m = block_system(2, 2);
+        let q: Vec<DenseMat> = (0..2).map(|p| test_block(2, (p + 1) as i64)).collect();
         (m, q)
     }
 
@@ -484,18 +484,18 @@ mod tests {
     fn block_systems_d_1_to_3() {
         for d in 1..=3usize {
             for k in 1..=5usize {
-                let m = la_system(k, d);
+                let m = block_system(k, d);
                 let q: Vec<DenseMat> = (0..k)
-                    .map(|p| la_block(d, 100 + 7 * (p + 1) as i64))
+                    .map(|p| test_block(d, 100 + 7 * (p + 1) as i64))
                     .collect();
                 let xr = solve_right(&m, &q);
-                assert!(la_res_right(&m, &xr, &q) < 1e-12);
+                assert!(right_residual(&m, &xr, &q) < 1e-12);
                 let xl = solve_left(&m, &q);
-                assert!(la_res_left(&m, &xl, &q) < 1e-12);
+                assert!(left_residual(&m, &xl, &q) < 1e-12);
                 // The two actions differ for non-commuting blocks
                 if d > 1 {
-                    assert!(la_res_right(&m, &xl, &q) > 1e-3);
-                    assert!(la_res_left(&m, &xr, &q) > 1e-3);
+                    assert!(right_residual(&m, &xl, &q) > 1e-3);
+                    assert!(left_residual(&m, &xr, &q) > 1e-3);
                 }
             }
         }
@@ -515,8 +515,8 @@ mod tests {
         assert!((xl[0].get(0, 0) - want).abs() < 1e-15);
         // The solution is written into caller-owned solution blocks.
         let (d, k) = (2usize, 3usize);
-        let m = la_system(k, d);
-        let q: Vec<DenseMat> = (0..k).map(|p| la_block(d, 50 + (p + 1) as i64)).collect();
+        let m = block_system(k, d);
+        let q: Vec<DenseMat> = (0..k).map(|p| test_block(d, 50 + (p + 1) as i64)).collect();
         // the solution overwrites whatever the caller-owned blocks held
         let sentinel = Complex::new(7.0, -7.0);
         let mut x: Vec<DenseMat> = (0..k)
@@ -524,13 +524,13 @@ mod tests {
             .collect();
         let mut ws = BlockSolver::new(k, d);
         solve_block_right(&mut x, &m, &q, &mut ws);
-        assert!(la_res_right(&m, &x, &q) < 1e-12);
+        assert!(right_residual(&m, &x, &q) < 1e-12);
         // Several right-hand side columns (d x m blocks, m = 2d)
         let q3: Vec<DenseMat> = (0..k)
             .map(|p| {
                 let mut wide = DenseMat::zeros_shape(d, 2 * d);
-                let b1 = la_block(d, 70 + (p + 1) as i64);
-                let b2 = la_block(d, 80 + (p + 1) as i64);
+                let b1 = test_block(d, 70 + (p + 1) as i64);
+                let b2 = test_block(d, 80 + (p + 1) as i64);
                 for i in 0..d {
                     for j in 0..d {
                         wide.set(i, j, b1.get(i, j));
@@ -542,14 +542,14 @@ mod tests {
             .collect();
         let x3 = solve_right(&m, &q3);
         assert_eq!((x3[0].nrows(), x3[0].ncols()), (d, 2 * d));
-        assert!(la_res_right(&m, &x3, &q3) < 1e-12);
+        assert!(right_residual(&m, &x3, &q3) < 1e-12);
     }
 
     /// A row of `M` with too few blocks.
     #[test]
     #[should_panic(expected = "M must have 2 x 2 blocks")]
     fn rejects_ragged_matrix() {
-        let (m, q) = la_small_system();
+        let (m, q) = small_system();
         let ragged = vec![vec![m[0][0].clone()], m[1].clone()];
         let _ = solve_right(&ragged, &q);
     }
@@ -558,7 +558,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "Q must have 2 blocks")]
     fn rejects_rhs_count_mismatch() {
-        let (m, q) = la_small_system();
+        let (m, q) = small_system();
         let mut x = vec![DenseMat::zeros(2); 2];
         let mut ws = BlockSolver::new(2, 2);
         solve_block_right(&mut x, &m, &q[..1], &mut ws);
@@ -568,7 +568,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "wrong size of Q[1]")]
     fn rejects_wrong_rhs_block_size() {
-        let (m, q) = la_small_system();
+        let (m, q) = small_system();
         let bad_q = vec![q[0].clone(), DenseMat::zeros_shape(3, 2)];
         let _ = solve_right(&m, &bad_q);
     }
@@ -577,7 +577,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "M[0][1] must be 2 x 2")]
     fn rejects_wrong_matrix_block_size() {
-        let (mut m, q) = la_small_system();
+        let (mut m, q) = small_system();
         m[0][1] = DenseMat::zeros_shape(3, 3);
         let _ = solve_right(&m, &q);
     }
@@ -586,7 +586,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "M[0][1] must be 2 x 2")]
     fn rejects_wrong_matrix_block_size_left() {
-        let (mut m, q) = la_small_system();
+        let (mut m, q) = small_system();
         m[0][1] = DenseMat::zeros_shape(3, 3);
         let _ = solve_left(&m, &q);
     }
@@ -595,7 +595,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "singular matrix")]
     fn rejects_singular_blocks() {
-        let (_, q) = la_small_system();
+        let (_, q) = small_system();
         let ones = all_ones_system();
         let _ = solve_right(&ones, &q);
     }
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "singular matrix")]
     fn rejects_singular_blocks_left() {
-        let (_, q) = la_small_system();
+        let (_, q) = small_system();
         let ones = all_ones_system();
         let _ = solve_left(&ones, &q);
     }
@@ -613,7 +613,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "matrix is not finite")]
     fn rejects_non_finite_matrix() {
-        let (mut m, q) = la_small_system();
+        let (mut m, q) = small_system();
         m[1][1] = DenseMat::from_vec(2, 2, vec![Complex::new(f64::NAN, 0.0); 4]);
         let _ = solve_right(&m, &q);
     }
@@ -622,7 +622,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "right-hand side is not finite")]
     fn rejects_non_finite_rhs() {
-        let (m, mut q) = la_small_system();
+        let (m, mut q) = small_system();
         q[0] = DenseMat::from_vec(2, 2, vec![Complex::new(f64::INFINITY, 0.0); 4]);
         let _ = solve_left(&m, &q);
     }

@@ -353,7 +353,7 @@ mod tests {
     use super::*;
 
     /// A fixed 2 x 2 complex matrix for the tests.
-    fn m2() -> DenseMat {
+    fn fixed_2x2_matrix() -> DenseMat {
         DenseMat::from_rows(&[
             vec![Complex::new(1.0, 1.0), Complex::new(2.0, 0.0)],
             vec![Complex::new(0.0, -1.0), Complex::new(3.0, 2.0)],
@@ -378,8 +378,8 @@ mod tests {
         assert_eq!(id.trace(), Complex::new(3.0, 0.0));
         let fs = DenseMat::from_slice(1, 2, &[Complex::ONE, Complex::I]);
         assert_eq!(fs.get(0, 1), Complex::I);
-        assert_eq!(m2().size(), 2);
-        assert_eq!(m2().row(0)[1], Complex::new(2.0, 0.0));
+        assert_eq!(fixed_2x2_matrix().size(), 2);
+        assert_eq!(fixed_2x2_matrix().row(0)[1], Complex::new(2.0, 0.0));
         // rectangular shapes
         let r = DenseMat::zeros_shape(2, 3);
         assert_eq!((r.nrows(), r.ncols()), (2, 3));
@@ -421,7 +421,7 @@ mod tests {
     /// Products against hand-computed values and the adjoint product rule.
     #[test]
     fn products_match_hand_computation() {
-        let a = m2();
+        let a = fixed_2x2_matrix();
         let b = DenseMat::from_rows(&[
             vec![Complex::new(0.0, 1.0), Complex::new(1.0, 0.0)],
             vec![Complex::new(2.0, 2.0), Complex::new(-1.0, 0.0)],
@@ -459,7 +459,7 @@ mod tests {
     /// Real scaling, `axpy`, the Frobenius norm and the Hermitian check.
     #[test]
     fn scale_axpy_norm_hermitian() {
-        let mut a = m2();
+        let mut a = fixed_2x2_matrix();
         let b = a.clone();
         a.scale(2.0);
         for i in 0..2 {
@@ -486,8 +486,8 @@ mod tests {
     #[test]
     fn set_from_and_identity_mul() {
         let mut a = DenseMat::zeros(2);
-        a.set_from(&m2());
-        assert_eq!(a, m2());
+        a.set_from(&fixed_2x2_matrix());
+        assert_eq!(a, fixed_2x2_matrix());
         let id = DenseMat::identity(2);
         assert_eq!(id.mat_mul(&a), a);
         assert_eq!(a.mat_mul(&id), a);
