@@ -1,13 +1,15 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/fourier/mat.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Matsubara Fourier transforms and the correction tables
 //
 
 //!
 //! *Remarks* : *Matsubara Seed*
 //!
-//! The frequency-domain seed solver lives in `base::seed`; this module
-//! provides the Matsubara transforms and the correction tables it uses.
+//! The frequency-domain seed solver uses the Matsubara transforms and the
+//! correction tables provided here.
 //!
 //! ```math
 //! \begin{equation}
@@ -28,10 +30,10 @@
 //! \end{equation}
 //! ```
 //!
-//! where ``c_0(\tau) = -q_{\infty}/2`` for fermions, and ``c_0(\tau) =
-//! q_{\infty}(\tau/\beta - 1/2)`` for bosons. The frequency sum includes
-//! `2pcf + 1` copies of the basic frequency window (oversampling). For
-//! the bosonic zero frequency the tail term is skipped.
+//! where ``c_0(\tau) = -q_{\infty}/2`` for fermions, and
+//! ``c_0(\tau) = q_{\infty}(\tau/\beta - 1/2)`` for bosons. The frequency sum
+//! includes `2pcf + 1` copies of the basic frequency window (oversampling).
+//! For the bosonic zero frequency the tail term is skipped.
 //!
 //! This is not a public Fourier solver. It is the preconditioner used by
 //! the fixpoint and conjugate gradient Matsubara solvers.
@@ -52,13 +54,21 @@ use crate::fourier::{dft_coefficients_cubic, dft_coefficients_linear};
 /// (mathematically `2 pi`-periodic in `m`, so the `2pcf+1` oversampling
 /// windows share the `n` basic entries).
 pub(crate) struct MatsubaraTables {
+    /// Number of imaginary time intervals `n`.
     pub(crate) n: i64,
+
+    /// Particle statistics.
     sign: Sign,
+
+    /// Order of the boundary correction (0, 1, or 3).
     order: i64,
+
+    /// The twiddle factors, the `2n` phases `exp(i pi k / n)`.
     pub(crate) tw: Vec<Complex>,
 }
 
 impl MatsubaraTables {
+    /// Constructor: the twiddle factors are `exp(i pi k / n)` for `k = 0..2n`.
     pub(crate) fn new(n: i64, sign: Sign, order: i64) -> MatsubaraTables {
         let tw: Vec<Complex> = (0..2 * n)
             .map(|k| Complex::from_polar(1.0, k as f64 * PI / n as f64))
@@ -75,7 +85,7 @@ impl MatsubaraTables {
         correction_of(self.order, arg)
     }
 
-    /// Table-driven [`matsubara_dft`] into a reused buffer (the phases
+    /// Table-driven `matsubara_dft` into a reused buffer (the phases
     /// are reduced to the basic `2n`-periodic twiddle table).
     pub(crate) fn dft_into(&self, a: &MatComp, out: &mut Vec<Vec<Complex>>) {
         let n = self.n;
@@ -128,6 +138,8 @@ pub(crate) type Corr = (f64, [Complex; 4], usize);
 
 /// Matsubara frequency `omega_m = pi (2 m + delta) / beta`; negative
 /// indices are allowed.
+///
+/// `sign` is the statistics (`Sign::Fermi` or `Sign::Bose`).
 pub fn get_omega(m: i64, beta: f64, sign: Sign) -> f64 {
     assert!(beta > 0.0, "beta must be positive");
     let one = if sign == Sign::Fermi { 1 } else { 0 };
@@ -165,14 +177,17 @@ pub(crate) fn first_order_tail(
     }
 }
 
-/// Raw discrete Fourier transform (without the factor `delta_tau`) of a
-/// Matsubara function, ``\\sum^{N}_{r=0} e^{i\\pi(2m+1)r/N} A(\\tau_r)`` for
-/// fermions, or ``\\sum^{N}_{r=0} e^{2i\\pi m r/N} A(\\tau_r)`` for bosons,
-/// where ``m = 0, \\cdots, N`` and ``N = ntau - 1`` is the number of
-/// imaginary time intervals. The result has `N + 1` blocks.
+/// Raw discrete Fourier transform (without the imaginary time step
+/// ``d\\tau``) of a Matsubara function,
+/// ``\\sum^{N}_{r=0} e^{i\\pi(2m+1)r/N} A(\\tau_r)`` for fermions, or
+/// ``\\sum^{N}_{r=0} e^{2i\\pi m r/N} A(\\tau_r)`` for bosons, where
+/// ``m = 0, \\cdots, N`` and ``N = ntau`` is the number of imaginary time
+/// intervals. The result has `N + 1` blocks.
 ///
 /// The element `m` of the result is the transform for the frequency index
 /// `m`.
+///
+/// `sign` is the statistics (`Sign::Fermi` or `Sign::Bose`).
 pub fn matsubara_dft(a: &MatComp, sign: Sign) -> Vec<Vec<Complex>> {
     let n = a.ntau as i64;
     let one = if sign == Sign::Fermi { 1 } else { 0 };
@@ -196,6 +211,8 @@ pub fn matsubara_dft(a: &MatComp, sign: Sign) -> Vec<Vec<Complex>> {
 /// to `int_0^beta dtau e^{i omega_m tau} A(tau)`. The raw transform
 /// `mdft` is periodically mapped. `order` is the order of the boundary
 /// correction (0, 1, 3).
+///
+/// `sign` is the statistics (`Sign::Fermi` or `Sign::Bose`).
 pub fn matsubara_ft_direct(
     m: i64,
     a: &MatComp,
@@ -244,7 +261,10 @@ pub fn matsubara_ft_direct(
 }
 
 /// Corrected Fourier transform `int_0^beta dtau e^{i omega_m tau} G(tau)`
-/// for any integer `m`. `raw_dft` is the result of [`matsubara_dft`].
+/// for any integer `m`. `raw_dft` is the result of `matsubara_dft`.
+///
+/// `g` is the Matsubara function, `sign` the statistics (`Sign::Fermi` or
+/// `Sign::Bose`) and `order` the order of the boundary correction.
 pub fn matsubara_ft(
     m: i64,
     g: &MatComp,
@@ -271,6 +291,7 @@ pub fn matsubara_ft(
     matsubara_ft_direct(m, g, raw_dft, sign, beta, order)
 }
 
+/// The boundary correction of the given order at the reduced angle `arg`.
 fn correction_of(order: i64, arg: f64) -> Corr {
     match order {
         0 => (1.0, [Complex::ZERO; 4], 0),
@@ -288,7 +309,7 @@ fn correction_of(order: i64, arg: f64) -> Corr {
 
 /// The corrected Fourier transform of one frequency index `m1` in the
 /// basic window, evaluated from the raw transform `mdft` with a
-/// precomputed correction (the shared core of [`matsubara_ft_direct`]
+/// precomputed correction (the shared core of `matsubara_ft_direct`
 /// and the solver memo tables). `arg` is the reduced phase of the
 /// frequency.
 fn ft_core_into(
@@ -332,11 +353,7 @@ mod tests {
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
     /// U = [[1, i], [i, 1]] / sqrt(2)
@@ -350,8 +367,8 @@ mod tests {
     }
 
     /// Matsubara function of a single level with the energy `eps` (fermions
-    /// or bosons), whose Fourier coefficients are `G(i omega_m) =
-    /// 1 / (i omega_m - eps)`.
+    /// or bosons), whose Fourier coefficients are
+    /// `G(i omega_m) = 1 / (i omega_m - eps)`.
     fn single_pole(eps: f64, n: i64, beta: f64, sign: Sign) -> MatComp {
         let mut g = MatComp::new(n as usize, 1, 1, Complex::ZERO);
         let z = if sign == Sign::Fermi {
@@ -383,6 +400,8 @@ mod tests {
         g
     }
 
+    /// The error of the corrected transform of a single pole at a few
+    /// frequencies.
     fn pole_transform_error(g: &MatComp, eps: f64, beta: f64, sign: Sign, order: i64) -> f64 {
         let raw = matsubara_dft(g, sign);
         let mut err = 0.0f64;
@@ -395,6 +414,7 @@ mod tests {
         err
     }
 
+    /// The Matsubara frequencies of fermions and bosons.
     #[test]
     fn matsubara_frequencies_fermi_and_bose() {
         // fermions: (2 m + 1) pi / beta; bosons: 2 m pi / beta
@@ -406,6 +426,7 @@ mod tests {
         assert!((get_omega(-3, 2.0, Sign::Bose) + 3.0 * PI).abs() < 1e-14);
     }
 
+    /// The corrected transform of a free exponential matches the closed form.
     #[test]
     fn corrected_ft_of_free_exponential() {
         // G(i omega_m) = 1 / (i omega_m - eps)
@@ -422,6 +443,8 @@ mod tests {
         }
     }
 
+    /// The corrected transforms of a single pole improve with the correction
+    /// order.
     #[test]
     fn corrected_transform_poles_and_matrix() {
         let (beta, eps) = (2.0f64, 0.7);
@@ -466,6 +489,7 @@ mod tests {
         }
     }
 
+    /// The tabulated transforms match the one-shot transforms.
     #[test]
     fn tables_match_one_shot_transforms() {
         let (beta, n) = (4.0f64, 16i64);
@@ -499,6 +523,7 @@ mod tests {
         }
     }
 
+    /// The first-order tail correction of fermions and bosons.
     #[test]
     fn first_order_tail_fermi_and_bose() {
         let n = 16usize;
@@ -557,6 +582,7 @@ mod tests {
         }
     }
 
+    /// The raw discrete Fourier transform matches the direct sum.
     #[test]
     fn raw_dft_matches_direct_sum() {
         let (beta, eps) = (4.0f64, 0.3);
@@ -573,6 +599,7 @@ mod tests {
         }
     }
 
+    /// The raw transform of a delta peak is flat, also for matrix data.
     #[test]
     fn raw_dft_delta_and_matrix() {
         // a delta at tau = 0 transforms to all ones (boson)
@@ -607,12 +634,14 @@ mod tests {
         }
     }
 
+    /// A zero inverse temperature is rejected by the Matsubara frequency.
     #[test]
     #[should_panic(expected = "beta must be positive")]
     fn rejects_get_omega_zero_beta() {
         let _ = get_omega(1, 0.0, Sign::Fermi);
     }
 
+    /// Tail coefficients of a size different from the data are rejected.
     #[test]
     #[should_panic(expected = "coeff must match the block shape")]
     fn rejects_tail_coeff_size_mismatch() {
@@ -620,6 +649,7 @@ mod tests {
         first_order_tail(&mut dm, &[Complex::ONE], 2.0, Sign::Fermi);
     }
 
+    /// A negative inverse temperature is rejected by the tail correction.
     #[test]
     #[should_panic(expected = "beta must be positive")]
     fn rejects_tail_negative_beta() {
@@ -627,6 +657,7 @@ mod tests {
         first_order_tail(&mut dm, &[Complex::ONE], -1.0, Sign::Fermi);
     }
 
+    /// A correction order of 2 is rejected.
     #[test]
     #[should_panic(expected = "order must be 0, 1, or 3, got 2")]
     fn rejects_ft_order_two() {
@@ -635,6 +666,7 @@ mod tests {
         let _ = matsubara_ft(0, &g, &d, Sign::Fermi, 2.0, 2);
     }
 
+    /// A negative inverse temperature is rejected by the transform.
     #[test]
     #[should_panic(expected = "beta must be positive")]
     fn rejects_ft_negative_beta() {
@@ -643,6 +675,7 @@ mod tests {
         let _ = matsubara_ft(0, &g, &d, Sign::Fermi, -2.0, 3);
     }
 
+    /// A raw transform of the wrong length is rejected.
     #[test]
     #[should_panic(expected = "raw_dft must have")]
     fn rejects_ft_raw_len_mismatch() {

@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/fourier/mod.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Fourier transforms
+//
 
 mod adaptive;
 mod convert;

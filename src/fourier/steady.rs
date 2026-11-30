@@ -1,23 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/fourier/steady.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Fourier transforms of the steady-state functions
 //
-// The Fourier convention is
-//     G(w) = integral dt e^{+i w t} G(t),
-//     G(t) = integral dw/(2 pi) e^{-i w t} G(w).
-// The bare transforms `fft_to_freq_array` (BACKWARD, positive exponent) and
-// `fft_to_time_array` (FORWARD, negative exponent) are unnormalized. The
-// physical integral transforms multiply by `h` or `dw/(2 pi)` and
-// apply the trapezoidal or the cubically corrected end corrections.
 
 //!
 //! *Remarks* : *Steady-State Green's Functions*
 //!
 //! In a nonequilibrium steady state the Green's functions depend on the
 //! relative time only, ``G(t, t') = G(t - t')``. The retarded and lesser
-//! components are stored on the periodic grid of `Nft` points (see *Remarks* :
-//! *Steady-State Grid*), both in the time and in the frequency domain. The Fourier
-//! convention is
+//! components are stored on the periodic grid of `Nft` points, both in the time
+//! and in the frequency domain. The Fourier convention is
 //!
 //! ```math
 //! \begin{equation}
@@ -115,6 +109,8 @@ pub(crate) fn fft_to_time_array(a: &mut SteadyFunction) {
 /// the cubic end corrections), the lesser component over all times
 /// (the cubic method only multiplies by the correction factor). The
 /// Nyquist mode is set to zero.
+///
+/// `g` is the steady-state Green's function.
 pub fn integral_transform_to_freq(g: &mut SteadyGreen, method: FftIntegralMethod) {
     check_steady_method(method);
     let grid = g.grid;
@@ -194,6 +190,9 @@ pub fn integral_transform_to_freq(g: &mut SteadyGreen, method: FftIntegralMethod
 /// components. The retarded component is reconstructed from its
 /// anti-hermitian (spectral) part and kept at `t >= 0`, and
 /// `G^<(-t) = -G^<(t)^dagger` is imposed.
+///
+/// `g` is the steady-state Green's function and `method` the end correction of
+/// the Fourier integral.
 pub fn integral_transform_to_time(g: &mut SteadyGreen, method: FftIntegralMethod) {
     check_steady_method(method);
     let grid = g.grid;
@@ -282,13 +281,11 @@ mod tests {
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
+    /// A forward followed by a backward bare transform restores the data up to
+    /// the normalization.
     #[test]
     fn steady_fft_round_trip() {
         // round trip of the bare transforms, unnormalized (1/nft)
@@ -319,6 +316,8 @@ mod tests {
         }
     }
 
+    /// The steady-state integral transforms converge to the analytic result
+    /// with the grid step.
     #[test]
     fn steady_transforms_analytic() {
         for &method in &[FftIntegralMethod::Trapez, FftIntegralMethod::Cubic] {
@@ -363,6 +362,8 @@ mod tests {
         }
     }
 
+    /// The physical integral transforms round-trip the retarded and lesser
+    /// components.
     #[test]
     fn steady_transforms_physical_round_trip() {
         for &method in &[FftIntegralMethod::Trapez, FftIntegralMethod::Cubic] {
@@ -431,22 +432,25 @@ mod tests {
                     assert!((b[q] + a[(q % 2) * 2 + q / 2].conj()).abs() < 1e-10);
                 }
             }
-            assert!(g
-                .les
-                .block(FftDomain::Time, nft / 2)
-                .iter()
-                .all(|z| *z == Complex::ZERO));
+            assert!(
+                g.les
+                    .block(FftDomain::Time, nft / 2)
+                    .iter()
+                    .all(|z| *z == Complex::ZERO)
+            );
             // retarded at negative times is zero
             for n in (nft / 2)..nft {
-                assert!(g
-                    .ret
-                    .block(FftDomain::Time, n)
-                    .iter()
-                    .all(|z| *z == Complex::ZERO));
+                assert!(
+                    g.ret
+                        .block(FftDomain::Time, n)
+                        .iter()
+                        .all(|z| *z == Complex::ZERO)
+                );
             }
         }
     }
 
+    /// The adaptive integration method is rejected by the frequency transform.
     #[test]
     #[should_panic(expected = "only FftIntegralMethod::Trapez")]
     fn rejects_adaptive_to_freq() {
@@ -454,6 +458,7 @@ mod tests {
         integral_transform_to_freq(&mut g, FftIntegralMethod::Adaptive);
     }
 
+    /// The adaptive integration method is rejected by the time transform.
     #[test]
     #[should_panic(expected = "only FftIntegralMethod::Trapez")]
     fn rejects_adaptive_to_time() {
