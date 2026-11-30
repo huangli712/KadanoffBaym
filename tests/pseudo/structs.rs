@@ -8,9 +8,11 @@ use kadanoffbaym::types::PseudoGreen;
 use kadanoffbaym::observables::{pseudo_density, pseudo_density_matrix};
 use kadanoffbaym::variants::pseudo_timestep;
 
-use super::util::{c, panics, rand_c64_scaled};
+use super::tutil::panics_with;
+use kadanoffbaym::math::rand_c64_scaled;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, GreenTimeStep, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // helpers
@@ -41,7 +43,7 @@ fn fill_pseudo(g: &mut PseudoGreen, state: &mut u64) {
     }
 }
 
-fn make_contour() -> Contour {
+fn pseudo_structs_contour() -> Contour {
     // the reference Cn(nt=6 points, ntau=7 points, 2, 2, 0.5, 2.0)
     Contour::new(5, 6, 2, 2, 0.5, 2.0)
 }
@@ -106,7 +108,7 @@ fn pseudo_equals(a: &PseudoGreen, b: &PseudoGreen) -> bool {
 
 #[test]
 fn pseudo_greater_convention() {
-    let cc = make_contour();
+    let cc = pseudo_structs_contour();
     let mut state = 42u64;
     let mut g = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     fill_pseudo(&mut g, &mut state);
@@ -129,28 +131,6 @@ fn pseudo_greater_convention() {
             }
         }
     }
-    // the standard Green keeps gtr = less + ret
-    let mut f = ContourGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-    for i in 0..=5i64 {
-        for j in 0..=i {
-            let v = rand_c64_scaled(&mut state, 4.0);
-            f.ret.raw_block_at_mut(i, j).fill(v);
-        }
-        for j in i..=5 {
-            let v = rand_c64_scaled(&mut state, 4.0);
-            f.less.raw_block_at_mut(i, j).fill(v);
-        }
-    }
-    for i in 0..=5i64 {
-        for j in 0..=i {
-            let gt = f.gtr_block(i, j);
-            let r = f.ret_block(i, j);
-            let l = f.less_block(i, j);
-            for q in 0..4 {
-                assert_eq!(gt.raw()[q], r.raw()[q] + l.raw()[q]);
-            }
-        }
-    }
     // the time step object shares the same convention
     let x = pseudo_timestep(&g, 2);
     assert_eq!(x.ret.raw_block_at(2, 2), gc.ret.raw_block_at(2, 2));
@@ -158,7 +138,7 @@ fn pseudo_greater_convention() {
 
 #[test]
 fn pseudo_traits() {
-    let cc = make_contour();
+    let cc = pseudo_structs_contour();
     let mut state = 1u64;
     let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     fill_pseudo(&mut a, &mut state);
@@ -174,8 +154,13 @@ fn pseudo_traits() {
     assert!(a.distance_at(&y, 1) > 0.0);
     // memset and zeros
     let mut z = a.clone();
-    z.memset_step(1, c(0.0, 1.0));
-    assert!(z.ret.raw_block_at(1, 0).iter().all(|q| *q == c(0.0, 1.0)));
+    z.memset_step(1, Complex::new(0.0, 1.0));
+    assert!(
+        z.ret
+            .raw_block_at(1, 0)
+            .iter()
+            .all(|q| *q == Complex::new(0.0, 1.0))
+    );
     assert_eq!(z.distance_at(&a, 2), 0.0);
     assert_eq!(z.distance_at(&a, 0), 0.0);
     z.zeros_all();
@@ -183,17 +168,19 @@ fn pseudo_traits() {
     assert!(z.ret.raw().iter().all(|q| *q == Complex::ZERO));
     // incr: A + 2B, blockwise
     let mut s = a.clone();
-    s.incr(&b, c(2.0, 0.0));
+    s.incr(&b, Complex::new(2.0, 0.0));
     for t in 0..=5i64 {
         for j in 0..=t {
             for q in 0..4 {
                 assert_eq!(
                     s.ret.raw_block_at(t, j)[q],
-                    a.ret.raw_block_at(t, j)[q] + c(2.0, 0.0) * b.ret.raw_block_at(t, j)[q]
+                    a.ret.raw_block_at(t, j)[q]
+                        + Complex::new(2.0, 0.0) * b.ret.raw_block_at(t, j)[q]
                 );
                 assert_eq!(
                     s.less.raw_block_at(j, t)[q],
-                    a.less.raw_block_at(j, t)[q] + c(2.0, 0.0) * b.less.raw_block_at(j, t)[q]
+                    a.less.raw_block_at(j, t)[q]
+                        + Complex::new(2.0, 0.0) * b.less.raw_block_at(j, t)[q]
                 );
             }
         }
@@ -201,7 +188,8 @@ fn pseudo_traits() {
             for q in 0..4 {
                 assert_eq!(
                     s.lmix.raw_block_at(t, m)[q],
-                    a.lmix.raw_block_at(t, m)[q] + c(2.0, 0.0) * b.lmix.raw_block_at(t, m)[q]
+                    a.lmix.raw_block_at(t, m)[q]
+                        + Complex::new(2.0, 0.0) * b.lmix.raw_block_at(t, m)[q]
                 );
             }
         }
@@ -209,32 +197,35 @@ fn pseudo_traits() {
     for q in 0..4 {
         assert_eq!(
             s.mat.block(3)[q],
-            a.mat.block(3)[q] + c(2.0, 0.0) * b.mat.block(3)[q]
+            a.mat.block(3)[q] + Complex::new(2.0, 0.0) * b.mat.block(3)[q]
         );
     }
     // smul
     let mut s2 = a.clone();
-    s2.smul(c(0.0, 0.5));
+    s2.smul(Complex::new(0.0, 0.5));
     for q in 0..4 {
         assert_eq!(
             s2.ret.raw_block_at(4, 2)[q],
-            c(0.0, 0.5) * a.ret.raw_block_at(4, 2)[q]
+            Complex::new(0.0, 0.5) * a.ret.raw_block_at(4, 2)[q]
         );
         assert_eq!(
             s2.less.raw_block_at(1, 5)[q],
-            c(0.0, 0.5) * a.less.raw_block_at(1, 5)[q]
+            Complex::new(0.0, 0.5) * a.less.raw_block_at(1, 5)[q]
         );
         assert_eq!(
             s2.lmix.raw_block_at(3, 6)[q],
-            c(0.0, 0.5) * a.lmix.raw_block_at(3, 6)[q]
+            Complex::new(0.0, 0.5) * a.lmix.raw_block_at(3, 6)[q]
         );
-        assert_eq!(s2.mat.block(1)[q], c(0.0, 0.5) * a.mat.block(1)[q]);
+        assert_eq!(
+            s2.mat.block(1)[q],
+            Complex::new(0.0, 0.5) * a.mat.block(1)[q]
+        );
     }
 }
 
 #[test]
 fn pseudo_multiplication_by_cf() {
-    let cc = make_contour();
+    let cc = pseudo_structs_contour();
     let mut state = 3u64;
     let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     fill_pseudo(&mut a, &mut state);
@@ -301,7 +292,7 @@ fn pseudo_multiplication_by_cf() {
 
 #[test]
 fn pseudo_density_matrix_branches() {
-    let cc = make_contour();
+    let cc = pseudo_structs_contour();
     for sign in [Sign::Fermi, Sign::Bose] {
         let mut state = 11u64;
         let mut g = PseudoGreen::new(&cc, sign, Complex::ZERO);
@@ -312,7 +303,7 @@ fn pseudo_density_matrix_branches() {
             assert_eq!(*rq, -*gq);
         }
         // rho = i xi G^<(t, t) at real time
-        let xi = c(0.0, sign.as_i64() as f64);
+        let xi = Complex::new(0.0, sign.as_i64() as f64);
         for n in 0..=5i64 {
             let rho = pseudo_density_matrix(&g, n);
             for (rq, gq) in rho.iter().zip(g.less.raw_block_at(n, n).iter()) {
@@ -332,9 +323,18 @@ fn pseudo_density_matrix_branches() {
             assert_eq!(rho0s[q], rho0[q]);
         }
         // out-of-range and mismatched step object
-        assert!(panics(|| pseudo_density_matrix(&g, 6)));
-        assert!(panics(|| pseudo_density_matrix(&g, -2)));
+        assert!(panics_with(
+            || pseudo_density_matrix(&g, 6),
+            "pseudo_density_matrix: tstp"
+        ));
+        assert!(panics_with(
+            || pseudo_density_matrix(&g, -2),
+            "pseudo_density_matrix: tstp"
+        ));
         let x2 = pseudo_timestep(&g, 2);
-        assert!(panics(|| pseudo_density_matrix_step(&x2, 3)));
+        assert!(panics_with(
+            || pseudo_density_matrix_step(&x2, 3),
+            "the time step object carries tstp"
+        ));
     }
 }

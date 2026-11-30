@@ -12,20 +12,25 @@
 // * steady-state initialization is covered with `SteadyGreen`.
 
 use std::f64::consts::PI;
+use std::fs::{read_to_string, write};
 
 use std::ptr::eq;
 
 use kadanoffbaym::types::{MovingGreen, MovingTimeFunction, SteadyGreen, SteadyGrid};
 
-use kadanoffbaym::io::{moving_green_from_str, moving_time_function_from_str};
+use kadanoffbaym::io::{
+    moving_green_from_str, moving_time_function_from_str, read_moving_green,
+    read_moving_time_function, write_moving_green, write_moving_time_function,
+};
 use kadanoffbaym::variants::{
     copy_timestep, forward, init_from_function, init_from_green, init_from_green_herm,
     init_from_steady,
 };
 
-use super::util::{c, panics};
+use super::tutil::{panics_with, tmpdir};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // helpers
@@ -34,7 +39,7 @@ use super::util::prelude::*;
 /// Full Green's function with a unique code in every independent
 /// block . `nt_points` is the reference point
 /// count.
-fn full_green(nt_points: i64, d: usize, sign: Sign) -> ContourGreen {
+fn coded_green(nt_points: i64, d: usize, sign: Sign) -> ContourGreen {
     let cont = Contour::new(
         nt_points - 1,
         4,
@@ -48,7 +53,7 @@ fn full_green(nt_points: i64, d: usize, sign: Sign) -> ContourGreen {
         for m in 1..=n {
             for a in 1..=d {
                 for b in 1..=d {
-                    f.ret.raw_block_at_mut(n - 1, m - 1)[(a - 1) * d + (b - 1)] = c(
+                    f.ret.raw_block_at_mut(n - 1, m - 1)[(a - 1) * d + (b - 1)] = Complex::new(
                         100.0 * n as f64 + m as f64 + 0.1 * a as f64,
                         0.01 * b as f64,
                     );
@@ -58,7 +63,7 @@ fn full_green(nt_points: i64, d: usize, sign: Sign) -> ContourGreen {
             for a in 1..=d {
                 for b in 1..=d {
                     l[(a - 1) * d + (b - 1)] =
-                        c(0.3 * a as f64 - 0.2 * b as f64, 10.0 * n as f64 + m as f64);
+                        Complex::new(0.3 * a as f64 - 0.2 * b as f64, 10.0 * n as f64 + m as f64);
                 }
             }
             if m == n {
@@ -83,7 +88,7 @@ fn full_green(nt_points: i64, d: usize, sign: Sign) -> ContourGreen {
 fn moving_data_exchange() {
     for &d in &[1usize, 2] {
         let (nt_points, tc, n0) = (12i64, 4i64, 7i64);
-        let f = full_green(nt_points, d, Sign::Fermi);
+        let f = coded_green(nt_points, d, Sign::Fermi);
         let mut g = MovingGreen::new(tc, d, Sign::Fermi);
         init_from_green_herm(&mut g, &f, n0);
         assert!(g.is_initialized() && g.tstp == n0);
@@ -126,9 +131,12 @@ fn moving_data_exchange() {
             assert_eq!(rel[q], want[q]);
         }
         // outside the window
-        assert!(panics(|| g.ret_block(n0 + 1, n0)));
-        assert!(panics(|| g.ret_block(n0 - tc - 1, n0 - tc - 1)));
-        assert!(panics(|| g.ret_block(n0, n0 - tc - 1)));
+        assert!(panics_with(|| g.ret_block(n0 + 1, n0), "mblock:"));
+        assert!(panics_with(
+            || g.ret_block(n0 - tc - 1, n0 - tc - 1),
+            "mblock:"
+        ));
+        assert!(panics_with(|| g.ret_block(n0, n0 - tc - 1), "mblock:"));
         // rows with n - 1 < tc are padded with zeros
         let mut g2 = MovingGreen::new(tc, d, Sign::Fermi);
         init_from_green_herm(&mut g2, &f, tc);
@@ -139,16 +147,28 @@ fn moving_data_exchange() {
         }
         // error paths
         let mut ge = MovingGreen::new(tc, d, Sign::Fermi);
-        assert!(panics(|| init_from_green_herm(&mut ge, &f, tc - 1)));
-        assert!(panics(|| init_from_green_herm(&mut ge, &f, 12)));
-        assert!(panics(|| {
-            init_from_green(&mut MovingGreen::new(tc, d, Sign::Bose), &f, &f, n0);
-        }));
-        assert!(panics(|| {
-            init_from_green_herm(&mut MovingGreen::new(tc, d + 1, Sign::Fermi), &f, n0);
-        }));
+        assert!(panics_with(
+            || init_from_green_herm(&mut ge, &f, tc - 1),
+            "init_from_green requires"
+        ));
+        assert!(panics_with(
+            || init_from_green_herm(&mut ge, &f, 12),
+            "init_from_green requires"
+        ));
+        assert!(panics_with(
+            || {
+                init_from_green(&mut MovingGreen::new(tc, d, Sign::Bose), &f, &f, n0);
+            },
+            "the statistics of g and gm differ"
+        ));
+        assert!(panics_with(
+            || {
+                init_from_green_herm(&mut MovingGreen::new(tc, d + 1, Sign::Fermi), &f, n0);
+            },
+            "the matrix sizes do not match"
+        ));
         // non-hermitian Gcc: the lesser is -Gcc^{<}(m, n)^dagger
-        let mut fcc = full_green(nt_points, d, Sign::Fermi);
+        let mut fcc = coded_green(nt_points, d, Sign::Fermi);
         for i in 0..=(nt_points - 1) {
             for m in 0..=i {
                 for q in 0..(d * d) {
@@ -173,7 +193,7 @@ fn moving_data_exchange() {
 #[test]
 fn moving_forward_is_o1_and_keeps_the_history() {
     let (nt_points, tc, n0, d) = (12i64, 4i64, 7i64, 2usize);
-    let f = full_green(nt_points, d, Sign::Fermi);
+    let f = coded_green(nt_points, d, Sign::Fermi);
     let mut g = MovingGreen::new(tc, d, Sign::Fermi);
     init_from_green_herm(&mut g, &f, n0);
     let p_ret = g.ret.raw().as_ptr();
@@ -217,7 +237,7 @@ fn moving_forward_is_o1_and_keeps_the_history() {
 #[test]
 fn moving_copies_and_views() {
     let (tc, d) = (3i64, 2usize);
-    let f = full_green(8, d, Sign::Fermi);
+    let f = coded_green(8, d, Sign::Fermi);
     let mut g = MovingGreen::new(tc, d, Sign::Fermi);
     init_from_green_herm(&mut g, &f, 5);
     // public accessor returns a copy
@@ -230,10 +250,10 @@ fn moving_copies_and_views() {
         assert_eq!(g.ret_block(5, 4)[q], fr.raw()[q]);
     }
     // a row access writes through to the parent
-    g.ret.mblock_mut(1, 2).fill(c(1.0, 2.0));
+    g.ret.mblock_mut(1, 2).fill(Complex::new(1.0, 2.0));
     for q in 0..(d * d) {
-        assert_eq!(g.ret_block(4, 2)[q], c(1.0, 2.0));
-        assert_eq!(g.ret.mblock(1, 2)[q], c(1.0, 2.0));
+        assert_eq!(g.ret_block(4, 2)[q], Complex::new(1.0, 2.0));
+        assert_eq!(g.ret.mblock(1, 2)[q], Complex::new(1.0, 2.0));
     }
     // owning time step is decoupled
     let mut x = copy_timestep(&g, 0);
@@ -247,7 +267,7 @@ fn moving_copies_and_views() {
         assert_eq!(*gq, *wq);
     }
     // bounds
-    assert!(panics(|| g.ret.mblock(0, tc + 1)));
+    assert!(panics_with(|| g.ret.mblock(0, tc + 1), "mblock:"));
     // after forward! the data checks hold (the stale-view checks of
     // the reference are subsumed by the borrow checker)
     let before = g.ret.mblock(0, 0).to_vec();
@@ -269,7 +289,12 @@ fn moving_single_time_function() {
     for i in 0..=nt_points {
         for a in 1..=d {
             for b in 1..=d {
-                cf.set(i - 1, a - 1, b - 1, c(i as f64, a as f64 + 10.0 * b as f64));
+                cf.set(
+                    i - 1,
+                    a - 1,
+                    b - 1,
+                    Complex::new(i as f64, a as f64 + 10.0 * b as f64),
+                );
             }
         }
     }
@@ -292,23 +317,29 @@ fn moving_single_time_function() {
     f.fslot_mut(0).copy_from_slice(cf.block(7));
     assert_eq!(f.fslot(0), cf.block(7));
     // bounds and error paths
-    assert!(panics(|| f.fslot(tc + 1)));
-    assert!(panics(|| {
-        init_from_function(&mut MovingTimeFunction::new(tc, d), &cf, tc - 1);
-    }));
-    assert!(panics(|| {
-        init_from_function(&mut MovingTimeFunction::new(tc, d + 1), &cf, 6);
-    }));
+    assert!(panics_with(|| f.fslot(tc + 1), "fslot: 4 out of range"));
+    assert!(panics_with(
+        || {
+            init_from_function(&mut MovingTimeFunction::new(tc, d), &cf, tc - 1);
+        },
+        "init_from_function requires"
+    ));
+    assert!(panics_with(
+        || {
+            init_from_function(&mut MovingTimeFunction::new(tc, d + 1), &cf, 6);
+        },
+        "the matrix sizes do not match"
+    ));
 }
 
 #[test]
 fn moving_text_io() {
     let (tc, d) = (3i64, 2usize);
-    let f = full_green(9, d, Sign::Fermi);
+    let f = coded_green(9, d, Sign::Fermi);
     let mut g = MovingGreen::new(tc, d, Sign::Fermi);
     init_from_green_herm(&mut g, &f, 6);
     forward(&mut g);
-    g.ret.mblock_mut(0, 1).fill(c(0.25, -1.5));
+    g.ret.mblock_mut(0, 1).fill(Complex::new(0.25, -1.5));
     let text = (g).to_string();
     let mut h = MovingGreen::new(tc, d, Sign::Fermi);
     moving_green_from_str(&text, &mut h).unwrap();
@@ -327,24 +358,29 @@ fn moving_text_io() {
         h.generation(),
     );
     let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
-    let bad_cases: Vec<(&str, Vec<String>)> = vec![
-        ("trunc", lines[..lines.len() - 3].to_vec()),
-        ("version", {
+    let bad_cases: Vec<(&str, usize, &str, Vec<String>)> = vec![
+        (
+            "trunc",
+            1,
+            "wrong number of records 125, expected 128",
+            lines[..lines.len() - 3].to_vec(),
+        ),
+        ("version", 1, "not a KB_MOVING_V1 file", {
             let mut v = lines.clone();
             v[0] = v[0].replace("KB_MOVING_V1", "KB_MOVING_V2");
             v
         }),
-        ("tc", {
+        ("tc", 1, "wrong tc 4, expected 3", {
             let mut v = lines.clone();
             v[0] = v[0].replace(" F 3 ", " F 4 ");
             v
         }),
-        ("index", {
+        ("index", 2, "unexpected index", {
             let mut v = lines.clone();
             v[1] = v[1].replacen("0 0", "0 7", 1);
             v
         }),
-        ("nan", {
+        ("nan", 2, "non-finite value", {
             let mut v = lines.clone();
             let parts: Vec<&str> = v[1].split_whitespace().collect();
             v[1] = format!(
@@ -353,7 +389,7 @@ fn moving_text_io() {
             );
             v
         }),
-        ("state", {
+        ("state", 1, "not a KB_MOVING_V1 file", {
             let mut v = lines.clone();
             let parts: Vec<&str> = v[0].split_whitespace().collect();
             v[0] = format!(
@@ -362,18 +398,18 @@ fn moving_text_io() {
             );
             v
         }),
-        ("kind", {
+        ("kind", 1, "wrong kind Cf, expected F", {
             let mut v = lines.clone();
             v[0] = v[0].replace(" F ", " Cf ");
             v
         }),
     ];
-    for (name, ls) in &bad_cases {
+    for (name, line, msg, ls) in &bad_cases {
         let t = ls.join("\n");
-        assert!(
-            moving_green_from_str(&t, &mut h).is_err(),
-            "case {name} must be rejected"
-        );
+        let e = moving_green_from_str(&t, &mut h)
+            .err()
+            .unwrap_or_else(|| panic!("case {name} must be rejected"));
+        assert_eq!((e.line, e.msg.as_str()), (*line, *msg), "case {name}");
     }
     assert_eq!(h.ret.raw(), snap.0.as_slice());
     assert_eq!(h.less.raw(), snap.1.as_slice());
@@ -389,7 +425,7 @@ fn moving_text_io() {
     for i in -1..=9i64 {
         for a in 0..d {
             for b in 0..d {
-                cf.set(i, a, b, c((i + 1) as f64, -(i + 1) as f64));
+                cf.set(i, a, b, Complex::new((i + 1) as f64, -(i + 1) as f64));
             }
         }
     }
@@ -406,50 +442,13 @@ fn moving_text_io() {
     // truncated single-time text is rejected
     let flines: Vec<&str> = ftext.lines().collect();
     let ftrunc = flines[..flines.len() - 1].join("\n");
-    assert!(moving_time_function_from_str(&ftrunc, &mut f2).is_err());
-}
-
-#[test]
-fn moving_full_contour_alias_contract_is_unchanged() {
-    let mut f = full_green(5, 2, Sign::Fermi);
-    // the stored region writes through
-    f.ret.raw_block_at_mut(3, 1)[0] = c(99.0, 0.0);
-    assert_eq!(f.ret.raw_block_at(3, 1)[0], c(99.0, 0.0));
-    // the derived region returns a copy: modifying it cannot affect
-    // the parent (value semantics of the reconstruction)
-    let y = f.ret_block(1, 3);
-    let mut y2 = y.clone();
-    y2.set(0, 0, c(-77.0, 0.0));
-    assert_ne!(f.ret_block(1, 3).get(0, 0), c(-77.0, 0.0));
-    let z = f.less_block(1, 3);
-    let mut z2 = z.clone();
-    z2.set(0, 0, c(5.0, 0.0));
-    assert_ne!(f.less_block(1, 3).get(0, 0), c(5.0, 0.0));
-    // the stored lesser region writes through
-    f.less.raw_block_at_mut(1, 3)[0] = c(123.0, 0.0);
-    assert_eq!(f.less.raw_block_at(1, 3)[0], c(123.0, 0.0));
-}
-
-#[test]
-fn moving_storage_gate() {
-    // degraded to size/no-reallocation assertions (the @timed/GC
-    // machinery of the reference is not portable)
-    let d = 2usize;
-    for tc in [100i64, 500, 1000] {
-        let g = MovingGreen::new(tc, d, Sign::Fermi);
-        let payload = ((tc + 1) * (tc + 1)) as usize * d * d;
-        assert_eq!(g.ret.raw().len(), payload);
-        assert_eq!(g.less.raw().len(), payload);
-    }
-    // forward! does not reallocate the payload
-    let f = full_green(12, d, Sign::Fermi);
-    for tc in [4i64, 10] {
-        let mut g = MovingGreen::new(tc, d, Sign::Fermi);
-        init_from_green_herm(&mut g, &f, 10);
-        let p = g.ret.raw().as_ptr();
-        forward(&mut g);
-        assert!(eq(g.ret.raw().as_ptr(), p));
-    }
+    let e = moving_time_function_from_str(&ftrunc, &mut f2)
+        .err()
+        .unwrap();
+    assert_eq!(
+        (e.line, e.msg.as_str()),
+        (1, "wrong number of records 15, expected 16")
+    );
 }
 
 #[test]
@@ -459,13 +458,14 @@ fn moving_steady_initialization() {
     for m in 1..=nft as usize {
         for a in 0..d {
             for b in 0..d {
-                n.ret.time[(m - 1) * 4 + a * 2 + b] = c(m as f64, (a as i64 - b as i64) as f64);
-                n.les.time[(m - 1) * 4 + a * 2 + b] = c((a + b + 2) as f64, -(m as f64));
+                n.ret.time[(m - 1) * 4 + a * 2 + b] =
+                    Complex::new(m as f64, (a as i64 - b as i64) as f64);
+                n.les.time[(m - 1) * 4 + a * 2 + b] = Complex::new((a + b + 2) as f64, -(m as f64));
             }
         }
     }
     let mut g = MovingGreen::new(tc, d, Sign::Fermi);
-    let f = full_green(8, d, Sign::Fermi);
+    let f = coded_green(8, d, Sign::Fermi);
     init_from_green_herm(&mut g, &f, 5);
     init_from_steady(&mut g, &n);
     assert!(g.is_initialized() && g.tstp == 0);
@@ -489,13 +489,93 @@ fn moving_steady_initialization() {
     }
     // absolute access below my step 0 is not allowed
     assert_eq!(g.ret_block(0, 0), n.ret.time[0..4].to_vec());
-    assert!(panics(|| g.ret_block(0, -1)));
+    assert!(panics_with(
+        || g.ret_block(0, -1),
+        "outside the moving window"
+    ));
     forward(&mut g);
     assert_eq!(g.tstp, 1);
     assert_eq!(g.ret_block(0, 0), n.ret.time[0..4].to_vec());
     assert_eq!(g.ret.mblock(1, 1), &n.ret.time[4..2 * 4]);
-    assert!(panics(|| {
-        let mut gd = MovingGreen::new(tc, d + 1, Sign::Fermi);
-        init_from_steady(&mut gd, &n);
-    }));
+    assert!(panics_with(
+        || {
+            let mut gd = MovingGreen::new(tc, d + 1, Sign::Fermi);
+            init_from_steady(&mut gd, &n);
+        },
+        "init_from_steady: matrix size mismatch"
+    ));
+}
+
+/// The file layer of `io::moving`: the moving Green's function and the
+/// moving single-time function round-trip through a file, and a damaged
+/// file is reported with its line without touching the target.
+#[test]
+fn moving_file_io() {
+    let dir = tmpdir("moving");
+    let (tc, d) = (3i64, 2usize);
+    let f = coded_green(9, d, Sign::Fermi);
+    let mut g = MovingGreen::new(tc, d, Sign::Fermi);
+    init_from_green_herm(&mut g, &f, 6);
+    forward(&mut g);
+    let path = format!("{dir}/moving.dat");
+    write_moving_green(&path, &g).unwrap();
+    assert_eq!(read_to_string(&path).unwrap(), g.to_string());
+    let mut h = MovingGreen::new(tc, d, Sign::Fermi);
+    read_moving_green(&path, &mut h).unwrap();
+    assert!(h.is_initialized() && h.tstp == g.tstp);
+    // the logical blocks (the storage offset of the window is not written)
+    let same = |x: &MovingGreen, y: &MovingGreen| {
+        (0..=tc).all(|i| {
+            (0..=tc).all(|j| {
+                x.ret.mblock(i, j) == y.ret.mblock(i, j)
+                    && x.less.mblock(i, j) == y.less.mblock(i, j)
+            })
+        })
+    };
+    assert!(same(&h, &g));
+    // a missing file: reported at line 0 with the system message
+    let err = read_moving_green(&format!("{dir}/missing.dat"), &mut h).unwrap_err();
+    assert_eq!(err.line, 0);
+    assert!(!err.msg.is_empty());
+    // an unreadable value in the last record: reported with its line
+    let lines: Vec<String> = read_to_string(&path)
+        .unwrap()
+        .lines()
+        .map(|l| l.to_string())
+        .collect();
+    let parts: Vec<&str> = lines[lines.len() - 1].split_whitespace().collect();
+    let mut damaged = lines[..lines.len() - 1].to_vec();
+    damaged.push(format!(
+        "{} {} {} {} x {}",
+        parts[0], parts[1], parts[2], parts[3], parts[5]
+    ));
+    write(&path, damaged.join("\n")).unwrap();
+    let err = read_moving_green(&path, &mut h).unwrap_err();
+    assert_eq!(err.line, lines.len(), "{err}");
+    assert_eq!(err.msg, "bad value");
+    // the target is unchanged
+    assert!(same(&h, &g));
+    // the single-time function
+    let mut cf = TimeFunction::new(9, d, d, Complex::ZERO);
+    for i in -1..=9i64 {
+        for a in 0..d {
+            for b in 0..d {
+                cf.set(i, a, b, Complex::new((i + 1) as f64, -(i + 1) as f64));
+            }
+        }
+    }
+    let mut fm = MovingTimeFunction::new(tc, d);
+    init_from_function(&mut fm, &cf, 5);
+    fm.forward();
+    let fpath = format!("{dir}/function.dat");
+    write_moving_time_function(&fpath, &fm).unwrap();
+    let mut f2 = MovingTimeFunction::new(tc, d);
+    read_moving_time_function(&fpath, &mut f2).unwrap();
+    assert_eq!(f2.tstp, fm.tstp);
+    for i in 0..=tc {
+        assert_eq!(f2.fslot(i), fm.fslot(i));
+    }
+    let err = read_moving_time_function(&format!("{dir}/missing.dat"), &mut f2).unwrap_err();
+    assert_eq!(err.line, 0);
+    assert!(!err.msg.is_empty());
 }

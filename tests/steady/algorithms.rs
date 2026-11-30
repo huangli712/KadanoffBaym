@@ -21,22 +21,24 @@ use kadanoffbaym::convolution::{
     convolution_density_matrix, steady_convolution_density_matrix,
 };
 use kadanoffbaym::dyson::{dyson_steady, sigma_bath};
-use kadanoffbaym::equilibrium::{equilibrate_lesser, from_dos, from_dos_steady};
+use kadanoffbaym::equilibrium::{equilibrate_lesser, from_dos, from_dos_mat, from_dos_steady};
 use kadanoffbaym::fourier::{
-    contour_to_steady, downsample, downsample_function, integral_transform_to_freq, resample,
-    steady_to_contour, upsample,
+    contour_to_steady, downsample, downsample_function, resample, steady_to_contour, upsample,
 };
-use kadanoffbaym::observables::{density_matrix, steady_density_matrix};
+use kadanoffbaym::observables::{density_matrix, steady_density, steady_density_matrix};
 
-use super::util::{c, panics};
+use super::tutil::panics_with;
 
-use super::util::prelude::*;
+use super::tutil::nan_max;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 // ------------------------------------------------------------------
 // helpers
 // ------------------------------------------------------------------
 
-fn make_contour(ntime: i64, ntau: i64, d: i64, h: f64, beta: f64) -> Contour {
+fn steady_algorithms_contour(ntime: i64, ntau: i64, d: i64, h: f64, beta: f64) -> Contour {
     Contour::new(ntime - 1, ntau - 1, d, d, (ntime - 1) as f64 * h, beta)
 }
 
@@ -47,7 +49,9 @@ fn make_contour(ntime: i64, ntau: i64, d: i64, h: f64, beta: f64) -> Contour {
 #[test]
 fn algorithms_sigma_bath() {
     let (r, l) = sigma_bath(0.0, 0.1, DysonBathType::Const, 0.2, 10.0, 0.0);
-    assert!((r - c(0.0, -0.2)).abs() < 1e-14 && (l - c(0.0, 0.2)).abs() < 1e-14);
+    assert!(
+        (r - Complex::new(0.0, -0.2)).abs() < 1e-14 && (l - Complex::new(0.0, 0.2)).abs() < 1e-14
+    );
     assert_eq!(
         sigma_bath(0.3, 0.1, DysonBathType::None, 0.2, 10.0, 0.0),
         (Complex::ZERO, Complex::ZERO)
@@ -55,16 +59,16 @@ fn algorithms_sigma_bath() {
     let (r1, l1) = sigma_bath(0.7, 0.1, DysonBathType::Gauss, 0.2, 10.0, 0.1);
     let (r2, l2) = sigma_bath(0.7, 0.01, DysonBathType::Gauss, 0.2, 10.0, 0.1);
     assert_eq!((r1, l1), (r2, l2));
-    assert!((r1 - c(0.0, -0.2) * (-0.49f64).exp()).abs() < 1e-14);
-    let want_l = c(0.0, 0.4) * (-0.49f64).exp() / (1.0 + (6.0f64).exp());
+    assert!((r1 - Complex::new(0.0, -0.2) * (-0.49f64).exp()).abs() < 1e-14);
+    let want_l = Complex::new(0.0, 0.4) * (-0.49f64).exp() / (1.0 + (6.0f64).exp());
     assert!((l1 - want_l).abs() < 1e-14);
     let (r, l) = sigma_bath(0.0, 0.1, DysonBathType::Ohmic, 0.2, 10.0, 0.0);
     assert_eq!(r, Complex::ZERO);
-    assert!((l - c(0.0, -0.04)).abs() < 1e-14);
+    assert!((l - Complex::new(0.0, -0.04)).abs() < 1e-14);
     let (_, l) = sigma_bath(1e-9, 0.1, DysonBathType::Ohmic, 0.2, 10.0, 0.0);
-    assert!(l.re.is_finite() && l.im.is_finite() && (l - c(0.0, -0.04)).abs() < 1e-10);
+    assert!(l.re.is_finite() && l.im.is_finite() && (l - Complex::new(0.0, -0.04)).abs() < 1e-10);
     let (_, l) = sigma_bath(0.5, 0.1, DysonBathType::Ohmic, 0.2, 10.0, 0.0);
-    let want = c(0.0, -0.4) * 0.5 * (-0.25f64).exp() / ((5.0f64).exp() - 1.0);
+    let want = Complex::new(0.0, -0.4) * 0.5 * (-0.25f64).exp() / ((5.0f64).exp() - 1.0);
     assert!((l - want).abs() < 1e-14);
     // cut-offs
     assert_eq!(
@@ -72,31 +76,19 @@ fn algorithms_sigma_bath() {
         Complex::ZERO
     );
     let (_, l) = sigma_bath(-20.0, 0.1, DysonBathType::Const, 0.2, 10.0, 0.0);
-    assert!((l - c(0.0, 0.4)).abs() < 1e-14);
-    assert!(panics(|| sigma_bath(
-        0.0,
-        0.1,
-        DysonBathType::Const,
-        -0.2,
-        10.0,
-        0.0
-    )));
-    assert!(panics(|| sigma_bath(
-        0.0,
-        0.1,
-        DysonBathType::Const,
-        0.2,
-        0.0,
-        0.0
-    )));
-    assert!(panics(|| sigma_bath(
-        f64::NAN,
-        0.1,
-        DysonBathType::Const,
-        0.2,
-        1.0,
-        0.0
-    )));
+    assert!((l - Complex::new(0.0, 0.4)).abs() < 1e-14);
+    assert!(panics_with(
+        || sigma_bath(0.0, 0.1, DysonBathType::Const, -0.2, 10.0, 0.0),
+        "eta must be"
+    ));
+    assert!(panics_with(
+        || sigma_bath(0.0, 0.1, DysonBathType::Const, 0.2, 0.0, 0.0),
+        "beta must be positive"
+    ));
+    assert!(panics_with(
+        || sigma_bath(f64::NAN, 0.1, DysonBathType::Const, 0.2, 1.0, 0.0),
+        "omega must be finite"
+    ));
 }
 
 #[test]
@@ -105,17 +97,26 @@ fn algorithms_dos_types() {
     assert_eq!(d.at(3.0), 0.0);
     assert!(d.at(0.0) > 0.0);
     assert!((d.at(0.0) - 1.0 / PI).abs() < 1e-14);
-    assert!(panics(|| BetheDos::new(2.0, -2.0)));
+    assert!(panics_with(
+        || BetheDos::new(2.0, -2.0),
+        "BetheDos: lo must be smaller than hi"
+    ));
     let g = GaussianDos::new(0.0, 2.0);
     assert_eq!((g.lo, g.hi), (-12.0, 12.0));
     assert_eq!(g.at(0.0), 1.0 / (2.0 * (2.0 * PI).sqrt()));
     assert!(g.at(20.0) > 0.0);
-    assert!(panics(|| GaussianDos::new(0.0, 0.0)));
+    assert!(panics_with(
+        || GaussianDos::new(0.0, 0.0),
+        "GaussianDos: sigma must be positive"
+    ));
     let o = OhmicSymDos::new(1.0);
     assert_eq!(o.at(-0.5), -o.at(0.5));
     assert_eq!(o.at(0.0), 0.0);
     assert_eq!((o.lo, o.hi), (-20.0, 20.0));
-    assert!(panics(|| OhmicSymDos::new(-1.0)));
+    assert!(panics_with(
+        || OhmicSymDos::new(-1.0),
+        "OhmicSymDos: omegac must be positive"
+    ));
 }
 
 #[test]
@@ -125,7 +126,7 @@ fn algorithms_dyson_steady_single_level() {
     let mut g = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
     let s = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
     let mut h0 = DenseMat::zeros(1);
-    h0.set(0, 0, c(eps, 0.0));
+    h0.set(0, 0, Complex::new(eps, 0.0));
     dyson_steady(
         &mut g,
         mu,
@@ -140,46 +141,52 @@ fn algorithms_dyson_steady_single_level() {
     let mut e = 0.0f64;
     for n in 1..=399i64 {
         let t = n as f64 * h;
-        let want = c(0.0, 1.0)
+        let want = Complex::new(0.0, 1.0)
             * Complex::from_polar(1.0, 0.0)
             * (-(eta * t)).exp()
             * Complex::from_polar(1.0, -(eps - mu) * t);
-        e = e.max((g.ret.time[n as usize] + want).abs());
+        e = nan_max(e, (g.ret.time[n as usize] + want).abs());
     }
     assert!(e < 5e-3, "{e}");
     for n in (nft / 2) as usize..nft as usize {
         assert_eq!(g.ret.time[n], Complex::ZERO);
     }
     // (the alias check G === Sigma is subsumed by the borrow checker)
-    assert!(panics(|| {
-        let mut g2 = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
-        let h2 = DenseMat::zeros(2);
-        dyson_steady(
-            &mut g2,
-            mu,
-            &h2,
-            &s,
-            FftIntegralMethod::Trapez,
-            DysonBathType::None,
-            0.0,
-            1.0,
-            0.0,
-        );
-    }));
-    assert!(panics(|| {
-        let mut g2 = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
-        dyson_steady(
-            &mut g2,
-            mu,
-            &h0,
-            &s,
-            FftIntegralMethod::Cubic,
-            DysonBathType::None,
-            0.0,
-            1.0,
-            0.0,
-        );
-    }));
+    assert!(panics_with(
+        || {
+            let mut g2 = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
+            let h2 = DenseMat::zeros(2);
+            dyson_steady(
+                &mut g2,
+                mu,
+                &h2,
+                &s,
+                FftIntegralMethod::Trapez,
+                DysonBathType::None,
+                0.0,
+                1.0,
+                0.0,
+            );
+        },
+        "H must have the size"
+    ));
+    assert!(panics_with(
+        || {
+            let mut g2 = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
+            dyson_steady(
+                &mut g2,
+                mu,
+                &h0,
+                &s,
+                FftIntegralMethod::Cubic,
+                DysonBathType::None,
+                0.0,
+                1.0,
+                0.0,
+            );
+        },
+        "dyson_steady: only FftIntegralMethod::Trapez is implemented"
+    ));
 }
 
 #[test]
@@ -190,17 +197,17 @@ fn algorithms_dyson_steady_sentinels() {
         let mut s = SteadyGreen::new(grid, 2);
         for n in 0..nft {
             let t = grid.time_at(n);
-            let w = c(scale * (-t * t).exp(), 0.0);
+            let w = Complex::new(scale * (-t * t).exp(), 0.0);
             let d = [
-                w * c(1.0, 0.0),
-                w * c(0.2, 0.0),
-                w * c(0.2, 0.0),
-                w * c(0.5, 0.0),
+                w * Complex::new(1.0, 0.0),
+                w * Complex::new(0.2, 0.0),
+                w * Complex::new(0.2, 0.0),
+                w * Complex::new(0.5, 0.0),
             ];
-            let l: Vec<Complex> = d.iter().map(|z| c(0.0, 1.0) * *z).collect();
+            let l: Vec<Complex> = d.iter().map(|z| Complex::new(0.0, 1.0) * *z).collect();
             s.set_les(n, FftDomain::Time, &l);
             if t >= 0.0 && n <= nft / 2 {
-                let r: Vec<Complex> = d.iter().map(|z| c(0.0, -1.0) * *z).collect();
+                let r: Vec<Complex> = d.iter().map(|z| Complex::new(0.0, -1.0) * *z).collect();
                 s.set_ret(n, FftDomain::Time, &r);
             }
         }
@@ -210,16 +217,16 @@ fn algorithms_dyson_steady_sentinels() {
     let s0 = s1.clone();
     let mut g = SteadyGreen::new(grid, 2);
     for (q, z) in g.ret.freq.iter_mut().enumerate() {
-        *z = c((q + 1) as f64, 0.5);
+        *z = Complex::new((q + 1) as f64, 0.5);
     }
     for (q, z) in g.les.freq.iter_mut().enumerate() {
-        *z = c((g.ret.freq.len() - q) as f64, -0.25);
+        *z = Complex::new((g.ret.freq.len() - q) as f64, -0.25);
     }
     let mut h0 = DenseMat::zeros(2);
-    h0.set(0, 0, c(0.2, 0.0));
-    h0.set(0, 1, c(0.0, 0.1));
-    h0.set(1, 0, c(0.0, -0.1));
-    h0.set(1, 1, c(-0.3, 0.0));
+    h0.set(0, 0, Complex::new(0.2, 0.0));
+    h0.set(0, 1, Complex::new(0.0, 0.1));
+    h0.set(1, 0, Complex::new(0.0, -0.1));
+    h0.set(1, 1, Complex::new(-0.3, 0.0));
     dyson_steady(
         &mut g,
         0.1,
@@ -253,8 +260,8 @@ fn algorithms_dyson_steady_sentinels() {
     }
     // second call with other sentinels and another self-energy
     let s2 = sigma(0.7);
-    g.ret.freq.fill(c(7.0, 0.0));
-    g.les.freq.fill(c(0.0, -3.0));
+    g.ret.freq.fill(Complex::new(7.0, 0.0));
+    g.les.freq.fill(Complex::new(0.0, -3.0));
     dyson_steady(
         &mut g,
         0.1,
@@ -341,7 +348,7 @@ fn algorithms_from_dos_steady_trapez_adaptive() {
         }
         // spectral normalization and diagonal structure
         if sign == Sign::Fermi {
-            let want = c(0.0, -1.0);
+            let want = Complex::new(0.0, -1.0);
             assert!((a.ret.time[0] - want).abs() < 1e-10);
         } else {
             assert!(a.ret.time[0].abs() < 1e-10);
@@ -360,54 +367,47 @@ fn algorithms_from_dos_steady_trapez_adaptive() {
                 .sum::<f64>()
                 * 12.0
                 / 24000.0;
-            assert!((a.les.time[0] - c(0.0, n)).abs() < 1e-8);
+            assert!((a.les.time[0] - Complex::new(0.0, n)).abs() < 1e-8);
         }
         // the adaptive method without a window is an error (a plain
         // closure carries no bounds)
-        assert!(panics(|| {
-            let mut bb = SteadyGreen::new(SteadyGrid::new(1024, 0.1), 2);
-            from_dos_steady(
-                &mut bb,
-                sign,
-                dos,
-                2.0,
-                mu,
-                FftIntegralMethod::Adaptive,
-                None,
-                None,
-                100,
-                20,
-            )
-        }));
-        from_dos_steady(
-            &mut b,
-            sign,
-            dos,
-            2.0,
-            mu,
-            FftIntegralMethod::Adaptive,
-            Some(lo),
-            Some(hi),
-            100,
-            20,
-        );
-        assert!(b.les.time[0].re.is_finite() && b.les.time[0].im.is_finite());
+        assert!(panics_with(
+            || {
+                let mut bb = SteadyGreen::new(SteadyGrid::new(1024, 0.1), 2);
+                from_dos_steady(
+                    &mut bb,
+                    sign,
+                    dos,
+                    2.0,
+                    mu,
+                    FftIntegralMethod::Adaptive,
+                    None,
+                    None,
+                    100,
+                    20,
+                )
+            },
+            "from_dos_steady: pass `lo` for FftIntegralMethod::Adaptive (a closure carries no bounds)"
+        ));
         // (the invalid integer sign of the reference is unrepresentable)
-        assert!(panics(|| {
-            let mut bb = SteadyGreen::new(SteadyGrid::new(1024, 0.1), 2);
-            from_dos_steady(
-                &mut bb,
-                sign,
-                dos,
-                2.0,
-                mu,
-                FftIntegralMethod::Cubic,
-                None,
-                None,
-                100,
-                20,
-            )
-        }));
+        assert!(panics_with(
+            || {
+                let mut bb = SteadyGreen::new(SteadyGrid::new(1024, 0.1), 2);
+                from_dos_steady(
+                    &mut bb,
+                    sign,
+                    dos,
+                    2.0,
+                    mu,
+                    FftIntegralMethod::Cubic,
+                    None,
+                    None,
+                    100,
+                    20,
+                )
+            },
+            "method must be FftIntegralMethod::Trapez or FftIntegralMethod::Adaptive"
+        ));
     }
 }
 
@@ -415,7 +415,7 @@ fn algorithms_from_dos_steady_trapez_adaptive() {
 fn algorithms_from_dos_steady_vs_contour() {
     let (nft, beta, mu, h) = (64i64, 10.0f64, 0.0, 0.1);
     let dos = GaussianDos::new(0.0, 2.0);
-    let cont = make_contour(nft / 2 + 1, 11, 1, h, beta);
+    let cont = steady_algorithms_contour(nft / 2 + 1, 11, 1, h, beta);
     let mut gc = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
     from_dos(
         &mut gc,
@@ -526,11 +526,12 @@ fn algorithms_equilibrate_lesser() {
             .all(|z| z.re.is_finite() && z.im.is_finite())
     );
     let r = &f.ret.freq;
-    let spec = |n: usize| -(r[n] - r[n].conj()) / (2.0 * PI * c(0.0, 1.0));
+    let spec = |n: usize| -(r[n] - r[n].conj()) / (2.0 * PI * Complex::new(0.0, 1.0));
     let slope = 0.5 * ((spec(1) - spec(0)) + (spec(0) - spec(1023))) / f.grid.dw;
-    let mut gfreq = f.clone();
-    integral_transform_to_freq(&mut gfreq, FftIntegralMethod::Trapez);
-    assert!((f.les.freq[0] - (-2.0 * PI * c(0.0, 1.0) / 2.0) * slope).abs() < 1e-12 * slope.abs());
+    assert!(
+        (f.les.freq[0] - (-2.0 * PI * Complex::new(0.0, 1.0) / 2.0) * slope).abs()
+            < 1e-12 * slope.abs()
+    );
     assert!((f.les.distance(&g.les, FftDomain::Time) / 1024.0) < 1e-4);
     // non-zero and non-linear zero modes
     let bads: Vec<&dyn Fn(f64) -> f64> =
@@ -549,16 +550,22 @@ fn algorithms_equilibrate_lesser() {
             100,
             20,
         );
-        assert!(panics(move || {
-            let mut gg = g.clone();
-            equilibrate_lesser(&mut gg, Sign::Bose, 2.0, 0.0);
-        }));
+        assert!(panics_with(
+            move || {
+                let mut gg = g.clone();
+                equilibrate_lesser(&mut gg, Sign::Bose, 2.0, 0.0);
+            },
+            "equilibrate_lesser: the spectral function does not vanish linearly at omega = mu"
+        ));
     }
 }
 
 #[test]
 fn algorithms_density_matrices() {
-    let (h, nt, ntau, beta, mu) = (0.01f64, 1024i64, 100i64, 10.0, 0.0);
+    // the density matrices at t = 0 read the Matsubara and mixing rows
+    // alone, so the contour objects need no real-time extent (k + 1 = 6
+    // suffices); the steady objects keep the full grid
+    let (h, nt, ntc, ntau, beta, mu) = (0.01f64, 1024i64, 8i64, 100i64, 10.0, 0.0);
     let mut gn = SteadyGreen::new(SteadyGrid::new(nt, h), 1);
     let dos = GaussianDos::new(0.0, 2.0);
     from_dos_steady(
@@ -573,7 +580,7 @@ fn algorithms_density_matrices() {
         100,
         20,
     );
-    let cont = make_contour(nt + 1, ntau + 1, 1, h, beta);
+    let cont = steady_algorithms_contour(ntc + 1, ntau + 1, 1, h, beta);
     let mut gc = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
     from_dos(
         &mut gc,
@@ -626,36 +633,42 @@ fn algorithms_density_matrices() {
     let rhoc =
         convolution_density_matrix(0, &gc, &gc, None, &bc, &bc, &Integrator::new(5), beta, h);
     assert!((rhoc.get(0, 0).re - rhon[0].re).abs() < 1e-3);
-    assert!(panics(|| steady_convolution_density_matrix(
-        &an,
-        &SteadyGreen::new(SteadyGrid::new(nt, h), 2),
-        Sign::Fermi
-    )));
-    assert!(panics(|| steady_convolution_density_matrix(
-        &an,
-        &SteadyGreen::new(SteadyGrid::new(2 * nt, h), 1),
-        Sign::Fermi
-    )));
+    assert!(panics_with(
+        || steady_convolution_density_matrix(
+            &an,
+            &SteadyGreen::new(SteadyGrid::new(nt, h), 2),
+            Sign::Fermi
+        ),
+        "convolution_density_matrix: input mismatch"
+    ));
+    assert!(panics_with(
+        || steady_convolution_density_matrix(
+            &an,
+            &SteadyGreen::new(SteadyGrid::new(2 * nt, h), 1),
+            Sign::Fermi
+        ),
+        "convolution_density_matrix: input mismatch"
+    ));
 }
 
 #[test]
 fn algorithms_bubble_vs_contour() {
     let (nft, ntau, beta, h) = (32i64, 20i64, 10.0f64, 0.1);
     let nt = nft / 2 - 1;
-    let ca = make_contour(nt + 1, ntau + 1, 2, h, beta);
-    let cb = make_contour(nt + 1, ntau + 1, 1, h, beta);
+    let ca = steady_algorithms_contour(nt + 1, ntau + 1, 2, h, beta);
+    let cb = steady_algorithms_contour(nt + 1, ntau + 1, 1, h, beta);
     let mut a = ContourGreen::new(&ca, Sign::Fermi, Complex::ZERO);
     let mut b = ContourGreen::new(&cb, Sign::Fermi, Complex::ZERO);
     for t in 0..=nt {
         for t1 in 0..=t {
             let mr_base = |i: i64, j: i64| {
-                c(
+                Complex::new(
                     0.1 * t as f64 + 0.01 * t1 as f64 * t1 as f64 + 0.01 * i as f64,
                     -0.02 * j as f64,
                 )
             };
             let ml_base = |i: i64, j: i64| {
-                c(
+                Complex::new(
                     0.05 * t1 as f64 + 0.02 * i as f64 + 0.01 * t as f64 * t as f64,
                     0.03 * j as f64 + 0.005 * t as f64 * t1 as f64,
                 )
@@ -668,8 +681,8 @@ fn algorithms_bubble_vs_contour() {
                     ml[(i * 2 + j) as usize] = ml_base(i, j);
                 }
             }
-            let br0 = c(0.2 * t as f64 + 0.05 * t1 as f64, -0.1 * t1 as f64 + 0.03);
-            let bl0 = c(0.1 * t1 as f64 + 0.03 * t as f64, 0.1 * t as f64 + 0.02);
+            let br0 = Complex::new(0.2 * t as f64 + 0.05 * t1 as f64, -0.1 * t1 as f64 + 0.03);
+            let bl0 = Complex::new(0.1 * t1 as f64 + 0.03 * t as f64, 0.1 * t as f64 + 0.02);
             let (mut mr, mut ml) = (mr, ml);
             let (mut br, mut bl) = (vec![br0], vec![bl0]);
             if t == t1 {
@@ -723,21 +736,25 @@ fn algorithms_bubble_vs_contour() {
     }
     // scalar version resets the output
     let mut cs = SteadyGreen::new(SteadyGrid::new(nft, h), 1);
-    cs.ret.time.fill(c(9.0, 0.0));
-    cs.les.time.fill(c(9.0, 0.0));
+    cs.ret.time.fill(Complex::new(9.0, 0.0));
+    cs.les.time.fill(Complex::new(9.0, 0.0));
     bubble1_steady_scalar(&mut cs, &bn, &bn);
     for q in (nft / 2) as usize..nft as usize {
         assert_eq!(cs.ret.time[q], Complex::ZERO);
     }
     assert_eq!(cs.les.time[(nft / 2) as usize], Complex::ZERO);
-    assert!(panics(|| bubble2_steady(
-        &mut cs, 0, 1, &bn, 0, 0, &bn, 0, 0
-    )));
-    assert!(panics(|| bubble2_steady_scalar(
-        &mut cs,
-        &bn,
-        &SteadyGreen::new(SteadyGrid::new(2 * nft, h), 1)
-    )));
+    assert!(panics_with(
+        || bubble2_steady(&mut cs, 0, 1, &bn, 0, 0, &bn, 0, 0),
+        "orbital index of C out of range"
+    ));
+    assert!(panics_with(
+        || bubble2_steady_scalar(
+            &mut cs,
+            &bn,
+            &SteadyGreen::new(SteadyGrid::new(2 * nft, h), 1)
+        ),
+        "A, B, and C must have the same number of grid points"
+    ));
 }
 
 #[test]
@@ -751,11 +768,11 @@ fn algorithms_contour_round_trip() {
         let mut ml = vec![Complex::ZERO; sz * sz];
         for i in 0..sz as i64 {
             for j in 0..sz as i64 {
-                mr[(i * sz as i64 + j) as usize] = c(
+                mr[(i * sz as i64 + j) as usize] = Complex::new(
                     0.01 * t as f64 + 0.001 * i as f64,
                     -0.002 * j as f64 + 0.1 * t as f64,
                 );
-                ml[(i * sz as i64 + j) as usize] = c(
+                ml[(i * sz as i64 + j) as usize] = Complex::new(
                     0.002 * t as f64 + 0.001 * i as f64,
                     0.001 * j as f64 + 0.1 * t as f64 * t as f64,
                 );
@@ -782,14 +799,19 @@ fn algorithms_contour_round_trip() {
             gn.set_les(nft - t, FftDomain::Time, &neg);
         }
     }
-    let cont = make_contour(nt + 1, ntau + 1, sz as i64, h, 1.0);
+    let cont = steady_algorithms_contour(nt + 1, ntau + 1, sz as i64, h, 1.0);
     let mut g = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
     // sentinels in the Matsubara and mixing components
-    g.mat.block_mut(3).fill(c(7.0, 0.0));
-    g.lmix.raw_block_at_mut(2, 4).fill(c(-5.0, 0.0));
+    g.mat.block_mut(3).fill(Complex::new(7.0, 0.0));
+    g.lmix.raw_block_at_mut(2, 4).fill(Complex::new(-5.0, 0.0));
     steady_to_contour(&mut g, &gn);
-    assert!(g.mat.block(3).iter().all(|z| *z == c(7.0, 0.0)));
-    assert!(g.lmix.raw_block_at(2, 4).iter().all(|z| *z == c(-5.0, 0.0)));
+    assert!(g.mat.block(3).iter().all(|z| *z == Complex::new(7.0, 0.0)));
+    assert!(
+        g.lmix
+            .raw_block_at(2, 4)
+            .iter()
+            .all(|z| *z == Complex::new(-5.0, 0.0))
+    );
     let mut gb = SteadyGreen::new(SteadyGrid::new(nft, h), sz);
     contour_to_steady(&mut gb, &g, nt);
     assert!(gn.distance(&gb, FftDomain::Time) < 1e-12);
@@ -799,7 +821,7 @@ fn algorithms_contour_round_trip() {
         g.ret.raw_block_at(nt - 2, 0).to_vec()
     );
     // beyond the half grid the values are zero
-    let cont2 = make_contour(nft, ntau + 1, sz as i64, h, 1.0);
+    let cont2 = steady_algorithms_contour(nft, ntau + 1, sz as i64, h, 1.0);
     let mut g2 = ContourGreen::new(&cont2, Sign::Fermi, Complex::ZERO);
     g2.ret.raw_block_at_mut(nft - 1, 0).fill(Complex::ONE);
     steady_to_contour(&mut g2, &gn);
@@ -829,17 +851,22 @@ fn algorithms_contour_round_trip() {
         gt.ret.block(FftDomain::Time, 3).to_vec(),
         g.ret.raw_block_at(3, 0).to_vec()
     );
-    assert!(panics(|| contour_to_steady(&mut gt, &g, -1)));
-    assert!(panics(|| contour_to_steady(&mut gt, &g, nt + 1)));
-    assert!(panics(|| contour_to_steady(
-        &mut SteadyGreen::new(SteadyGrid::new(nft, h), 1),
-        &g,
-        2
-    )));
-    assert!(panics(|| steady_to_contour(
-        &mut g,
-        &SteadyGreen::new(SteadyGrid::new(nft, h), 1)
-    )));
+    assert!(panics_with(
+        || contour_to_steady(&mut gt, &g, -1),
+        "contour_to_steady: tstp must be in"
+    ));
+    assert!(panics_with(
+        || contour_to_steady(&mut gt, &g, nt + 1),
+        "contour_to_steady: tstp must be in"
+    ));
+    assert!(panics_with(
+        || contour_to_steady(&mut SteadyGreen::new(SteadyGrid::new(nft, h), 1), &g, 2),
+        "contour_to_steady: matrix size mismatch"
+    ));
+    assert!(panics_with(
+        || steady_to_contour(&mut g, &SteadyGreen::new(SteadyGrid::new(nft, h), 1)),
+        "steady_to_contour: matrix size mismatch"
+    ));
 }
 
 #[test]
@@ -885,22 +912,146 @@ fn algorithms_resampling() {
     assert!((resample(&g1, 10).distance(&g2, FftDomain::Time) / n2 as f64) < 1e-6);
     assert!((resample(&g2, -10).distance(&g1, FftDomain::Time) / n1 as f64) < 1e-6);
     assert_eq!(g1.ret.time, g10.ret.time);
-    assert!(panics(|| resample(&g1, 0)));
-    assert!(panics(|| downsample(&g1, 3)));
-    assert!(panics(|| upsample(&g1, 0)));
+    assert!(panics_with(
+        || resample(&g1, 0),
+        "resample: factor must not be"
+    ));
+    assert!(panics_with(
+        || downsample(&g1, 3),
+        "downsample: wrong factor"
+    ));
+    assert!(panics_with(|| upsample(&g1, 0), "upsample: wrong factor"));
     // SteadyFunction: every factor-th time point
     let mut a = SteadyFunction::new(8, 1);
     for k in 0..8 {
-        a.time[k] = c((k + 1) as f64, 0.0);
-        a.freq[k] = c((k + 11) as f64, 0.0);
+        a.time[k] = Complex::new((k + 1) as f64, 0.0);
+        a.freq[k] = Complex::new((k + 11) as f64, 0.0);
     }
     let b = downsample_function(&a, 2);
     assert_eq!(
         b.time,
-        vec![c(1.0, 0.0), c(3.0, 0.0), c(5.0, 0.0), c(7.0, 0.0)]
+        vec![
+            Complex::new(1.0, 0.0),
+            Complex::new(3.0, 0.0),
+            Complex::new(5.0, 0.0),
+            Complex::new(7.0, 0.0)
+        ]
     );
     assert_eq!(
         b.freq,
-        vec![c(11.0, 0.0), c(12.0, 0.0), c(17.0, 0.0), c(18.0, 0.0)]
+        vec![
+            Complex::new(11.0, 0.0),
+            Complex::new(12.0, 0.0),
+            Complex::new(17.0, 0.0),
+            Complex::new(18.0, 0.0)
+        ]
     );
+}
+
+/// `observables::steady_density` is the trace of the density matrix: for a
+/// diagonal block of independent levels it is (up to the sign of the
+/// statistics) the sum of the occupation numbers `f(eps)`, and the
+/// off-diagonal entries do not contribute.
+#[test]
+fn algorithms_steady_density() {
+    let (beta, h) = (5.0f64, 0.01f64);
+    let mut g = SteadyGreen::new(SteadyGrid::new(64, h), 2);
+    let f: Vec<f64> = [-0.4f64, 0.7]
+        .iter()
+        .map(|e| 1.0 / (1.0 + (beta * e).exp()))
+        .collect();
+    // fermions: rho = -i G<(0), i.e. G<(0) = diag(i f(eps)) plus an
+    // off-diagonal entry
+    g.set_les(
+        0,
+        FftDomain::Time,
+        &[
+            Complex::new(0.0, f[0]),
+            Complex::new(0.3, -0.2),
+            Complex::new(-0.1, 0.4),
+            Complex::new(0.0, f[1]),
+        ],
+    );
+    assert_eq!(
+        steady_density(&g, Sign::Fermi),
+        Complex::new(f[0] + f[1], 0.0)
+    );
+    // bosons: rho = +i G<(0)
+    assert_eq!(
+        steady_density(&g, Sign::Bose),
+        Complex::new(-(f[0] + f[1]), 0.0)
+    );
+}
+
+/// `equilibrium::from_dos_mat` fills the Matsubara component alone: for a
+/// normalized, particle-hole symmetric density of states at `mu = 0` the
+/// diagonal is the real, symmetric `G^M(tau)` with
+/// `G^M(0) = G^M(beta) = -1/2` (fermions), the off-diagonal entries are
+/// zero and the real-time components are left alone.
+#[test]
+fn algorithms_from_dos_mat() {
+    let (h, beta, mu) = (0.01f64, 10.0, 0.0);
+    let cont = steady_algorithms_contour(8, 100, 2, h, beta);
+    let dos = GaussianDos::new(0.0, 2.0);
+    // the default window of the type cuts the tails at 6 sigma (a mass of
+    // 2e-9): integrate the whole normalized density of states
+    let (lo, hi) = (-40.0f64, 40.0);
+    let fill = Complex::new(7.0, -3.0);
+    let mut g = ContourGreen::new(&cont, Sign::Fermi, fill);
+    from_dos_mat(&mut g, &|x| dos.at(x), lo, hi, beta, mu, 100, 20);
+    assert!(
+        g.ret
+            .raw()
+            .iter()
+            .chain(g.less.raw())
+            .chain(g.lmix.raw())
+            .all(|z| *z == fill),
+        "from_dos_mat wrote a real-time component"
+    );
+    let ntau = cont.ntau;
+    for m in 0..=ntau {
+        let v = g.get_mat(m, 0, 0);
+        assert_eq!(v.im, 0.0, "m {m}: G^M is not real");
+        assert!(
+            (v - g.get_mat(ntau - m, 0, 0)).abs() < 1e-10,
+            "m {m}: G^M(tau) != G^M(beta - tau)"
+        );
+        assert_eq!(g.get_mat(m, 1, 1), v);
+        assert_eq!(
+            (g.get_mat(m, 0, 1), g.get_mat(m, 1, 0)),
+            (Complex::ZERO, Complex::ZERO)
+        );
+    }
+    // G^M(0) + G^M(beta) = -1 for any normalized fermionic density of
+    // states; here both equal -1/2
+    assert!(
+        (g.get_mat(0, 0, 0) + Complex::new(0.5, 0.0)).abs() < 1e-10,
+        "G^M(0) = {}",
+        g.get_mat(0, 0, 0)
+    );
+    assert!(
+        (g.get_mat(ntau, 0, 0) + Complex::new(0.5, 0.0)).abs() < 1e-10,
+        "G^M(beta) = {}",
+        g.get_mat(ntau, 0, 0)
+    );
+    // rejected arguments
+    let mut q = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
+    assert!(panics_with(
+        || from_dos_mat(&mut q, &|x| dos.at(x), lo, hi, beta, mu, 100, 21),
+        "nn must be even and >= 20, got 21"
+    ));
+    assert!(panics_with(
+        || from_dos_mat(&mut q, &|x| dos.at(x), lo, hi, beta, mu, 0, 20),
+        "limit must be >= 1"
+    ));
+    assert!(panics_with(
+        || from_dos_mat(&mut q, &|x| dos.at(x), lo, hi, 0.0, mu, 100, 20),
+        "beta must be positive"
+    ));
+    let rect = Contour::new(7, 99, 1, 2, 7.0 * h, beta);
+    let mut q = ContourGreen::new(&rect, Sign::Fermi, Complex::ZERO);
+    assert!(panics_with(
+        || from_dos_mat(&mut q, &|x| dos.at(x), lo, hi, beta, mu, 100, 20),
+        "G must be square"
+    ));
 }

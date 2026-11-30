@@ -10,9 +10,10 @@ use kadanoffbaym::weights::Integrator;
 
 use kadanoffbaym::convolution::convolution_timestep;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, TimeFunction};
 
-use super::util::prand;
+use kadanoffbaym::math::rand_c64_scaled;
 
 // ------------------------------------------------------------------
 // constants
@@ -47,23 +48,23 @@ fn green(d: usize, seed: &mut u64) -> ContourGreen {
     for t in 0..=WS_NT {
         for j in 0..=t {
             for x in g.ret_raw_block_mut(t, j) {
-                *x = prand(seed);
+                *x = rand_c64_scaled(seed, 1.0);
             }
         }
         for i in 0..=t {
             for x in g.less_raw_block_mut(i, t) {
-                *x = prand(seed);
+                *x = rand_c64_scaled(seed, 1.0);
             }
         }
         for m in 0..=WS_NTAU {
             for x in g.lmix_raw_block_mut(t, m) {
-                *x = prand(seed);
+                *x = rand_c64_scaled(seed, 1.0);
             }
         }
     }
     for m in 0..=WS_NTAU {
         for x in g.mat_raw_block_mut(m) {
-            *x = prand(seed);
+            *x = rand_c64_scaled(seed, 1.0);
         }
     }
     g
@@ -73,7 +74,7 @@ fn green(d: usize, seed: &mut u64) -> ContourGreen {
 fn middle(d: usize, seed: &mut u64) -> TimeFunction {
     let mut f = TimeFunction::zeros(WS_NT as usize, d, d);
     for x in f.raw_mut() {
-        *x = prand(seed);
+        *x = rand_c64_scaled(seed, 1.0);
     }
     f
 }

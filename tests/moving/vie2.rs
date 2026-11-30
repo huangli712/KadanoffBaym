@@ -12,12 +12,16 @@ use kadanoffbaym::base::MatsubaraMethod;
 use kadanoffbaym::types::MovingGreen;
 use kadanoffbaym::weights::Integrator;
 
-use kadanoffbaym::variants::init_from_green;
-use kadanoffbaym::vie2::vie2;
+use kadanoffbaym::vie2::{MovingVie2Workspace, vie2, vie2_moving_timestep};
 
-use super::util::{c, moving_row_error, panics, rand_c64_scaled, vie2_moving_step};
+use super::tutil::{
+    moving_from_full, moving_row_error, nan_max, negative_adjoint, panics_with,
+    random_realtime_green,
+};
+use kadanoffbaym::math::rand_c64_scaled;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 // ------------------------------------------------------------------
 // helpers
@@ -26,46 +30,16 @@ use super::util::prelude::*;
 /// Full function with random real-time data, exponentially decaying in
 /// t - t'. The Matsubara and mixing components are zero (reference
 /// `full_green`).
-fn full_green(cont: &Contour, state: &mut u64, scale: f64, les: bool) -> ContourGreen {
-    let d = cont.size1 as usize;
-    let ntime = cont.nt + 1; // KB point count
-    let mut x = ContourGreen::new(cont, Sign::Fermi, Complex::ZERO);
-    for n in 1..=ntime {
+fn decaying_random_green(cont: &Contour, state: &mut u64, scale: f64) -> ContourGreen {
+    let mut x = random_realtime_green(cont, Sign::Fermi, state);
+    for n in 1..=(cont.nt + 1) {
         for m in 1..=n {
-            let tau = (n - m) as f64 * 0.05;
-            let w = c(scale * (-tau).exp(), 0.0);
-            let r: Vec<Complex> = (0..(d * d)).map(|_| rand_c64_scaled(state, 1.0)).collect();
-            for (tq, rq) in x
-                .ret
-                .raw_block_at_mut(n - 1, m - 1)
-                .iter_mut()
-                .zip(r.iter())
-            {
-                *tq = w * *rq;
+            let w = Complex::new(scale * (-((n - m) as f64 * 0.05)).exp(), 0.0);
+            for z in x.ret.raw_block_at_mut(n - 1, m - 1).iter_mut() {
+                *z *= w;
             }
-            let l: Vec<Complex> = if les {
-                (0..(d * d)).map(|_| rand_c64_scaled(state, 1.0)).collect()
-            } else {
-                vec![Complex::ZERO; d * d]
-            };
-            let ll = if m == n {
-                let mut a = vec![Complex::ZERO; d * d];
-                for i in 0..d {
-                    for j in 0..d {
-                        a[i * d + j] = (l[i * d + j] - l[j * d + i].conj()) / 2.0;
-                    }
-                }
-                a
-            } else {
-                l
-            };
-            for (tq, lq) in x
-                .less
-                .raw_block_at_mut(m - 1, n - 1)
-                .iter_mut()
-                .zip(ll.iter())
-            {
-                *tq = w * *lq;
+            for z in x.less.raw_block_at_mut(m - 1, n - 1).iter_mut() {
+                *z *= w;
             }
         }
     }
@@ -76,28 +50,15 @@ fn full_green(cont: &Contour, state: &mut u64, scale: f64, les: bool) -> Contour
 /// lesser; reference `kernel`).
 fn kernel(cont: &Contour, state: &mut u64) -> (ContourGreen, ContourGreen) {
     let d = cont.size1 as usize;
-    let f = full_green(cont, state, 0.3, true);
-    let mut fcc = full_green(cont, state, 0.3, true);
+    let f = decaying_random_green(cont, state, 0.3);
+    let mut fcc = decaying_random_green(cont, state, 0.3);
     for m in 0..=cont.nt {
         let src = f.less.raw_block_at(m, m).to_vec();
         let blk = fcc.less.raw_block_at_mut(m, m);
-        for a in 0..d {
-            for b in 0..d {
-                blk[a * d + b] = -src[b * d + a].conj();
-            }
-        }
+        blk.copy_from_slice(&negative_adjoint(&src, d));
     }
     (f, fcc)
 }
-
-/// Moving copy of the full function `x` (partner `xcc`) at the 0-based
-/// step `n0` .
-fn moving_from_full(x: &ContourGreen, xcc: &ContourGreen, tc: i64, n0: i64) -> MovingGreen {
-    let mut m = MovingGreen::new(tc, x.ret.size1, x.sign);
-    init_from_green(&mut m, x, xcc, n0);
-    m
-}
-
 // ------------------------------------------------------------------
 // tests
 // ------------------------------------------------------------------
@@ -109,18 +70,20 @@ fn vie2_moving_zero_kernel_gives_q() {
         let (nt, tc, k) = (20i64, 9i64, 3i64);
         let mut state = 1u64;
         let cont = Contour::new(nt - 1, 4, d as i64, d as i64, (nt - 1) as f64 * h, beta);
-        let q = full_green(&cont, &mut state, 1.0, true);
+        let q = decaying_random_green(&cont, &mut state, 1.0);
         let z = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
         let n = nt - 1;
         let mut gm = moving_from_full(&z, &z, tc, n);
         let fm = moving_from_full(&z, &z, tc, n);
         let qm = moving_from_full(&q, &q, tc, n);
-        vie2_moving_step(n, &mut gm, &fm, &fm, &qm, h, k);
+        let integ = Integrator::new(k);
+        let mut ws = MovingVie2Workspace::new(k, gm.ret.size1);
+        vie2_moving_timestep(n, &mut gm, &fm, &fm, &qm, h, &integ, &mut ws);
         let mut e = 0.0f64;
         for j in 0..=tc {
             for q in 0..(d * d) {
-                e = e.max((gm.ret.mblock(0, j)[q] - qm.ret.mblock(0, j)[q]).abs());
-                e = e.max((gm.less.mblock(0, j)[q] - qm.less.mblock(0, j)[q]).abs());
+                e = nan_max(e, (gm.ret.mblock(0, j)[q] - qm.ret.mblock(0, j)[q]).abs());
+                e = nan_max(e, (gm.less.mblock(0, j)[q] - qm.less.mblock(0, j)[q]).abs());
             }
         }
         assert!(e < 1e-13, "d = {d}: {e}");
@@ -137,7 +100,7 @@ fn vie2_moving_window_covers_history() {
             // the Matsubara solver of order k needs enough points
             let cont = Contour::new(nt - 1, 12, d as i64, d as i64, (nt - 1) as f64 * h, beta);
             let (f, fcc) = kernel(&cont, &mut state);
-            let q = full_green(&cont, &mut state, 1.0, true);
+            let q = decaying_random_green(&cont, &mut state, 1.0);
             let mut g = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
             let integ = Integrator::new(k);
             vie2(
@@ -159,7 +122,9 @@ fn vie2_moving_window_covers_history() {
                 let fm = moving_from_full(&f, &fcc, tc, n0_r);
                 let fccm = moving_from_full(&fcc, &f, tc, n0_r);
                 let qm = moving_from_full(&q, &q, tc, n0_r);
-                vie2_moving_step(n0_r, &mut gm, &fm, &fccm, &qm, h, k);
+                let integ = Integrator::new(k);
+                let mut ws = MovingVie2Workspace::new(k, gm.ret.size1);
+                vie2_moving_timestep(n0_r, &mut gm, &fm, &fccm, &qm, h, &integ, &mut ws);
                 let (er, el) = moving_row_error(&gm, &g, n0_r);
                 assert!(er < 1e-10, "k = {k}, d = {d}: ret {er}");
                 assert!(el < 1e-10, "k = {k}, d = {d}: less {el}");
@@ -175,7 +140,7 @@ fn vie2_moving_short_window_finite_history_unchanged() {
     let mut state = 5u64;
     let cont = Contour::new(nt - 1, 4, d as i64, d as i64, (nt - 1) as f64 * h, beta);
     let (f, fcc) = kernel(&cont, &mut state);
-    let q = full_green(&cont, &mut state, 1.0, true);
+    let q = decaying_random_green(&cont, &mut state, 1.0);
     let mut g = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
     vie2(
         &mut g,
@@ -193,7 +158,9 @@ fn vie2_moving_short_window_finite_history_unchanged() {
     let fm = moving_from_full(&f, &fcc, tc, n);
     let fccm = moving_from_full(&fcc, &f, tc, n);
     let qm = moving_from_full(&q, &q, tc, n);
-    vie2_moving_step(n, &mut gm, &fm, &fccm, &qm, h, k);
+    let integ = Integrator::new(k);
+    let mut ws = MovingVie2Workspace::new(k, gm.ret.size1);
+    vie2_moving_timestep(n, &mut gm, &fm, &fccm, &qm, h, &integ, &mut ws);
     for j in 0..=tc {
         for z in gm.ret.mblock(0, j) {
             assert!(z.re.is_finite() && z.im.is_finite());
@@ -205,7 +172,7 @@ fn vie2_moving_short_window_finite_history_unchanged() {
     assert_eq!(gm.ret.mblock(2, 4), before);
     // the truncation changes the result
     let (er, el) = moving_row_error(&gm, &g, n);
-    assert!(er.max(el) > 1e-8, "er {er} el {el}");
+    assert!(nan_max(er, el) > 1e-8, "er {er} el {el}");
 }
 
 #[test]
@@ -215,11 +182,11 @@ fn vie2_moving_nonzero_mixing_no_full_equivalence() {
     let mut state = 7u64;
     let cont = Contour::new(nt - 1, 4, d as i64, d as i64, (nt - 1) as f64 * h, beta);
     let (mut f, mut fcc) = kernel(&cont, &mut state);
-    let mut q = full_green(&cont, &mut state, 1.0, true);
+    let mut q = decaying_random_green(&cont, &mut state, 1.0);
     // nonzero mixing components of the kernel and the source
     for x in [&mut f, &mut fcc, &mut q] {
         for z in x.lmix.raw_mut().iter_mut() {
-            *z = c(0.2, 0.0) * rand_c64_scaled(&mut state, 1.0);
+            *z = Complex::new(0.2, 0.0) * rand_c64_scaled(&mut state, 1.0);
         }
     }
     let mut g = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
@@ -233,14 +200,16 @@ fn vie2_moving_nonzero_mixing_no_full_equivalence() {
         h,
         MatsubaraMethod::Fixpoint,
     );
-    let lmax = g.lmix.raw().iter().map(|z| z.abs()).fold(0.0f64, f64::max);
+    let lmax = g.lmix.raw().iter().map(|z| z.abs()).fold(0.0, nan_max);
     assert!(lmax > 0.01, "{lmax}");
     let n = nt - 1;
     let mut gm = moving_from_full(&g, &g, n - 1, n);
     let fm = moving_from_full(&f, &fcc, n - 1, n);
     let fccm = moving_from_full(&fcc, &f, n - 1, n);
     let qm = moving_from_full(&q, &q, n - 1, n);
-    vie2_moving_step(n, &mut gm, &fm, &fccm, &qm, h, k);
+    let integ = Integrator::new(k);
+    let mut ws = MovingVie2Workspace::new(k, gm.ret.size1);
+    vie2_moving_timestep(n, &mut gm, &fm, &fccm, &qm, h, &integ, &mut ws);
     // the retarded component does not depend on the mixing components,
     // the lesser component misses the tv*vt term
     let (er, el) = moving_row_error(&gm, &g, n);
@@ -255,7 +224,7 @@ fn vie2_moving_failure_paths() {
     let mut state = 9u64;
     let cont = Contour::new(nt - 1, 4, d as i64, d as i64, (nt - 1) as f64 * h, beta);
     let (f, fcc) = kernel(&cont, &mut state);
-    let q = full_green(&cont, &mut state, 1.0, true);
+    let q = decaying_random_green(&cont, &mut state, 1.0);
     let n = nt - 1;
     let gm = moving_from_full(&q, &q, 7, n);
     let fm = moving_from_full(&f, &fcc, 7, n);
@@ -263,29 +232,54 @@ fn vie2_moving_failure_paths() {
     let qm = moving_from_full(&q, &q, 7, n);
     // tc >= 2k + 2: tc = 7 < 2*3 + 2
     let mut g1 = gm.clone();
-    assert!(panics(|| {
-        vie2_moving_step(n, &mut g1, &fm, &fccm, &qm, h, 3);
-    }));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(3);
+            let mut ws = MovingVie2Workspace::new(3, g1.ret.size1);
+            vie2_moving_timestep(n, &mut g1, &fm, &fccm, &qm, h, &integ, &mut ws);
+        },
+        "the truncated solver of order"
+    ));
     // wrong leading time step
     let mut g2 = gm.clone();
-    assert!(panics(|| {
-        vie2_moving_step(n + 1, &mut g2, &fm, &fccm, &qm, h, 2);
-    }));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(2);
+            let mut ws = MovingVie2Workspace::new(2, g2.ret.size1);
+            vie2_moving_timestep(n + 1, &mut g2, &fm, &fccm, &qm, h, &integ, &mut ws);
+        },
+        "is not the leading time step"
+    ));
     // (the alias check Q === G is subsumed by the borrow checker)
     // cut-off mismatch of Q
     let q8 = moving_from_full(&q, &q, 8, n);
     let mut g3 = gm.clone();
-    assert!(panics(|| {
-        vie2_moving_step(n, &mut g3, &fm, &fccm, &q8, h, 2);
-    }));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(2);
+            let mut ws = MovingVie2Workspace::new(2, g3.ret.size1);
+            vie2_moving_timestep(n, &mut g3, &fm, &fccm, &q8, h, &integ, &mut ws);
+        },
+        "the cut-offs differ"
+    ));
     // uninitialized G
     let mut gun = MovingGreen::new(7, d, Sign::Fermi);
-    assert!(panics(|| {
-        vie2_moving_step(n, &mut gun, &fm, &fccm, &qm, h, 2);
-    }));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(2);
+            let mut ws = MovingVie2Workspace::new(2, gun.ret.size1);
+            vie2_moving_timestep(n, &mut gun, &fm, &fccm, &qm, h, &integ, &mut ws);
+        },
+        "the moving object is not initialized"
+    ));
     // negative h
     let mut g4 = gm.clone();
-    assert!(panics(|| {
-        vie2_moving_step(n, &mut g4, &fm, &fccm, &qm, -h, 2);
-    }));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(2);
+            let mut ws = MovingVie2Workspace::new(2, g4.ret.size1);
+            vie2_moving_timestep(n, &mut g4, &fm, &fccm, &qm, -h, &integ, &mut ws);
+        },
+        "h must be positive"
+    ));
 }

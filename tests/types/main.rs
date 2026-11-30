@@ -4,10 +4,9 @@
 //           trait conventions, and contour initialization
 //
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod tutil;
 
 mod indexing;
-mod properties;
 mod structs;
 mod traits;

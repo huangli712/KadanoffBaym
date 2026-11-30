@@ -13,39 +13,22 @@ use kadanoffbaym::types::MovingGreen;
 use kadanoffbaym::convolution::{
     bubble1, bubble1_moving, bubble1_moving_herm, bubble2, bubble2_moving, bubble2_moving_herm,
 };
-use kadanoffbaym::variants::{forward, init_from_green, init_from_green_herm};
+use kadanoffbaym::variants::{forward, init_from_green_herm};
 
-use super::util::{moving_row_error, panics, rand_c64_scaled};
-
-use super::util::prelude::*;
+use super::tutil::{
+    fill_row, moving_from_full, moving_row_error, nan_max, panics_with, random_realtime_green,
+};
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 // ------------------------------------------------------------------
 // helpers
 // ------------------------------------------------------------------
 
-/// Fill the leading row of the moving function from the full
-/// functions, the same rule as `init_from_green` (reference
-/// `fill_row!`).
-fn fill_row(xm: &mut MovingGreen, x: &ContourGreen, xcc: &ContourGreen) {
-    let n = xm.tstp;
-    let d = xm.ret.size1;
-    for j in 0..=xm.tc.min(n) {
-        let r = x.ret.raw_block_at(n, n - j);
-        xm.ret.mblock_mut(0, j).copy_from_slice(r);
-        let s = xcc.less.raw_block_at(n - j, n);
-        let blk = xm.less.mblock_mut(0, j);
-        for a in 0..d {
-            for b in 0..d {
-                blk[a * d + b] = -s[b * d + a].conj();
-            }
-        }
-    }
-}
-
-/// Full Green's function with fixed random real-time data, the
-/// Matsubara and mixing components are zero .
-/// `nt_points` is the reference point count.
-fn full_green(nt_points: i64, d: usize, sign: Sign, seed: u64) -> ContourGreen {
+/// Full Green's function with fixed random real-time data on the contour
+/// of `nt_points` (the reference point count); the Matsubara and mixing
+/// components are zero .
+fn seeded_random_green(nt_points: i64, d: usize, sign: Sign, seed: u64) -> ContourGreen {
     let mut state = seed;
     let cont = Contour::new(
         nt_points - 1,
@@ -55,50 +38,7 @@ fn full_green(nt_points: i64, d: usize, sign: Sign, seed: u64) -> ContourGreen {
         (nt_points - 1) as f64 * 0.1,
         1.0,
     );
-    let mut f = ContourGreen::new(&cont, sign, Complex::ZERO);
-    for n in 1..=nt_points {
-        for m in 1..=n {
-            let r: Vec<Complex> = (0..(d * d))
-                .map(|_| rand_c64_scaled(&mut state, 1.0))
-                .collect();
-            let rr = if m == n {
-                let mut a = r.clone();
-                for i in 0..d {
-                    for j in 0..d {
-                        a[i * d + j] = (r[i * d + j] - r[j * d + i].conj()) / 2.0;
-                    }
-                }
-                a
-            } else {
-                r
-            };
-            f.ret.raw_block_at_mut(n - 1, m - 1).copy_from_slice(&rr);
-            let l: Vec<Complex> = (0..(d * d))
-                .map(|_| rand_c64_scaled(&mut state, 1.0))
-                .collect();
-            let ll = if m == n {
-                let mut a = l.clone();
-                for i in 0..d {
-                    for j in 0..d {
-                        a[i * d + j] = (l[i * d + j] - l[j * d + i].conj()) / 2.0;
-                    }
-                }
-                a
-            } else {
-                l
-            };
-            f.less.raw_block_at_mut(m - 1, n - 1).copy_from_slice(&ll);
-        }
-    }
-    f
-}
-
-/// Moving copy of the full function `x` (hermitian partner `xcc`) with
-/// the leading 0-based time step `n` .
-fn moving_green(x: &ContourGreen, xcc: &ContourGreen, tc: i64, n: i64) -> MovingGreen {
-    let mut g = MovingGreen::new(tc, x.ret.size1, x.sign);
-    init_from_green(&mut g, x, xcc, n);
-    g
+    random_realtime_green(&cont, sign, &mut state)
 }
 
 fn sign_product(sa: Sign, sb: Sign) -> Sign {
@@ -154,20 +94,22 @@ fn moving_bubble_full_equivalence() {
             ] {
                 for &tc in &[3i64, 6] {
                     for &herm in &[true, false] {
-                        for &imap in &[0i32, 1] {
+                        // both index maps coincide for d = 1
+                        let maps: &[i32] = if d == 1 { &[0] } else { &[0, 1] };
+                        for &imap in maps {
                             let nt_points = 12i64;
                             let n = 7i64;
-                            let a_full = full_green(nt_points, d, sa, 1);
-                            let b_full = full_green(nt_points, d, sb, 3);
+                            let a_full = seeded_random_green(nt_points, d, sa, 1);
+                            let b_full = seeded_random_green(nt_points, d, sb, 3);
                             let acc_full = if herm {
                                 a_full.clone()
                             } else {
-                                full_green(nt_points, d, sa, 2)
+                                seeded_random_green(nt_points, d, sa, 2)
                             };
                             let bcc_full = if herm {
                                 b_full.clone()
                             } else {
-                                full_green(nt_points, d, sb, 4)
+                                seeded_random_green(nt_points, d, sb, 4)
                             };
                             let sp = sign_product(sa, sb);
                             let cont = Contour::new(
@@ -203,16 +145,16 @@ fn moving_bubble_full_equivalence() {
                                     }
                                 }
                             }
-                            let mut am = moving_green(&a_full, &acc_full, tc, n);
-                            let mut accm = moving_green(&acc_full, &a_full, tc, n);
-                            let mut bm = moving_green(&b_full, &bcc_full, tc, n);
-                            let mut bccm = moving_green(&bcc_full, &b_full, tc, n);
+                            let mut am = moving_from_full(&a_full, &acc_full, tc, n);
+                            let mut accm = moving_from_full(&acc_full, &a_full, tc, n);
+                            let mut bm = moving_from_full(&b_full, &bcc_full, tc, n);
+                            let mut bccm = moving_from_full(&bcc_full, &b_full, tc, n);
                             let mut cm = MovingGreen::new(tc, d, sp);
                             let empty = ContourGreen::new(&cont, sp, Complex::ZERO);
                             init_from_green_herm(&mut cm, &empty, n);
                             step_bubble(name, &mut cm, n, d, imap, &am, &accm, &bm, &bccm);
                             let (er, el) = moving_row_error(&cm, &cf, n);
-                            let e0 = if cmpless { er.max(el) } else { er };
+                            let e0 = if cmpless { nan_max(er, el) } else { er };
                             assert!(e0 < 1e-12, "row {n}: {e0}");
                             // two forward! steps
                             for s in 1..=2i64 {
@@ -229,11 +171,11 @@ fn moving_bubble_full_equivalence() {
                                 forward(&mut cm);
                                 step_bubble(name, &mut cm, n + s, d, imap, &am, &accm, &bm, &bccm);
                                 let (er, el) = moving_row_error(&cm, &cf, n + s);
-                                let e = if cmpless { er.max(el) } else { er };
+                                let e = if cmpless { nan_max(er, el) } else { er };
                                 assert!(e < 1e-12, "row {}: {e}", n + s);
                             }
                             let (er, el) = moving_row_error(&cm, &cf, n);
-                            let eh = if cmpless { er.max(el) } else { er };
+                            let eh = if cmpless { nan_max(er, el) } else { er };
                             assert!(eh < 1e-12, "history {n}: {eh}");
                         }
                     }
@@ -246,35 +188,53 @@ fn moving_bubble_full_equivalence() {
 #[test]
 fn moving_bubble_failure_paths() {
     let (d, tc, n) = (2usize, 3i64, 5i64);
-    let ffull = full_green(8, d, Sign::Fermi, 1);
-    let bfull = full_green(8, d, Sign::Bose, 2);
-    let a = moving_green(&ffull, &ffull, tc, n);
-    let mut cb = moving_green(&bfull, &bfull, tc, n);
-    let mut cf = moving_green(&ffull, &ffull, tc, n);
-    let a_tc = moving_green(&ffull, &ffull, tc + 1, n);
+    let ffull = seeded_random_green(8, d, Sign::Fermi, 1);
+    let bfull = seeded_random_green(8, d, Sign::Bose, 2);
+    let a = moving_from_full(&ffull, &ffull, tc, n);
+    let mut cb = moving_from_full(&bfull, &bfull, tc, n);
+    let mut cf = moving_from_full(&ffull, &ffull, tc, n);
+    let a_tc = moving_from_full(&ffull, &ffull, tc + 1, n);
     // wrong leading time step
-    assert!(panics(|| {
-        bubble1_moving_herm(n + 1, &mut cb, 1, 1, &a, 0, 0, &a, 0, 0);
-    }));
+    assert!(panics_with(
+        || {
+            bubble1_moving_herm(n + 1, &mut cb, 1, 1, &a, 0, 0, &a, 0, 0);
+        },
+        "is not the leading time step"
+    ));
     // statistics mismatch
-    assert!(panics(|| {
-        let mut am = moving_green(&ffull, &ffull, tc, n);
-        bubble1_moving_herm(n, &mut am, 1, 1, &a, 0, 0, &a, 0, 0);
-    }));
-    assert!(panics(|| {
-        bubble2_moving_herm(n, &mut cf, 1, 1, &a, 0, 0, &a, 0, 0);
-    }));
+    assert!(panics_with(
+        || {
+            let mut am = moving_from_full(&ffull, &ffull, tc, n);
+            bubble1_moving_herm(n, &mut am, 1, 1, &a, 0, 0, &a, 0, 0);
+        },
+        "the statistics of C must be sign(A) * sign(B)"
+    ));
+    assert!(panics_with(
+        || {
+            bubble2_moving_herm(n, &mut cf, 1, 1, &a, 0, 0, &a, 0, 0);
+        },
+        "the statistics of C must be sign(A) * sign(B)"
+    ));
     // orbital index out of bounds
-    assert!(panics(|| {
-        bubble2_moving(n, &mut cb, 3, 1, &a, &a, 1, 1, &a, &a, 1, 1);
-    }));
+    assert!(panics_with(
+        || {
+            bubble2_moving(n, &mut cb, 3, 1, &a, &a, 1, 1, &a, &a, 1, 1);
+        },
+        "orbital index"
+    ));
     // cut-off mismatch
-    assert!(panics(|| {
-        bubble1_moving_herm(n, &mut cb, 1, 1, &a, 0, 0, &a_tc, 0, 0);
-    }));
+    assert!(panics_with(
+        || {
+            bubble1_moving_herm(n, &mut cb, 1, 1, &a, 0, 0, &a_tc, 0, 0);
+        },
+        "the cut-offs differ"
+    ));
     // uninitialized partner
-    assert!(panics(|| {
-        let un = MovingGreen::new(tc, d, Sign::Fermi);
-        bubble1_moving_herm(n, &mut cb, 1, 1, &a, 0, 0, &un, 0, 0);
-    }));
+    assert!(panics_with(
+        || {
+            let un = MovingGreen::new(tc, d, Sign::Fermi);
+            bubble1_moving_herm(n, &mut cb, 1, 1, &a, 0, 0, &un, 0, 0);
+        },
+        "the moving object is not initialized"
+    ));
 }

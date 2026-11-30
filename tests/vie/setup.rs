@@ -17,12 +17,16 @@ pub(crate) use kadanoffbaym::vie2::{
     vie2_timestep_ret, vie2_timestep_singular,
 };
 
-pub(crate) use super::util::{
-    c, check_order_gate, constant_time_function, is_release, test_hamiltonian_a,
-    test_hamiltonian_b, test_interaction,
+pub(crate) use super::tutil::{
+    check_order_gate, constant_time_function, embed_block, embed_sigma, embedded_hamiltonian,
+    is_release, nan_max, test_hamiltonian_a, test_hamiltonian_b, test_interaction,
 };
 
-pub(crate) use super::util::prelude::*;
+pub(crate) use kadanoffbaym::complex::Complex;
+pub(crate) use kadanoffbaym::linalg::DenseMat;
+pub(crate) use kadanoffbaym::types::{
+    Contour, ContourGreen, MATSUBARA, MatComp, Sign, TimeFunction,
+};
 
 // ------------------------------------------------------------------
 // helper types
@@ -47,8 +51,8 @@ pub(crate) struct VtSetup {
 /// Errors of the ret, tv, and les components per element; the
 /// Matsubara component is taken from the exact solution (reference
 /// `errors`).
-pub(crate) fn errors(ks: i64, nt: i64, sign: Sign) -> (f64, f64, f64) {
-    let s = setup(nt, ks, sign);
+pub(crate) fn vie2_errors(ks: i64, nt: i64, sign: Sign) -> (f64, f64, f64) {
+    let s = vie2_setup(nt, ks, sign);
     let mut g = ContourGreen::new(&s.contour, s.sign, Complex::ZERO);
     g.mat.raw_mut().copy_from_slice(s.g.mat.raw());
     let ik = Integrator::new(ks);
@@ -71,9 +75,9 @@ pub(crate) fn errors(ks: i64, nt: i64, sign: Sign) -> (f64, f64, f64) {
     let mut et = 0.0f64;
     let mut el = 0.0f64;
     for n in 0..=s.nt {
-        er = er.max(g.distance_ret(&s.g, n) / (n + 1) as f64);
-        et = et.max(g.distance_lmix(&s.g, n) / (ntau + 1) as f64);
-        el = el.max(g.distance_less(&s.g, n) / (n + 1) as f64);
+        er = nan_max(er, g.distance_ret(&s.g, n) / (n + 1) as f64);
+        et = nan_max(et, g.distance_lmix(&s.g, n) / (ntau + 1) as f64);
+        el = nan_max(el, g.distance_less(&s.g, n) / (n + 1) as f64);
     }
     (er, et, el)
 }
@@ -88,7 +92,7 @@ pub(crate) fn same_green(a: &ContourGreen, b: &ContourGreen) -> bool {
 /// Exact solution G, kernel F, partner Fcc, and source Q; the kernels
 /// are evaluated by the convolution of order `ks` (reference
 /// `setup`). `nt` is the number of real time intervals.
-pub(crate) fn setup(nt: i64, ks: i64, sign: Sign) -> VtSetup {
+pub(crate) fn vie2_setup(nt: i64, ks: i64, sign: Sign) -> VtSetup {
     let (ntau, beta, tmax) = (200i64, 1.0, 2.0);
     let mu = if sign == Sign::Fermi { 0.1 } else { -2.5 };
     let h = tmax / nt as f64;
@@ -99,78 +103,12 @@ pub(crate) fn setup(nt: i64, ks: i64, sign: Sign) -> VtSetup {
         test_hamiltonian_b(),
         test_interaction(),
     );
-    let mut hfull = DenseMat::zeros(4);
-    for i in 0..4 {
-        for j in 0..4 {
-            let x = if i < 2 && j < 2 {
-                ha.get(i, j)
-            } else if i < 2 {
-                v.get(i, j - 2)
-            } else if j < 2 {
-                v.get(j, i - 2).conj()
-            } else {
-                hb.get(i - 2, j - 2)
-            };
-            hfull.set(i, j, x);
-        }
-    }
+    let hfull = embedded_hamiltonian(&ha, &hb, &v);
     let mut gf = ContourGreen::new(&c4, sign, Complex::ZERO);
     from_ham(&mut gf, mu, &hfull, beta, h);
     let mut gx = ContourGreen::new(&c2, sign, Complex::ZERO);
-    // upper-left 2 x 2 block of each 4 x 4 block (strided extraction)
-    for m in 0..=(ntau as usize) {
-        for a in 0..2usize {
-            for b in 0..2usize {
-                gx.mat.block_mut(m)[a * 2 + b] = gf.mat.block(m)[a * 4 + b];
-            }
-        }
-    }
-    for i in 0..=nt {
-        for m in 0..=(ntau as usize) {
-            for a in 0..2usize {
-                for b in 0..2usize {
-                    gx.lmix.raw_block_at_mut(i, m as i64)[a * 2 + b] =
-                        gf.lmix.raw_block_at(i, m as i64)[a * 4 + b];
-                }
-            }
-        }
-        for j in 0..=i {
-            for a in 0..2usize {
-                for b in 0..2usize {
-                    gx.ret.raw_block_at_mut(i, j)[a * 2 + b] = gf.ret.raw_block_at(i, j)[a * 4 + b];
-                    gx.less.raw_block_at_mut(j, i)[a * 2 + b] =
-                        gf.less.raw_block_at(j, i)[a * 4 + b];
-                }
-            }
-        }
-    }
-    let mut gb = ContourGreen::new(&c2, sign, Complex::ZERO);
-    from_ham(&mut gb, mu, &hb, beta, h);
-    let vadj = v.adjoint();
-    let mut sigma = ContourGreen::new(&c2, sign, Complex::ZERO);
-    let put = |blk: &[Complex], out: &mut [Complex]| {
-        let src = DenseMat::from_vec(2, 2, blk.to_vec());
-        let s2 = v.mat_mul(&src).mat_mul(&vadj);
-        out.copy_from_slice(s2.raw());
-    };
-    for m in 0..=(ntau as usize) {
-        put(gb.mat.block(m), sigma.mat.block_mut(m));
-    }
-    for i in 0..=nt {
-        for m in 0..=(ntau as usize) {
-            put(
-                gb.lmix.raw_block_at(i, m as i64),
-                sigma.lmix.raw_block_at_mut(i, m as i64),
-            );
-        }
-        for j in 0..=i {
-            put(gb.ret.raw_block_at(i, j), sigma.ret.raw_block_at_mut(i, j));
-            put(
-                gb.less.raw_block_at(j, i),
-                sigma.less.raw_block_at_mut(j, i),
-            );
-        }
-    }
+    embed_block(&mut gx, &gf, 2);
+    let sigma = embed_sigma(&c2, &hb, &v, mu, beta, h, sign);
     let mut qg = ContourGreen::new(&c2, sign, Complex::ZERO);
     from_ham(&mut qg, mu, &ha, beta, h);
     let ik = Integrator::new(ks);
@@ -178,8 +116,8 @@ pub(crate) fn setup(nt: i64, ks: i64, sign: Sign) -> VtSetup {
     let mut fcc = ContourGreen::new(&c2, sign, Complex::ZERO);
     convolution_ab(&mut f, &qg, &sigma, &ik, beta, h);
     convolution_ab(&mut fcc, &sigma, &qg, &ik, beta, h);
-    f.smul(c(-1.0, 0.0));
-    fcc.smul(c(-1.0, 0.0));
+    f.smul(Complex::new(-1.0, 0.0));
+    fcc.smul(Complex::new(-1.0, 0.0));
     VtSetup {
         g: gx,
         f,
@@ -193,7 +131,7 @@ pub(crate) fn setup(nt: i64, ks: i64, sign: Sign) -> VtSetup {
     }
 }
 
-/// GW-like calling pattern ; `nt = 12`.
+/// GW-like calling pattern; `nt = 12`.
 pub(crate) fn sin_pattern<F>(k: i64, sign: Sign, mut call: F) -> (ContourGreen, TimeFunction)
 where
     F: FnMut(
@@ -210,7 +148,7 @@ where
         f64,
     ),
 {
-    let s = setup(12, k, sign);
+    let s = vie2_setup(12, k, sign);
     let nt = s.nt;
     let (mut f, mut fcc, mut q) = (s.f.clone(), s.fcc.clone(), s.q.clone());
     let mut fs = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
@@ -218,16 +156,16 @@ where
     for t in MATSUBARA..=nt {
         let ijl = (t + 1) as f64;
         let fs_blk = [
-            c(0.3 + 0.01 * ijl, 0.0),
-            c(0.0, 0.1),
-            c(0.0, -0.1),
-            c(-0.2, 0.0),
+            Complex::new(0.3 + 0.01 * ijl, 0.0),
+            Complex::new(0.0, 0.1),
+            Complex::new(0.0, -0.1),
+            Complex::new(-0.2, 0.0),
         ];
         let qs_blk = [
-            c(0.5, 0.0),
-            c(0.2 + 0.01 * ijl, 0.0),
-            c(-0.3, 0.0),
-            c(-0.4, 0.0),
+            Complex::new(0.5, 0.0),
+            Complex::new(0.2 + 0.01 * ijl, 0.0),
+            Complex::new(-0.3, 0.0),
+            Complex::new(-0.4, 0.0),
         ];
         for a in 0..2usize {
             for b in 0..2usize {
@@ -244,7 +182,7 @@ where
     // repeated calls at tstp = 0 (the Matsubara axis)
     for it in 1..=2i64 {
         for x in [&mut f, &mut fcc, &mut q] {
-            x.smul_at(MATSUBARA, c(1.0 + 0.01 * it as f64, 0.0));
+            x.smul_at(MATSUBARA, Complex::new(1.0 + 0.01 * it as f64, 0.0));
         }
         call(
             MATSUBARA, &mut g, &mut gs, &f, &fcc, &fs, &q, &qs, &ik, s.beta, s.h,
@@ -254,12 +192,13 @@ where
     for it in 1..=2i64 {
         for t in 0..=k {
             for x in [&mut f, &mut fcc, &mut q] {
-                x.smul_at(t, c(1.0 + 0.01 * it as f64, 0.0));
+                x.smul_at(t, Complex::new(1.0 + 0.01 * it as f64, 0.0));
             }
         }
         for a in 0..2usize {
             for b in 0..2usize {
-                let v = fs.block(k)[a * 2 + b] + c(0.001 * it as f64, 0.0) * id.get(a, b);
+                let v =
+                    fs.block(k)[a * 2 + b] + Complex::new(0.001 * it as f64, 0.0) * id.get(a, b);
                 fs.set(k, a, b, v);
             }
         }
@@ -273,11 +212,12 @@ where
     for tstp in (k + 1)..=nt {
         for it in 1..=2i64 {
             for x in [&mut f, &mut fcc, &mut q] {
-                x.smul_at(tstp, c(1.0 + 0.01 * it as f64, 0.0));
+                x.smul_at(tstp, Complex::new(1.0 + 0.01 * it as f64, 0.0));
             }
             for a in 0..2usize {
                 for b in 0..2usize {
-                    let v = fs.block(tstp)[a * 2 + b] + c(0.001 * it as f64, 0.0) * id.get(a, b);
+                    let v = fs.block(tstp)[a * 2 + b]
+                        + Complex::new(0.001 * it as f64, 0.0) * id.get(a, b);
                     fs.set(tstp, a, b, v);
                 }
             }
@@ -353,7 +293,7 @@ pub(crate) fn sin_reference(
         let gsm = DenseMat::from_vec(2, 2, gsing.block(i).to_vec());
         tf1.rmul_at(i, &gsm, Adjoint::No);
         let step = timestep_at(&tf1, i.max(0));
-        tq.incr_by_step(i, &step, c(-1.0, 0.0));
+        tq.incr_by_step(i, &step, Complex::new(-1.0, 0.0));
     }
     vie2_timestep(
         tstp,

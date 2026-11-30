@@ -3,6 +3,9 @@
 // Purpose : quadrature weights and their reference comparison
 //
 
+#[path = "../util/mod.rs"]
+mod tutil;
+
 #[path = "../../util/mod.rs"]
 mod util;
 

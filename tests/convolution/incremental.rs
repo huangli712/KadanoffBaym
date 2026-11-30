@@ -4,10 +4,7 @@
 //           component-level contracts
 //
 
-use std::panic::AssertUnwindSafe;
-
 use std::iter::once;
-use std::panic::catch_unwind;
 
 use kadanoffbaym::weights::Integrator;
 
@@ -18,11 +15,15 @@ use kadanoffbaym::convolution::{
     incr_convolution_mat, incr_convolution_ret, incr_convolution_ret_less, incr_convolution_step,
 };
 use kadanoffbaym::equilibrium::from_ham;
+use kadanoffbaym::observables::correlation_energy;
 use kadanoffbaym::storage::timestep_at;
 
-use super::util::{check_order_gate, is_release, rand_c64_scaled};
+use super::tutil::{check_order_gate, is_release, nan_max, panics_with};
+use kadanoffbaym::math::rand_c64_scaled;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, GreenTimeStep, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -245,23 +246,31 @@ fn slice_distance(exp: &ContourGreen, tstp: i64, x: &GreenTimeStep) -> f64 {
     if tstp == MATSUBARA {
         for m in 0..=(exp.ntau as i64) {
             for q in 0..(exp.size1 * exp.size2) {
-                err = err.max((x.mat.block(m as usize)[q] - exp.mat.block(m as usize)[q]).abs());
+                err = nan_max(
+                    err,
+                    (x.mat.block(m as usize)[q] - exp.mat.block(m as usize)[q]).abs(),
+                );
             }
         }
     } else {
         for j in 0..=tstp {
             for q in 0..(exp.size1 * exp.size2) {
-                err = err
-                    .max((x.ret.raw_block_at(tstp, j)[q] - exp.ret.raw_block_at(tstp, j)[q]).abs());
-                err = err.max(
+                err = nan_max(
+                    err,
+                    (x.ret.raw_block_at(tstp, j)[q] - exp.ret.raw_block_at(tstp, j)[q]).abs(),
+                );
+                err = nan_max(
+                    err,
                     (x.less.raw_block_at(j, tstp)[q] - exp.less.raw_block_at(j, tstp)[q]).abs(),
                 );
             }
         }
         for m in 0..=(exp.ntau as i64) {
             for q in 0..(exp.size1 * exp.size2) {
-                err = err
-                    .max((x.lmix.raw_block_at(0, m)[q] - exp.lmix.raw_block_at(tstp, m)[q]).abs());
+                err = nan_max(
+                    err,
+                    (x.lmix.raw_block_at(0, m)[q] - exp.lmix.raw_block_at(tstp, m)[q]).abs(),
+                );
             }
         }
     }
@@ -584,27 +593,29 @@ fn incr_less_diagonal_rule() {
                         }
                         let mut nrm = 0.0f64;
                         for d in delta.iter() {
-                            nrm = nrm.max(d.abs());
+                            nrm = nan_max(nrm, d.abs());
                         }
-                        dmax = dmax.max(nrm);
+                        dmax = nan_max(dmax, nrm);
                     }
                     if tstp >= 2 {
                         assert!(dmax > 1e-6, "correction vanished");
                     }
                     let dd = x.distance_less(&y, tstp);
-                    if dd > 1e-13 {
-                        eprintln!("FAIL k {k} tstp {tstp} dist {dd:.3e}");
-                        for m in 0..=tstp {
-                            for q in 0..4 {
-                                let xv = x.get_less(m, tstp, q / 2, q % 2);
-                                let yv = y.get_less(m, tstp, q / 2, q % 2);
-                                if (xv - yv).abs() > 1e-14 {
-                                    eprintln!("  m {m} q {q}: x {xv} y {yv}");
-                                }
+                    let mut bad = Vec::new();
+                    for m in 0..=tstp {
+                        for q in 0..4 {
+                            let xv = x.get_less(m, tstp, q / 2, q % 2);
+                            let yv = y.get_less(m, tstp, q / 2, q % 2);
+                            if (xv - yv).abs() > 1e-14 {
+                                bad.push(format!("m {m} q {q}: x {xv} y {yv}"));
                             }
                         }
                     }
-                    assert!(dd <= 1e-13);
+                    assert!(
+                        dd <= 1e-13,
+                        "k {k} tstp {tstp} dist {dd:.3e}: {}",
+                        bad.join("; ")
+                    );
                 } else {
                     assert_eq!(x.distance_less(&y, tstp), 0.0);
                 }
@@ -815,41 +826,6 @@ fn les_timediag_and_density_matrix() {
 }
 
 #[test]
-fn time_diagonal_convolution() {
-    let (nt, ntau) = (7i64, 500i64);
-    let (beta, h) = (5.0, 0.01);
-    let (wa, wb) = (1.123f64, 0.345);
-    let kt = 5i64;
-    let c = Contour::new(nt, ntau, 1, 1, nt as f64 * h, beta);
-    let mut a = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-    let mut b = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-    let mut ha = DenseMat::zeros(1);
-    ha.set(0, 0, Complex::new(wa, 0.0));
-    let mut hb = DenseMat::zeros(1);
-    hb.set(0, 0, Complex::new(wb, 0.0));
-    from_ham(&mut a, 0.0, &ha, beta, h);
-    from_ham(&mut b, 0.0, &hb, beta, h);
-    let mut ab = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-    convolution(&mut ab, &a, &a, None, &b, &b, &Integrator::new(kt), beta, h);
-    let nmax = ab.nt as i64;
-    let steps: Vec<i64> = once(MATSUBARA).chain(0..=nmax).collect();
-    for tstp in steps {
-        let rho =
-            convolution_density_matrix(tstp, &a, &a, None, &b, &b, &Integrator::new(kt), beta, h);
-        if tstp == MATSUBARA {
-            let want = -ab.mat.block(ntau as usize)[0];
-            assert!((rho.get(0, 0) - want).abs() < 1e-6);
-        } else {
-            let want = Complex::new(0.0, 1.0) * rho.get(0, 0);
-            assert!(
-                (ab.get_less(tstp, tstp, 0, 0) - want).abs() < 1e-6,
-                "t {tstp}"
-            );
-        }
-    }
-}
-
-#[test]
 fn preconditions_bounds() {
     let c = Contour::new(NTIME - 1, NTAU, 2, 2, (NTIME - 1) as f64 * HSTEP, BETA);
     let mut rng = 0x1111u64;
@@ -872,25 +848,55 @@ fn preconditions_bounds() {
         );
     };
     // out of range: ntime + 1
-    assert!(catch_unwind(AssertUnwindSafe(|| run(NTIME + 1))).is_err());
+    assert!(panics_with(
+        || run(NTIME + 1),
+        &format!(
+            "incr_convolution_ret: tstp {} beyond the last time step (target {}, operands {})",
+            NTIME + 1,
+            NTIME - 1,
+            NTIME - 1
+        )
+    ));
+    // the time step is inside a larger target but beyond the operands
+    let cbig = Contour::new(NTIME + 4, NTAU, 2, 2, (NTIME + 4) as f64 * HSTEP, BETA);
+    let mut big = ContourGreen::new(&cbig, Sign::Fermi, Complex::ZERO);
+    assert!(panics_with(
+        || incr_convolution(
+            NTIME + 1,
+            &mut big,
+            &a,
+            &acc,
+            None,
+            &a,
+            &acc,
+            &integ,
+            BETA,
+            HSTEP,
+            Complex::ONE
+        ),
+        &format!(
+            "incr_convolution_ret: tstp {} beyond the last time step (target {}, operands {})",
+            NTIME + 1,
+            NTIME + 4,
+            NTIME - 1
+        )
+    ));
     // ret at MATSUBARA
-    assert!(
-        catch_unwind(AssertUnwindSafe(|| {
-            incr_convolution_ret(
-                MATSUBARA,
-                &mut x,
-                &a,
-                &acc,
-                None,
-                &a,
-                &acc,
-                &integ,
-                HSTEP,
-                Complex::ONE,
-            )
-        }))
-        .is_err()
-    );
+    assert!(panics_with(
+        || incr_convolution_ret(
+            MATSUBARA,
+            &mut x,
+            &a,
+            &acc,
+            None,
+            &a,
+            &acc,
+            &integ,
+            HSTEP,
+            Complex::ONE,
+        ),
+        "tstp >= 0"
+    ));
 }
 
 #[test]
@@ -938,154 +944,48 @@ fn release_equal_time_order_gate() {
     }
 }
 
+/// `observables::correlation_energy` is one half of the real trace of the
+/// density matrix of the convolution `Sigma * G`; it vanishes for a
+/// vanishing self-energy and scales linearly with `Sigma`.
 #[test]
-fn incr_less_equals_partial_kernels() {
-    // mirror of the reference probe: X - Y must equal Delta exactly
-    let mut rng = 0xDEADBEEFu64;
-    let c = Contour::new(8, 12, 2, 2, 8.0 * 0.05, 2.0);
-    let k = 1i64;
-    let integ = Integrator::new(k);
-    let a = random_green(&c, Sign::Fermi, &mut rng);
-    let acc = random_green(&c, Sign::Fermi, &mut rng);
-    let b = random_green(&c, Sign::Fermi, &mut rng);
-    let bcc = random_green(&c, Sign::Fermi, &mut rng);
-    let f = random_function(&c, &mut rng);
-    let alpha = Complex::new(0.6, 0.2);
-    let tstp = 1i64;
-    let mut x = random_green(&c, Sign::Fermi, &mut rng);
-    let mut y = x.clone();
-    incr_convolution_less(
-        tstp,
-        &mut x,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        BETA,
-        HSTEP,
-        alpha,
-    );
-    add_partial_less_kernels(tstp, &mut y, &a, &acc, &f, &b, &bcc, &integ, alpha);
-    for m in 0..=tstp {
-        let delta = startup_delta(&integ, tstp, m, &a, &acc, &f, &bcc, alpha);
-        for (q, dq) in delta.iter().enumerate() {
-            let xv = x.get_less(m, tstp, q / 2, q % 2);
-            let yv = y.get_less(m, tstp, q / 2, q % 2);
-            eprintln!(
-                "m {m} q {q}: x-y {} delta {} resid {}",
-                xv - yv,
-                *dq,
-                (xv - yv) - *dq
+fn correlation_energy_matches_density_matrix() {
+    let mut rng = 0xC0FFEEu64;
+    for sign in [Sign::Fermi, Sign::Bose] {
+        for dims in [(1usize, 1usize), (2, 2)] {
+            let c = Contour::new(
+                NTIME - 1,
+                NTAU,
+                dims.0 as i64,
+                dims.1 as i64,
+                (NTIME - 1) as f64 * HSTEP,
+                BETA,
             );
-        }
-    }
-}
-
-#[test]
-fn incr_less_adv_diagonal_branch() {
-    let mut rng = 0xDEADBEEFu64;
-    let c = Contour::new(8, 12, 2, 2, 8.0 * 0.05, 2.0);
-    let k = 1i64;
-    let integ = Integrator::new(k);
-    let a = random_green(&c, Sign::Fermi, &mut rng);
-    let acc = random_green(&c, Sign::Fermi, &mut rng);
-    let b = random_green(&c, Sign::Fermi, &mut rng);
-    let bcc = random_green(&c, Sign::Fermi, &mut rng);
-    let f = random_function(&c, &mut rng);
-    let alpha = Complex::new(0.6, 0.2);
-    let tstp = 1i64;
-    // ONLY the diagonal branch of less_adv: recompute via the kernel both ways
-    let mut x = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-    let mut y = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-    // combined = ret_less + less_adv(diagonal) + lmix_rmix
-    incr_convolution_less(
-        tstp,
-        &mut x,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        BETA,
-        HSTEP,
-        alpha,
-    );
-    // partials
-    incr_convolution_ret_less(
-        tstp,
-        &mut y,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        BETA,
-        HSTEP,
-        alpha,
-    );
-    incr_convolution_less_adv(
-        tstp,
-        &mut y,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        HSTEP,
-        alpha,
-    );
-    incr_convolution_lmix_rmix(
-        tstp,
-        &mut y,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        BETA,
-        HSTEP,
-        alpha,
-    );
-    // isolate: subtract ret_less and lmix_rmix from x by running them on a third copy
-    let mut z = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-    incr_convolution_ret_less(
-        tstp,
-        &mut z,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        BETA,
-        HSTEP,
-        alpha,
-    );
-    incr_convolution_lmix_rmix(
-        tstp,
-        &mut z,
-        &a,
-        &acc,
-        Some(&f),
-        &b,
-        &bcc,
-        &integ,
-        BETA,
-        HSTEP,
-        alpha,
-    );
-    // x_adv = x - z (component arithmetic), y_adv = y - z
-    for m in 0..=tstp {
-        for q in 0..4usize {
-            let xv = x.get_less(m, tstp, q / 2, q % 2) - z.get_less(m, tstp, q / 2, q % 2);
-            let yv = y.get_less(m, tstp, q / 2, q % 2) - z.get_less(m, tstp, q / 2, q % 2);
-            eprintln!("m {m} q {q}: xadv {} yadv {} xadv-yadv {}", xv, yv, xv - yv);
+            let integ = Integrator::new(4);
+            let (g, _) = make_green(&c, sign, &mut rng);
+            let (s, _) = make_green(&c, sign, &mut rng);
+            let zero = ContourGreen::new(&c, sign, Complex::ZERO);
+            let mut scaled = s.clone();
+            scaled.smul(Complex::new(0.7, 0.0));
+            for t in all_steps() {
+                let rho = convolution_density_matrix(t, &s, &s, None, &g, &g, &integ, BETA, HSTEP);
+                let mut tr = Complex::ZERO;
+                for i in 0..dims.0 {
+                    tr += rho.get(i, i);
+                }
+                let e = correlation_energy(t, &g, &s, &integ, BETA, HSTEP);
+                assert!(
+                    (e - 0.5 * tr.re).abs() <= 1e-12 * (1.0 + tr.abs()),
+                    "t {t}: {e} vs {}",
+                    0.5 * tr.re
+                );
+                assert_eq!(correlation_energy(t, &g, &zero, &integ, BETA, HSTEP), 0.0);
+                let es = correlation_energy(t, &g, &scaled, &integ, BETA, HSTEP);
+                assert!(
+                    (es - 0.7 * e).abs() <= 1e-12 * (1.0 + e.abs()),
+                    "t {t}: {es} vs {}",
+                    0.7 * e
+                );
+            }
         }
     }
 }

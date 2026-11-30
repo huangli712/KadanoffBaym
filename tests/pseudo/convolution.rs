@@ -14,9 +14,12 @@ use kadanoffbaym::convolution::{
 };
 use kadanoffbaym::variants::pseudo_timestep;
 
-use super::util::{block_norm, c, panics, rand_c64_scaled};
+use super::tutil::{block_norm, nan_max, panics_with};
+use kadanoffbaym::math::rand_c64_scaled;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -66,7 +69,7 @@ fn constant_inputs(
     }
 }
 
-fn make_contour(d: i64) -> Contour {
+fn pseudo_convolution_contour(d: i64) -> Contour {
     Contour::new(NT, NTAU, d, d, NT as f64 * H, BETA)
 }
 
@@ -130,7 +133,7 @@ fn pseudo_conv_constant_kernels() {
     for k in 1..=5i64 {
         for d in [1usize, 2] {
             let integ = Integrator::new(k);
-            let cc = make_contour(d as i64);
+            let cc = pseudo_convolution_contour(d as i64);
             let mut state = (k * 10 + d as i64) as u64;
             let ma = random_matrix(d, &mut state);
             let mb = random_matrix(d, &mut state);
@@ -183,10 +186,10 @@ fn pseudo_conv_constant_kernels() {
                         .zip(block_of(&xfm))
                         .map(|(p, q)| *p * time_of(n) + q * (BETA - tau_of(mi)))
                         .collect();
-                    err = err.max(block_norm(&block_difference(
-                        x.lmix.raw_block_at(n, mi),
-                        &want,
-                    )));
+                    err = nan_max(
+                        err,
+                        block_norm(&block_difference(x.lmix.raw_block_at(n, mi), &want)),
+                    );
                 }
             }
             assert!(err < 1e-12 * scale, "k={k} d={d} lmix err {err}");
@@ -206,16 +209,16 @@ fn pseudo_conv_constant_kernels() {
 fn pseudo_conv_linear_kernels() {
     for k in 2..=5i64 {
         let integ = Integrator::new(k);
-        let cc = make_contour(1);
+        let cc = pseudo_convolution_contour(1);
         let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
         let mut b = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
         for mi in 0..=NTAU {
-            a.mat.block_mut(mi as usize)[0] = c(1.0, 0.0);
-            b.mat.block_mut(mi as usize)[0] = c(tau_of(mi), 0.0);
+            a.mat.block_mut(mi as usize)[0] = Complex::new(1.0, 0.0);
+            b.mat.block_mut(mi as usize)[0] = Complex::new(tau_of(mi), 0.0);
         }
         for n in 0..=NT {
             for mi in 0..=NTAU {
-                a.lmix.raw_block_at_mut(n, mi)[0] = c(tau_of(mi), 0.0);
+                a.lmix.raw_block_at_mut(n, mi)[0] = Complex::new(tau_of(mi), 0.0);
             }
         }
         let mut x = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
@@ -224,7 +227,7 @@ fn pseudo_conv_linear_kernels() {
         for mi in 0..=NTAU {
             let v = x.mat.block(mi as usize)[0];
             assert!(
-                (v - c(tau_of(mi) * tau_of(mi) / 2.0, 0.0)).abs() < 1e-12,
+                (v - Complex::new(tau_of(mi) * tau_of(mi) / 2.0, 0.0)).abs() < 1e-12,
                 "k={k} m={mi}"
             );
         }
@@ -237,7 +240,10 @@ fn pseudo_conv_linear_kernels() {
             for mi in 0..=NTAU {
                 let want =
                     (BETA - tau_of(mi)) * (BETA - tau_of(mi)) * (2.0 * BETA + tau_of(mi)) / 6.0;
-                err = err.max((x.lmix.raw_block_at(n, mi)[0] - c(want, 0.0)).abs());
+                err = nan_max(
+                    err,
+                    (x.lmix.raw_block_at(n, mi)[0] - Complex::new(want, 0.0)).abs(),
+                );
             }
         }
         assert!(err < 1e-12, "k={k} lmix err {err}");
@@ -247,7 +253,7 @@ fn pseudo_conv_linear_kernels() {
 #[test]
 fn pseudo_conv_greater_less_are_standard() {
     let integ = Integrator::new(4);
-    let cc = make_contour(2);
+    let cc = pseudo_convolution_contour(2);
     let mut state = 21u64;
     let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     random_inputs(&mut a, &mut state);
@@ -283,7 +289,7 @@ fn pseudo_conv_greater_less_are_standard() {
             &integ,
             BETA,
             H,
-            c(0.7, 0.0),
+            Complex::new(0.7, 0.0),
         );
         incr_convolution_ret(
             n,
@@ -295,7 +301,7 @@ fn pseudo_conv_greater_less_are_standard() {
             &fd,
             &integ,
             H,
-            c(0.7, 0.0),
+            Complex::new(0.7, 0.0),
         );
         incr_convolution_less(
             n,
@@ -308,18 +314,22 @@ fn pseudo_conv_greater_less_are_standard() {
             &integ,
             BETA,
             H,
-            c(0.7, 0.0),
+            Complex::new(0.7, 0.0),
         );
         for j in 0..=n {
-            err = err
-                .max(block_norm(&block_difference(
-                    x.ret.raw_block_at(n, j),
-                    y.ret.raw_block_at(n, j),
-                )))
-                .max(block_norm(&block_difference(
-                    x.less.raw_block_at(j, n),
-                    y.less.raw_block_at(j, n),
-                )));
+            err = nan_max(
+                err,
+                nan_max(
+                    block_norm(&block_difference(
+                        x.ret.raw_block_at(n, j),
+                        y.ret.raw_block_at(n, j),
+                    )),
+                    block_norm(&block_difference(
+                        x.less.raw_block_at(j, n),
+                        y.less.raw_block_at(j, n),
+                    )),
+                ),
+            );
         }
     }
     assert_eq!(err, 0.0);
@@ -335,14 +345,17 @@ fn pseudo_conv_greater_less_are_standard() {
         &integ,
         BETA,
         H,
-        c(0.7, 0.0),
+        Complex::new(0.7, 0.0),
     );
     let mut dmax = 0.0f64;
     for mi in 0..=NTAU {
-        dmax = dmax.max(block_norm(&block_difference(
-            x.lmix.raw_block_at(3, mi),
-            y.lmix.raw_block_at(3, mi),
-        )));
+        dmax = nan_max(
+            dmax,
+            block_norm(&block_difference(
+                x.lmix.raw_block_at(3, mi),
+                y.lmix.raw_block_at(3, mi),
+            )),
+        );
     }
     assert!(dmax > 1e-3);
 }
@@ -350,7 +363,7 @@ fn pseudo_conv_greater_less_are_standard() {
 #[test]
 fn pseudo_conv_masks() {
     let integ = Integrator::new(3);
-    let cc = make_contour(2);
+    let cc = pseudo_convolution_contour(2);
     let mut state = 31u64;
     let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     random_inputs(&mut a, &mut state);
@@ -369,10 +382,19 @@ fn pseudo_conv_masks() {
         &b,
         &integ,
         BETA,
-        c(1.5, 0.0),
+        Complex::new(1.5, 0.0),
         Some(mask.as_slice()),
     );
-    pseudo_incr_convolution_mat(&mut y, &a, None, &b, &integ, BETA, c(1.5, 0.0), None);
+    pseudo_incr_convolution_mat(
+        &mut y,
+        &a,
+        None,
+        &b,
+        &integ,
+        BETA,
+        Complex::new(1.5, 0.0),
+        None,
+    );
     for (mi, masked) in mask.iter().enumerate().take(NTAU as usize + 1) {
         let want = if *masked {
             y.mat.block(mi)
@@ -395,7 +417,7 @@ fn pseudo_conv_masks() {
         &integ,
         BETA,
         H,
-        c(1.5, 0.0),
+        Complex::new(1.5, 0.0),
         Some(mask.as_slice()),
     );
     pseudo_incr_convolution_lmix(
@@ -409,7 +431,7 @@ fn pseudo_conv_masks() {
         &integ,
         BETA,
         H,
-        c(1.5, 0.0),
+        Complex::new(1.5, 0.0),
         None,
     );
     for (mi, masked) in mask.iter().enumerate().take(NTAU as usize + 1) {
@@ -423,25 +445,28 @@ fn pseudo_conv_masks() {
     assert_eq!(x.distance_at(&x0, 4), 0.0);
     // a wrong-length mask is rejected
     let bad = [true, true, true];
-    assert!(panics(|| {
-        let mut xx = x0.clone();
-        pseudo_incr_convolution_mat(
-            &mut xx,
-            &a,
-            None,
-            &b,
-            &integ,
-            BETA,
-            c(1.0, 0.0),
-            Some(&bad[..]),
-        );
-    }));
+    assert!(panics_with(
+        || {
+            let mut xx = x0.clone();
+            pseudo_incr_convolution_mat(
+                &mut xx,
+                &a,
+                None,
+                &b,
+                &integ,
+                BETA,
+                Complex::new(1.0, 0.0),
+                Some(&bad[..]),
+            );
+        },
+        "assertion `left == right` failed: the mask must have"
+    ));
 }
 
 #[test]
 fn pseudo_conv_overall_stepwise_and_slice() {
     let integ = Integrator::new(5);
-    let cc = make_contour(2);
+    let cc = pseudo_convolution_contour(2);
     let mut state = 41u64;
     let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     random_inputs(&mut a, &mut state);
@@ -498,7 +523,7 @@ fn pseudo_conv_overall_stepwise_and_slice() {
 fn pseudo_conv_time_diagonal_density() {
     for k in [1i64, 3, 5] {
         let integ = Integrator::new(k);
-        let cc = make_contour(2);
+        let cc = pseudo_convolution_contour(2);
         let mut state = (51 + k) as u64;
         let mut a = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
         random_inputs(&mut a, &mut state);
@@ -555,7 +580,7 @@ fn pseudo_conv_time_diagonal_density() {
                 }
             }
             let want: Vec<Complex> = l.iter().map(|z| Complex::new(0.0, -1.0) * *z).collect();
-            err = err.max(block_norm(&block_difference(rho.raw(), &want)));
+            err = nan_max(err, block_norm(&block_difference(rho.raw(), &want)));
         }
         assert!(err < 1e-10, "k={k} err {err}");
         // the correction is not trivial for these (non-partner) inputs

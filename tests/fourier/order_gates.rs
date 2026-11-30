@@ -10,9 +10,10 @@ use kadanoffbaym::fourier::{
     dft_coefficients_cubic, dft_coefficients_linear, get_omega, matsubara_dft, matsubara_ft,
 };
 
-use super::util::{check_order_gate, is_release};
+use super::tutil::{check_order_gate, is_release, nan_max};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{MatComp, Sign};
 
 // ------------------------------------------------------------------
 // helpers
@@ -26,7 +27,7 @@ fn matsubara_error(g: &MatComp, eps: f64, beta: f64, sign: Sign, order: i64) -> 
         let x = matsubara_ft(m, g, &raw, sign, beta, order);
         let om = get_omega(m, beta, sign);
         let ex = Complex::ONE / Complex::new(-eps, om);
-        err = err.max((x[0] - ex).abs() / ex.abs());
+        err = nan_max(err, (x[0] - ex).abs() / ex.abs());
     }
     err
 }
@@ -101,7 +102,7 @@ fn release_order_gates() {
                 let x = Complex::new(dtau * w, 0.0) * d[m.rem_euclid(n) as usize][0];
                 let om = get_omega(m, beta, sign);
                 let ex = Complex::ONE / Complex::new(-eps, om);
-                worst = worst.max((x - ex).abs() / ex.abs());
+                worst = nan_max(worst, (x - ex).abs() / ex.abs());
             }
             worst
         };
@@ -132,7 +133,7 @@ fn release_order_gates() {
                     let x = matsubara_ft(m, &g, &d, wrong, beta, 0);
                     let om = get_omega(m, beta, sign);
                     let ex = Complex::ONE / Complex::new(-eps, om);
-                    worst = worst.max((x[0] - ex).abs() / ex.abs());
+                    worst = nan_max(worst, (x[0] - ex).abs() / ex.abs());
                 }
                 worst
             })

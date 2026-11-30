@@ -1,21 +1,19 @@
 // Project : KadanoffBaym
 // File    : tests/steady/data.rs
-// Purpose : the steady-state data layer: grid, arrays, elements, algebra,
-//           transforms, and text IO
+// Purpose : the steady-state data layer: the time/frequency transforms
+//           and their round trips
 //
-// Known deviations: the FFT scratch is internal to the transform
-// calls (no public scratch field), the reference `strides` check
-// is replaced by the block-size check, and the random data of the I/O
-// testset use the deterministic splitmix64 generator.
+// Known deviation: the FFT scratch is internal to the transform
+// calls (no public scratch field).
 
 use kadanoffbaym::fourier::FftIntegralMethod;
 use kadanoffbaym::types::{FftDomain, SteadyGreen, SteadyGrid};
 
 use kadanoffbaym::fourier::{integral_transform_to_freq, integral_transform_to_time};
 
-use super::util::*;
+use super::tutil::*;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
 
 // ------------------------------------------------------------------
 // helpers
@@ -28,7 +26,7 @@ fn transform_roundtrip_errors(nft: i64, method: FftIntegralMethod) -> Vec<f64> {
     let nt = nft / 2 - 1;
     let f = |x: f64| {
         let e = (-h * h * x * x).exp();
-        c((h * x).sin() * e, (h * x).cos() * e)
+        Complex::new((h * x).sin() * e, (h * x).cos() * e)
     };
     let mut errs = Vec::new();
     for comp in 0..2 {

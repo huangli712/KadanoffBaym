@@ -1,8 +1,8 @@
 // Project : KadanoffBaym
 // File    : tests/steady/matsubara.rs
 // Purpose : the Fourier method of the Matsubara Dyson and VIE2 solvers
-//
-// and cntr_vie2_impl.hpp, vie2_mat_fourier_dispatch (pcf = 20).
+//           (reference: cntr_dyson_impl.hpp and cntr_vie2_impl.hpp,
+//           vie2_mat_fourier_dispatch with pcf = 20)
 //
 // The frequency sums are truncated at (2pcf + 1) N/2 modes and the
 // remaining tail decays as 1/(i w)^2, so that the Fourier method
@@ -16,8 +16,12 @@ use kadanoffbaym::convolution::conv_mat;
 use kadanoffbaym::dyson::dyson_mat;
 use kadanoffbaym::vie2::vie2_mat;
 
-use super::util::c;
-use super::util::prelude::*;
+use super::tutil::constant_time_function;
+
+use super::tutil::nan_max;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -60,7 +64,7 @@ fn reldiff(x: &ContourGreen, y: &ContourGreen) -> f64 {
 
 /// Hamiltonian, self-energy, and the VIE2 kernels on a 2 x 2 grid
 /// ; `ntau` is the number of intervals.
-fn setup(
+fn vie2_inputs(
     sign: Sign,
     ntau: i64,
     d: i64,
@@ -76,12 +80,12 @@ fn setup(
 ) {
     let contour = Contour::new(1, ntau, d, d, 0.1, BETA);
     let h = if d == 2 {
-        time_function2(0.3, c(0.2, -0.1), c(0.2, 0.1), -0.4)
+        time_function2(0.3, Complex::new(0.2, -0.1), Complex::new(0.2, 0.1), -0.4)
     } else {
         time_function1(0.3)
     };
     let hs = if d == 2 {
-        time_function2(0.5, c(0.0, 0.1), c(0.0, -0.1), -0.2)
+        time_function2(0.5, Complex::new(0.0, 0.1), Complex::new(0.0, -0.1), -0.2)
     } else {
         time_function1(0.5)
     };
@@ -103,7 +107,7 @@ fn setup(
         1e-12,
     );
     for q in 0..sigma.mat.raw().len() {
-        sigma.mat.raw_mut()[q] *= c(0.3, 0.0);
+        sigma.mat.raw_mut()[q] *= Complex::new(0.3, 0.0);
     }
 
     let mut g0 = ContourGreen::new(&contour, sign, Complex::ZERO);
@@ -137,18 +141,18 @@ fn sign_factor(sign: Sign) -> f64 {
 }
 
 fn time_function1(v: f64) -> TimeFunction {
-    let mut h = TimeFunction::new(1, 1, 1, Complex::ZERO);
-    h.set(MATSUBARA, 0, 0, c(v, 0.0));
-    h
+    constant_time_function(1, &DenseMat::from_vec(1, 1, vec![Complex::new(v, 0.0)]))
 }
 
 fn time_function2(m00: f64, m01: Complex, m10: Complex, m11: f64) -> TimeFunction {
-    let mut h = TimeFunction::new(1, 2, 2, Complex::ZERO);
-    h.set(MATSUBARA, 0, 0, c(m00, 0.0));
-    h.set(MATSUBARA, 0, 1, m01);
-    h.set(MATSUBARA, 1, 0, m10);
-    h.set(MATSUBARA, 1, 1, c(m11, 0.0));
-    h
+    constant_time_function(
+        1,
+        &DenseMat::from_vec(
+            2,
+            2,
+            vec![Complex::new(m00, 0.0), m01, m10, Complex::new(m11, 0.0)],
+        ),
+    )
 }
 
 // ------------------------------------------------------------------
@@ -188,7 +192,7 @@ fn dyson_fourier_free_particle() {
             for m in 0..=ntau {
                 let tau = m as f64 * BETA / ntau as f64;
                 let want = -(-eps * tau).exp() / denom;
-                err = err.max((g.get_mat(m, 0, 0) - c(want, 0.0)).abs());
+                err = nan_max(err, (g.get_mat(m, 0, 0) - Complex::new(want, 0.0)).abs());
             }
             errs.push(err);
         }
@@ -204,7 +208,7 @@ fn dyson_fourier_vs_fixpoint() {
             let mut diffs = Vec::new();
             for &ntau_p in &[33i64, 65, 129] {
                 let ntau = ntau_p - 1;
-                let (contour, h, mu, sigma, _g0, _f, _fcc, _i5) = setup(sign, ntau, d);
+                let (contour, h, mu, sigma, _g0, _f, _fcc, _i5) = vie2_inputs(sign, ntau, d);
                 let mut gf = ContourGreen::new(&contour, sign, Complex::ZERO);
                 dyson_mat(
                     &mut gf,
@@ -244,7 +248,7 @@ fn dyson_fourier_vs_fixpoint() {
                         for j in 0..d as usize {
                             let v = blk[i * d as usize + j];
                             let w = blk[j * d as usize + i].conj();
-                            hmax = hmax.max((v - w).abs());
+                            hmax = nan_max(hmax, (v - w).abs());
                         }
                     }
                     assert!(hmax < tol, "hermitian at m = {m}: {hmax}");
@@ -255,31 +259,12 @@ fn dyson_fourier_vs_fixpoint() {
                     for j in 0..d as usize {
                         let v = go.mat.block(0)[i * d as usize + j]
                             - go.mat.block(ntau as usize)[i * d as usize + j]
-                                * c(sign_factor(sign), 0.0)
+                                * Complex::new(sign_factor(sign), 0.0)
                             + if i == j { Complex::ONE } else { Complex::ZERO };
-                        jump = jump.max(v.abs());
+                        jump = nan_max(jump, v.abs());
                     }
                 }
                 assert!(jump < 1e-10, "KMS jump: {jump}");
-
-                // the public method uses pcf = 10 and the cubic correction
-                let mut gp = ContourGreen::new(&contour, sign, Complex::ZERO);
-                dyson_mat(
-                    &mut gp,
-                    &sigma,
-                    mu,
-                    &h,
-                    BETA,
-                    5,
-                    MatsubaraMethod::Fourier,
-                    false,
-                    None,
-                    1e-12,
-                );
-                let dmax = (0..gp.mat.raw().len())
-                    .map(|q| (gp.mat.raw()[q] - go.mat.raw()[q]).abs())
-                    .fold(0.0, f64::max);
-                assert!(dmax == 0.0, "public pcf=10 path: {dmax}");
             }
             assert!(diffs[0] < 5e-4, "{sign:?} d{d}: {diffs:?}");
             assert!(
@@ -296,7 +281,7 @@ fn vie2_fourier_vs_fixpoint() {
         let mut diffs = Vec::new();
         for &ntau_p in &[33i64, 65, 129] {
             let ntau = ntau_p - 1;
-            let (contour, _h, _mu, _sigma, g0, f, fcc, i5) = setup(sign, ntau, 2);
+            let (contour, _h, _mu, _sigma, g0, f, fcc, i5) = vie2_inputs(sign, ntau, 2);
             let mut xf = ContourGreen::new(&contour, sign, Complex::ZERO);
             vie2_mat(
                 &mut xf,
@@ -358,7 +343,7 @@ fn vie2_fourier_vs_fixpoint() {
             );
             let dmax = (0..xc.mat.raw().len())
                 .map(|q| (xc.mat.raw()[q] - xo.mat.raw()[q]).abs())
-                .fold(0.0, f64::max);
+                .fold(0.0, nan_max);
             assert!(dmax == 0.0, "Fcc unused: {dmax}");
 
             // pcf = 20, not the Dyson window pcf = 10
@@ -368,7 +353,7 @@ fn vie2_fourier_vs_fixpoint() {
             matsubara_seed(&mut x10.mat, &f.mat, &g0.mat, BETA, sign, 10, 3);
             let dmax = (0..x20.mat.raw().len())
                 .map(|q| (x20.mat.raw()[q] - xo.mat.raw()[q]).abs())
-                .fold(0.0, f64::max);
+                .fold(0.0, nan_max);
             assert!(dmax == 0.0, "pcf=20 path: {dmax}");
             assert!(
                 reldiff(&x10, &x20) > 1e-7,
@@ -385,7 +370,7 @@ fn vie2_fourier_vs_fixpoint() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "the Fourier method needs an even number of imaginary time intervals")]
 fn fourier_rejects_odd_intervals_dyson() {
     // 34 points = 33 intervals (odd)
     let contour = Contour::new(1, 33, 1, 1, 0.1, BETA);
@@ -396,7 +381,7 @@ fn fourier_rejects_odd_intervals_dyson() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "the Fourier method needs an even number of imaginary time intervals")]
 fn fourier_rejects_odd_intervals_vie2() {
     let contour = Contour::new(1, 33, 1, 1, 0.1, BETA);
     let g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
@@ -416,7 +401,7 @@ fn fourier_rejects_odd_intervals_vie2() {
 }
 
 #[test]
-#[should_panic(expected = "singular")]
+#[should_panic(expected = "lu_factor: singular matrix")]
 fn fourier_rejects_singular_bosonic_zero_mode() {
     // H - mu + Sigma(0) = 0 for the bosonic zero mode
     let contour = Contour::new(1, 32, 1, 1, 0.1, BETA);

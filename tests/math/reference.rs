@@ -5,12 +5,17 @@
 
 use kadanoffbaym::weights::Integrator;
 
-use kadanoffbaym::algebra::frobenius_distance;
-use kadanoffbaym::equilibrium::{from_ham, from_mat, from_mat_k};
-use kadanoffbaym::math::{extrapolate_timestep, extrapolate_timestep_cf, interpolation};
-use kadanoffbaym::storage::timestep_at as timestep_slice;
+use kadanoffbaym::equilibrium::from_ham;
+use kadanoffbaym::math::{
+    extrapolate_timestep, extrapolate_timestep_cf, extrapolate_timestep_of_order, interpolation,
+    rand_c64_scaled,
+};
 
-use super::util::prelude::*;
+use super::tutil::panics_with;
+
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // helpers
@@ -34,23 +39,12 @@ fn lagrange_weights(p: usize, h: f64, x: f64) -> Vec<f64> {
 // ------------------------------------------------------------------
 
 #[test]
-fn utilities_reference() {
+fn extrapolate_and_interpolate_match_lagrange() {
     let (nt, ntau, kt) = (20i64, 100i64, 5i64);
     let (beta, h) = (5.0f64, 0.05f64);
     let ntauk = ntau; // intervals here == ntau+1 points
     let tmax = nt as f64 * h;
     let (w1, w2, w3) = (-1.0f64, 0.8, 0.7);
-    let (nu1, nu2, nu3) = (-2.0f64, 1.6, 1.4);
-    let mut ham1 = DenseMat::zeros(2);
-    ham1.set(0, 0, Complex::new(w1, 0.0));
-    ham1.set(1, 1, Complex::new(w2, 0.0));
-    ham1.set(0, 1, Complex::new(0.0, -w3));
-    ham1.set(1, 0, Complex::new(0.0, w3));
-    let mut ham2 = DenseMat::zeros(2);
-    ham2.set(0, 0, Complex::new(nu1, 0.0));
-    ham2.set(1, 1, Complex::new(nu2, 0.0));
-    ham2.set(0, 1, Complex::new(0.0, -nu3));
-    ham2.set(1, 0, Complex::new(0.0, nu3));
 
     // extrapolate timestep (Lagrange reference)
     {
@@ -170,94 +164,6 @@ fn utilities_reference() {
         }
         assert!(err < 1e-6, "interpolate function err {err}");
     }
-
-    // from_mat
-    {
-        let c = Contour::new(nt, ntauk, 2, 2, tmax, beta);
-        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g1, 0.0, &ham1, beta, h);
-        g2.memcpy_from_at(MATSUBARA, &g1);
-        from_mat(&mut g2);
-        assert!(g1.distance_at(&g2, 0) < 1e-6);
-    }
-
-    // from_mat_k
-    {
-        let c = Contour::new(nt, ntauk, 2, 2, tmax, beta);
-        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g1, 0.0, &ham1, beta, h);
-        g2.memcpy_from_at(MATSUBARA, &g1);
-        from_mat_k(&mut g2, kt);
-        let mut err = 0.0;
-        for n in 0..=kt {
-            for m in 0..=ntauk {
-                err += frobenius_distance(g1.lmix_raw_block(0, m), g2.lmix_raw_block(n, m));
-            }
-            err += frobenius_distance(g1.less_raw_block(n, n), g2.less_raw_block(n, n));
-            err += frobenius_distance(g1.ret_raw_block(n, n), g2.ret_raw_block(n, n));
-        }
-        assert!(err < 1e-6, "from_mat_k err {err}");
-    }
-
-    // distance_norm2
-    {
-        let c = Contour::new(nt, ntauk, 2, 2, tmax, beta);
-        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g1, 0.0, &ham1, beta, h);
-        from_ham(&mut g2, 0.0, &ham2, beta, h);
-        let dist_green = |tstp: i64, a: &ContourGreen, b: &ContourGreen| -> f64 {
-            let mut d = 0.0;
-            if tstp == MATSUBARA {
-                for m in 0..=ntauk {
-                    d += frobenius_distance(a.mat_raw_block(m), b.mat_raw_block(m));
-                }
-            } else {
-                for m in 0..=ntauk {
-                    d += frobenius_distance(a.lmix_raw_block(tstp, m), b.lmix_raw_block(tstp, m));
-                }
-                for j in 0..=tstp {
-                    d += frobenius_distance(a.less_raw_block(j, tstp), b.less_raw_block(j, tstp));
-                    d += frobenius_distance(a.ret_raw_block(tstp, j), b.ret_raw_block(tstp, j));
-                }
-            }
-            d
-        };
-        let mut err = 0.0;
-        for tstp in -1..=nt {
-            err += (g1.distance_at(&g2, tstp) - dist_green(tstp, &g1, &g2)).abs();
-        }
-        assert!(err < 1e-6, "distance_norm2 err {err}");
-    }
-
-    // force_matsubara_hermitian (mixed matsubara)
-    {
-        let mut ham3 = DenseMat::zeros(2);
-        ham3.set(0, 0, Complex::new(w2, 0.0));
-        ham3.set(1, 1, Complex::new(w1, 0.0));
-        ham3.set(0, 1, Complex::new(w3, 0.0));
-        ham3.set(1, 0, Complex::new(w3, 0.0));
-        let c = Contour::new(nt, ntauk, 2, 2, tmax, beta);
-        let mut g1 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        let mut g2 = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
-        from_ham(&mut g1, 0.0, &ham1, beta, h);
-        from_ham(&mut g2, 0.0, &ham3, beta, h);
-        let s2 = timestep_slice(&g2, 0);
-        g1.incr_by_step(MATSUBARA, &s2, Complex::new(0.0, 1.0));
-        g1.mat.force_matsubara_hermitian();
-        let mut err = 0.0;
-        for m in 0..=ntauk {
-            let blk = g1.mat_raw_block(m);
-            for a in 0..2 {
-                for b in 0..2 {
-                    err += (blk[a * 2 + b] - blk[b * 2 + a].conj()).abs();
-                }
-            }
-        }
-        assert!(err < 1e-6);
-    }
 }
 
 #[test]
@@ -265,21 +171,6 @@ fn function_reference() {
     let (nt, size1) = (50i64, 2usize);
     let (eps, eps2, h, kt) = (1e-7f64, 1e-3, 0.01, 5i64);
     let mut a = TimeFunction::new(nt as usize, size1, size1, Complex::ZERO);
-    let s2 = 2.0f64.sqrt();
-    let av = [
-        Complex::new(s2, 0.0),
-        Complex::new(0.0, s2),
-        Complex::new(0.0, -s2),
-        Complex::new(-s2, 0.0),
-    ];
-    let mut toterr = 0.0;
-    for m in 0..nt {
-        a.block_mut(m).copy_from_slice(&av);
-        for (x, y) in av.iter().zip(a.block(m).iter()) {
-            toterr += (*x - *y).abs();
-        }
-    }
-    assert!(toterr < eps);
 
     let cv = |t: f64| -> [Complex; 4] {
         let cs = t.cos();
@@ -334,5 +225,84 @@ fn function_reference() {
         }
         assert!(toterr0 < eps, "interp0 {toterr0}");
         assert!(toterr1 < eps2, "interp1 {toterr1}");
+    }
+}
+
+/// `extrapolate_timestep_of_order`: order 0 copies the rows along the
+/// time-translation diagonals (also for non-square blocks), the orders
+/// 1..=5 are the Lagrange extrapolation of `extrapolate_timestep`, and
+/// other orders are rejected.
+#[test]
+fn extrapolate_timestep_of_order_dispatch() {
+    let (nt, ntau, kt) = (20i64, 100i64, 5i64);
+    let (beta, h) = (5.0f64, 0.05f64);
+    let tmax = nt as f64 * h;
+    let (n, n1) = (12i64, 13i64);
+    for (d1, d2) in [(1i64, 1i64), (1, 2)] {
+        let c = Contour::new(nt, ntau, d1, d2, tmax, beta);
+        let mut state = 0x5EED_1234u64;
+        let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+        for i in 0..=nt {
+            for j in 0..=i {
+                for z in g.ret_raw_block_mut(i, j) {
+                    *z = rand_c64_scaled(&mut state, 1.0);
+                }
+            }
+            for m in 0..=ntau {
+                for z in g.lmix_raw_block_mut(i, m) {
+                    *z = rand_c64_scaled(&mut state, 1.0);
+                }
+            }
+            for j in i..=nt {
+                for z in g.less_raw_block_mut(i, j) {
+                    *z = rand_c64_scaled(&mut state, 1.0);
+                }
+            }
+        }
+        let snap = g.clone();
+        extrapolate_timestep_of_order(n, &mut g, 0);
+        // the new row and column are the old ones shifted by one step
+        for j in 0..=n {
+            assert_eq!(g.ret_raw_block(n1, n1 - j), snap.ret_raw_block(n, n - j));
+            assert_eq!(g.less_raw_block(n1 - j, n1), snap.less_raw_block(n - j, n));
+        }
+        assert_eq!(g.ret_raw_block(n1, 0), snap.ret_raw_block(n, 0));
+        assert_eq!(g.less_raw_block(0, n1), snap.less_raw_block(0, n));
+        for m in 0..=ntau {
+            assert_eq!(g.lmix_raw_block(n1, m), snap.lmix_raw_block(n, m));
+        }
+        // the rows up to `n` are untouched
+        for i in 0..=n {
+            for j in 0..=i {
+                assert_eq!(g.ret_raw_block(i, j), snap.ret_raw_block(i, j));
+            }
+            for m in 0..=ntau {
+                assert_eq!(g.lmix_raw_block(i, m), snap.lmix_raw_block(i, m));
+            }
+        }
+        for j in 0..=n {
+            for i in 0..=j {
+                assert_eq!(g.less_raw_block(i, j), snap.less_raw_block(i, j));
+            }
+        }
+        if d1 == d2 {
+            for ord in 1..=kt {
+                let mut a = snap.clone();
+                let mut r = snap.clone();
+                extrapolate_timestep_of_order(n, &mut a, ord);
+                extrapolate_timestep(n, &mut r, &Integrator::new(ord));
+                assert_eq!(a.ret.raw(), r.ret.raw());
+                assert_eq!(a.less.raw(), r.less.raw());
+                assert_eq!(a.lmix.raw(), r.lmix.raw());
+            }
+        }
+    }
+    let c = Contour::new(nt, ntau, 1, 1, tmax, beta);
+    let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+    for ord in [6i64, -1] {
+        assert!(panics_with(
+            || extrapolate_timestep_of_order(n, &mut g, ord),
+            &format!("order must be in 0..=5, got {ord}")
+        ));
     }
 }

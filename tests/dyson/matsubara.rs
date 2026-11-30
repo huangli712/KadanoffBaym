@@ -3,8 +3,6 @@
 // Purpose : the Matsubara Dyson equation solvers
 //
 
-use std::f64::consts::PI;
-
 use kadanoffbaym::base::MatsubaraMethod;
 use kadanoffbaym::weights::Integrator;
 
@@ -12,13 +10,15 @@ use kadanoffbaym::base::matsubara_seed;
 use kadanoffbaym::dyson::{dyson_mat, dyson_mat_cg, dyson_mat_fixpoint, dyson_mat_kernel};
 use kadanoffbaym::equilibrium::from_ham_mat;
 use kadanoffbaym::fourier::{matsubara_dft, matsubara_ft_direct};
-use kadanoffbaym::linalg::{expm, mat_inv};
 
-use super::util::{
-    c, embedded_hamiltonian, test_hamiltonian_a, test_hamiltonian_b, test_interaction,
+use super::tutil::{
+    constant_time_function, embed_sigma, embedded_hamiltonian, nan_max, test_hamiltonian_a,
+    test_hamiltonian_b, test_interaction,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, MatComp, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // helpers
@@ -38,24 +38,18 @@ fn embedded_green(
 ) -> (Contour, ContourGreen, ContourGreen, TimeFunction) {
     let (da, db) = (ha.nrows(), hb.nrows());
     let gfull = free_matsubara_green(&embedded_hamiltonian(ha, hb, v), mu, beta, ntau, sign);
-    let gb = free_matsubara_green(hb, mu, beta, ntau, sign);
 
     let contour = Contour::new(1, ntau as i64, da as i64, da as i64, 1.0, beta);
-    let mut sigma = ContourGreen::new(&contour, sign, Complex::ZERO);
     let mut g_exact = ContourGreen::new(&contour, sign, Complex::ZERO);
-    let vd = DenseMat::from_vec(da, db, v.raw().to_vec());
     for m in 0..=(ntau as i64) {
-        // Sigma = V gb V^dagger
-        let gbm = DenseMat::from_vec(db, db, gb.block(m as usize).to_vec());
-        let s = vd.mat_mul(&gbm).mat_mul(&vd.adjoint());
         for i in 0..da {
             for j in 0..da {
-                sigma.set_mat(m, i, j, s.get(i, j));
                 g_exact.set_mat(m, i, j, gfull.block(m as usize)[i * (da + db) + j]);
             }
         }
     }
-    let h = time_function_from_matrix(ha);
+    let sigma = embed_sigma(&contour, hb, v, mu, beta, 1.0, sign);
+    let h = constant_time_function(1, ha);
     (contour, sigma, g_exact, h)
 }
 
@@ -65,7 +59,7 @@ fn embedded_green(
 fn free_matsubara_green(h0: &DenseMat, mu: f64, beta: f64, ntau: usize, sign: Sign) -> MatComp {
     let d = h0.nrows();
     let mut g = MatComp::new(ntau, d, d, Complex::ZERO);
-    let h = time_function_from_matrix(h0);
+    let h = constant_time_function(1, h0);
     from_ham_mat(&mut g, mu, &h, beta, sign);
     g
 }
@@ -73,8 +67,8 @@ fn free_matsubara_green(h0: &DenseMat, mu: f64, beta: f64, ntau: usize, sign: Si
 /// Hamiltonian `B` of the Matsubara tests: real and symmetric.
 fn hamiltonian_b() -> DenseMat {
     DenseMat::from_rows(&[
-        vec![c(1.0, 0.0), c(0.2, 0.0)],
-        vec![c(0.2, 0.0), c(1.5, 0.0)],
+        vec![Complex::new(1.0, 0.0), Complex::new(0.2, 0.0)],
+        vec![Complex::new(0.2, 0.0), Complex::new(1.5, 0.0)],
     ])
 }
 
@@ -82,7 +76,7 @@ fn max_abs(a: &[Complex], b: &[Complex]) -> f64 {
     a.iter()
         .zip(b)
         .map(|(x, y)| (*x - *y).abs())
-        .fold(0.0, f64::max)
+        .fold(0.0, nan_max)
 }
 
 /// The embedding model of the Matsubara tests: the fixture Hamiltonian `A`
@@ -118,123 +112,12 @@ fn solve_matsubara(g: &mut ContourGreen, sigma: &ContourGreen, h: &TimeFunction,
     );
 }
 
-fn time_function_from_matrix(m: &DenseMat) -> TimeFunction {
-    let d = m.nrows();
-    let mut h = TimeFunction::new(1, d, d, Complex::ZERO);
-    for i in 0..d {
-        for j in 0..d {
-            h.set(MATSUBARA, i, j, m.get(i, j));
-        }
-    }
-    h
-}
-
 // ------------------------------------------------------------------
 // tests
 // ------------------------------------------------------------------
 
 #[test]
-fn corrected_dft_core() {
-    // Fourier transform of A(tau) = exp(-tau K) with a non-hermitian,
-    // non-normal 2 x 2 K:
-    // int_0^beta dtau e^{i w tau} A(tau) = (i w - K)^{-1} (xi e^{-beta K} - I)
-    let mut kmat = DenseMat::zeros(2);
-    kmat.set(0, 0, c(0.7, 0.0));
-    kmat.set(0, 1, c(0.3, 0.2));
-    kmat.set(1, 0, c(-0.1, 0.4));
-    kmat.set(1, 1, c(-0.5, 0.0));
-    let beta = 4.0f64;
-    for &sign in &[Sign::Fermi, Sign::Bose] {
-        let xi = sign.as_i64() as f64;
-        let one: i64 = if sign == Sign::Fermi { 1 } else { 0 };
-        for &n_int in &[64usize, 128] {
-            let mut a = MatComp::new(n_int, 2, 2, Complex::ZERO);
-            for m in 0..=(n_int as i64) {
-                let t = m as f64 * (beta / n_int as f64);
-                let mut arg = kmat.clone();
-                for q in 0..4 {
-                    arg.raw_mut()[q] *= c(-t, 0.0);
-                }
-                a.block_mut(m as usize).copy_from_slice(expm(&arg).raw());
-            }
-            let mdft = matsubara_dft(&a, sign);
-            let mut err = 0.0f64;
-            for &n in &[
-                -3 * (n_int as i64) - 1,
-                -(n_int as i64),
-                -2,
-                0,
-                1,
-                7,
-                (n_int as i64) / 2,
-                2 * (n_int as i64) + 3,
-            ] {
-                let w = (2 * n + one) as f64 * PI / beta;
-                // exact = (i w I - K)^{-1} (xi e^{-beta K} - I)
-                let mut ebk = kmat.clone();
-                for q in 0..4 {
-                    ebk.raw_mut()[q] *= c(-beta, 0.0);
-                }
-                let ebk = expm(&ebk);
-                let mut rhs = DenseMat::zeros(2);
-                for i in 0..2 {
-                    for j in 0..2 {
-                        let v = ebk.get(i, j) * c(xi, 0.0);
-                        rhs.set(i, j, v - if i == j { Complex::ONE } else { Complex::ZERO });
-                    }
-                }
-                let mut lw = DenseMat::zeros(2);
-                for i in 0..2 {
-                    for j in 0..2 {
-                        let diag = if i == j { c(0.0, w) } else { Complex::ZERO };
-                        lw.set(i, j, diag - kmat.get(i, j));
-                    }
-                }
-                let exact = mat_inv(&lw).mat_mul(&rhs);
-                let num = matsubara_ft_direct(n, &a, &mdft, sign, beta, 3);
-                let d: f64 = (0..4)
-                    .map(|q| (num[q] - exact.raw()[q]).abs().powi(2))
-                    .sum();
-                err = err.max(d.sqrt());
-            }
-            // fourth order corrected DFT
-            let tol = if n_int == 64 { 2e-6 } else { 2e-7 };
-            assert!(err < tol, "sign {xi:?} N {n_int}: {err}");
-
-            // without the boundary correction the error is much larger
-            let w1 = (2 + one) as f64 * PI / beta;
-            let mut ebk = kmat.clone();
-            for q in 0..4 {
-                ebk.raw_mut()[q] *= c(-beta, 0.0);
-            }
-            let ebk = expm(&ebk);
-            let mut rhs = DenseMat::zeros(2);
-            for i in 0..2 {
-                for j in 0..2 {
-                    let v = ebk.get(i, j) * c(xi, 0.0);
-                    rhs.set(i, j, v - if i == j { Complex::ONE } else { Complex::ZERO });
-                }
-            }
-            let mut lw = DenseMat::zeros(2);
-            for i in 0..2 {
-                for j in 0..2 {
-                    let diag = if i == j { c(0.0, w1) } else { Complex::ZERO };
-                    lw.set(i, j, diag - kmat.get(i, j));
-                }
-            }
-            let exact1 = mat_inv(&lw).mat_mul(&rhs);
-            let num0 = matsubara_ft_direct(1, &a, &mdft, sign, beta, 0);
-            let d: f64 = (0..4)
-                .map(|q| (num0[q] - exact1.raw()[q]).abs().powi(2))
-                .sum::<f64>()
-                .sqrt();
-            assert!(d > 1e-3, "uncorrected error {d}");
-        }
-    }
-}
-
-#[test]
-#[should_panic]
+#[should_panic(expected = "matsubara_ft_direct: unsupported order")]
 fn ft_direct_rejects_order_two() {
     let a = MatComp::new(64, 1, 1, Complex::ONE);
     let mdft = matsubara_dft(&a, Sign::Fermi);
@@ -274,7 +157,7 @@ fn matsubara_seed_embedding() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "the number of imaginary time intervals must be even and")]
 fn seed_rejects_odd_intervals() {
     let mut x = MatComp::new(41, 2, 2, Complex::ZERO);
     let f = MatComp::new(41, 2, 2, Complex::ZERO);
@@ -283,7 +166,7 @@ fn seed_rejects_odd_intervals() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "X and F are not compatible")]
 fn seed_rejects_mismatched_grids() {
     let mut x = MatComp::new(41, 2, 2, Complex::ZERO);
     let f = MatComp::new(40, 2, 2, Complex::ZERO);
@@ -292,7 +175,7 @@ fn seed_rejects_mismatched_grids() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "Matsubara seed is not finite")]
 fn seed_rejects_nan() {
     let mut x = MatComp::new(40, 2, 2, Complex::ZERO);
     let f = MatComp::new(40, 2, 2, Complex::ZERO);
@@ -306,13 +189,13 @@ fn matsubara_embedding_crosscheck() {
     let (eps1, eps2, lam) = (-1.0f64, 1.0f64, 0.2f64);
     let (mu, beta, ntau) = (0.0f64, 20.0, 400usize); // 401 points
     let mut h2x2 = DenseMat::zeros(2);
-    h2x2.set(0, 0, c(eps1, 0.0));
-    h2x2.set(0, 1, c(0.0, lam));
-    h2x2.set(1, 0, c(0.0, -lam));
-    h2x2.set(1, 1, c(eps2, 0.0));
+    h2x2.set(0, 0, Complex::new(eps1, 0.0));
+    h2x2.set(0, 1, Complex::new(0.0, lam));
+    h2x2.set(1, 0, Complex::new(0.0, -lam));
+    h2x2.set(1, 1, Complex::new(eps2, 0.0));
     let g2x2 = free_matsubara_green(&h2x2, mu, beta, ntau, Sign::Fermi);
     let mut h1 = DenseMat::zeros(1);
-    h1.set(0, 0, c(eps2, 0.0));
+    h1.set(0, 0, Complex::new(eps2, 0.0));
     let g22 = free_matsubara_green(&h1, mu, beta, ntau, Sign::Fermi);
 
     let contour = Contour::new(1, ntau as i64, 1, 1, 1.0, beta);
@@ -320,11 +203,16 @@ fn matsubara_embedding_crosscheck() {
     let mut sigma = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
     for m in 0..=(ntau as i64) {
         g_exact.set_mat(m, 0, 0, g2x2.block(m as usize)[0]);
-        sigma.set_mat(m, 0, 0, c(lam * lam, 0.0) * g22.block(m as usize)[0]);
+        sigma.set_mat(
+            m,
+            0,
+            0,
+            Complex::new(lam * lam, 0.0) * g22.block(m as usize)[0],
+        );
     }
     let mut he = DenseMat::zeros(1);
-    he.set(0, 0, c(eps1, 0.0));
-    let h = time_function_from_matrix(&he);
+    he.set(0, 0, Complex::new(eps1, 0.0));
+    let h = constant_time_function(1, &he);
 
     for &method in &[MatsubaraMethod::Fixpoint, MatsubaraMethod::Cg] {
         let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
@@ -359,10 +247,13 @@ fn embedding_model() {
             // hermitian Matsubara component
             for m in 0..=(ntau as i64) {
                 let blk = g.mat.block(m as usize);
-                let dm = (blk[0] - blk[0].conj())
-                    .abs()
-                    .max((blk[1] - blk[2].conj()).abs())
-                    .max((blk[3] - blk[3].conj()).abs());
+                let dm = nan_max(
+                    (blk[0] - blk[0].conj()).abs(),
+                    nan_max(
+                        (blk[1] - blk[2].conj()).abs(),
+                        (blk[3] - blk[3].conj()).abs(),
+                    ),
+                );
                 assert!(dm < 1e-14, "hermitian at m = {m}");
             }
             results.push(g);
@@ -448,9 +339,9 @@ fn fixpoint_and_cg_iterations() {
 }
 
 #[test]
-fn fourier_method_is_finite() {
+fn dyson_mat_fourier_matches_exact() {
     let (beta, mu) = (5.0f64, 0.0);
-    let (contour, sigma, _g, h) = model(40);
+    let (contour, sigma, g_exact, h) = model(40);
     let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
     dyson_mat(
         &mut g,
@@ -464,13 +355,13 @@ fn fourier_method_is_finite() {
         None,
         1e-12,
     );
-    for z in g.mat.raw() {
-        assert!(z.re.is_finite() && z.im.is_finite());
-    }
+    // limited by the frequency truncation: 1.5e-3 on 41 Matsubara points
+    let d = g.distance_at(&g_exact, MATSUBARA);
+    assert!(d < 5e-3, "fourier vs exact: {d}");
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "solve_order must be in")]
 fn reject_solve_order_zero() {
     let (contour, sigma, _g, h) = model(40);
     let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
@@ -478,7 +369,7 @@ fn reject_solve_order_zero() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "solve_order must be in")]
 fn reject_solve_order_six() {
     let (contour, sigma, _g, h) = model(40);
     let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
@@ -486,7 +377,7 @@ fn reject_solve_order_six() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G and Sigma must have the same statistics")]
 fn reject_statistics_mismatch() {
     let (contour, sigma, _g, h) = model(40);
     let mut g = ContourGreen::new(&contour, Sign::Bose, Complex::ZERO);
@@ -494,7 +385,7 @@ fn reject_statistics_mismatch() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G and Sigma have different sizes")]
 fn reject_dimension_mismatch() {
     let (_c, sigma, _g, h) = model(40);
     let c1 = Contour::new(1, 40, 1, 1, 1.0, 5.0);
@@ -503,7 +394,7 @@ fn reject_dimension_mismatch() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G and Sigma have different imaginary time grids")]
 fn reject_grid_mismatch() {
     let (beta, ntau) = (5.0f64, 40usize);
     let (_c, sigma, _g, h) = model(ntau);
@@ -513,7 +404,7 @@ fn reject_grid_mismatch() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "the number of imaginary time intervals must be even and")]
 fn reject_odd_intervals_in_solver() {
     let (beta, ntau) = (5.0f64, 40usize);
     let (_c, _sigma, _g, h) = model(ntau);
@@ -529,33 +420,33 @@ fn reject_odd_intervals_in_solver() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "H is not hermitian at time step")]
 fn reject_non_hermitian_hamiltonian() {
     let (contour, sigma, _g, _h) = model(40);
     let mut hn = DenseMat::zeros(2);
-    hn.set(0, 0, c(-1.0, 0.0));
-    hn.set(0, 1, c(0.3, 0.0));
+    hn.set(0, 0, Complex::new(-1.0, 0.0));
+    hn.set(0, 1, Complex::new(0.3, 0.0));
     hn.set(1, 0, Complex::ZERO);
-    hn.set(1, 1, c(0.5, 0.0));
-    let h = time_function_from_matrix(&hn);
+    hn.set(1, 1, Complex::new(0.5, 0.0));
+    let h = constant_time_function(1, &hn);
     let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
     solve_matsubara(&mut g, &sigma, &h, 5);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "H is not finite at time step")]
 fn reject_nan_hamiltonian() {
     let (contour, sigma, _g, _h) = model(40);
     let mut hn = DenseMat::zeros(2);
-    hn.set(0, 0, c(f64::NAN, 0.0));
-    hn.set(1, 1, c(0.5, 0.0));
-    let h = time_function_from_matrix(&hn);
+    hn.set(0, 0, Complex::new(f64::NAN, 0.0));
+    hn.set(1, 1, Complex::new(0.5, 0.0));
+    let h = constant_time_function(1, &hn);
     let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
     solve_matsubara(&mut g, &sigma, &h, 5);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "Sigma is not finite")]
 fn reject_nan_self_energy() {
     let ntau = 40usize;
     let (contour, _sigma, _g, h) = model(ntau);
@@ -564,7 +455,7 @@ fn reject_nan_self_energy() {
         sigman.set_mat(m, 0, 0, Complex::new(0.01, 0.0));
         sigman.set_mat(m, 1, 1, Complex::new(0.01, 0.0));
     }
-    sigman.set_mat(2, 0, 0, c(f64::NAN, 0.0));
+    sigman.set_mat(2, 0, 0, Complex::new(f64::NAN, 0.0));
     let mut g = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
     solve_matsubara(&mut g, &sigman, &h, 5);
 }
@@ -579,7 +470,7 @@ fn non_hermitian_self_energy_is_accepted() {
             for j in 0..2 {
                 let mut v2 = sigma.get_mat(m, i, j);
                 if i == 0 && j == 1 {
-                    v2 += c(0.0, 0.01);
+                    v2 += Complex::new(0.0, 0.01);
                 }
                 sigmah.set_mat(m, i, j, v2);
             }
@@ -598,7 +489,36 @@ fn non_hermitian_self_energy_is_accepted() {
         None,
         1e-12,
     );
-    for z in g.mat.raw() {
-        assert!(z.re.is_finite() && z.im.is_finite());
-    }
+    // the fixed-point and the CG solutions of the same equation agree
+    let mut gc = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
+    dyson_mat(
+        &mut gc,
+        &sigmah,
+        mu,
+        &h,
+        beta,
+        5,
+        MatsubaraMethod::Cg,
+        true,
+        None,
+        1e-12,
+    );
+    let d = max_abs(g.mat.raw(), gc.mat.raw());
+    assert!(d < 1e-8, "fixpoint vs cg: {d}");
+    // the non-hermitian part enters the solution as is
+    let mut gh = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
+    dyson_mat(
+        &mut gh,
+        &sigma,
+        mu,
+        &h,
+        beta,
+        5,
+        MatsubaraMethod::Fixpoint,
+        true,
+        None,
+        1e-12,
+    );
+    let d = g.distance_at(&gh, MATSUBARA);
+    assert!(d > 1e-6, "non-hermitian vs hermitian self-energy: {d}");
 }

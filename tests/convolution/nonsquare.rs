@@ -19,9 +19,12 @@ use super::reference::{
     CONV_BETA, CONV_H, CONV_NT, CONV_NTAU, conv_green, conv_middle_function, reference_green,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::math::rand_c64_scaled;
+use kadanoffbaym::types::{Contour, ContourGreen, GreenTimeStep, MATSUBARA, Sign, TimeFunction};
 
-use super::util::{RefData, prand, read_ref};
+use super::tutil::nan_max;
+use super::util::{RefData, read_ref};
 
 // ------------------------------------------------------------------
 // constants
@@ -135,7 +138,7 @@ fn reference_step(s: &GreenTimeStep, t: i64, data: &RefData, atol: f64, rtol: f6
             other => panic!("unexpected component {other}"),
         };
         let d = (got - r.value).abs();
-        errs[slot] = errs[slot].max(d / (atol + rtol * r.value.abs()));
+        errs[slot] = nan_max(errs[slot], d / (atol + rtol * r.value.abs()));
     }
     errs
 }
@@ -171,7 +174,11 @@ fn source(rows: usize, cols: usize, state: &mut u64) -> Source {
     let (n, ntau) = ((NS_NT + 1) as usize, (NS_NTAU + 1) as usize);
     let blocks = |count: usize, state: &mut u64| -> Vec<Vec<Complex>> {
         (0..count)
-            .map(|_| (0..rows * cols).map(|_| prand(state)).collect())
+            .map(|_| {
+                (0..rows * cols)
+                    .map(|_| rand_c64_scaled(state, 1.0))
+                    .collect()
+            })
             .collect()
     };
     Source {
@@ -197,7 +204,11 @@ fn middle(rows: usize, cols: usize, state: &mut u64) -> Middle {
         rows,
         cols,
         blocks: (0..(NS_NT + 2) as usize)
-            .map(|_| (0..rows * cols).map(|_| prand(state)).collect())
+            .map(|_| {
+                (0..rows * cols)
+                    .map(|_| rand_c64_scaled(state, 1.0))
+                    .collect()
+            })
             .collect(),
     }
 }
@@ -367,7 +378,7 @@ fn deviation(square: &[Block], non_square: &[Block], n: usize, r: usize, c: usiz
                 .max(1.0);
             for i in 0..r {
                 for j in 0..c {
-                    worst = worst.max((y[i * c + j] - x[i * n + j]).abs() / scale);
+                    worst = nan_max(worst, (y[i * c + j] - x[i * n + j]).abs() / scale);
                 }
             }
         }
@@ -730,7 +741,7 @@ fn convolution_reference_nonsquare_padded() {
                         );
                         let e = reference_step(&s, t, &reference, 1e-10, 1e-10);
                         for q in 0..4 {
-                            incr[q] = incr[q].max(e[q]);
+                            incr[q] = nan_max(incr[q], e[q]);
                         }
                     }
                 }

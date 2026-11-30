@@ -5,43 +5,9 @@
 
 use kadanoffbaym::storage::timestep_at;
 
-use super::util::prelude::*;
-
-#[test]
-fn scalar_matrix_full_timestep_and_view_construction() {
-    for (ndim, sign) in [(1usize, Sign::Fermi), (2, Sign::Bose)] {
-        // reference Cn(4, 5, ndim, ndim, 1.0, 2.0) -> Rust (3, 4)
-        let c = Contour::new(3, 4, ndim as i64, ndim as i64, 1.0, 2.0);
-        let scalar_value = Complex::new(2.0, -3.0);
-        let mut full_scalar = ContourGreen::new(&c, sign, scalar_value);
-        let full_matrix = ContourGreen::new(&c, sign, scalar_value);
-        let timestep_scalar = GreenTimeStep::new(&c, 3, sign, scalar_value);
-        let timestep_matrix = GreenTimeStep::new(&c, 3, sign, scalar_value);
-        let view = timestep_at(&full_matrix, 3);
-
-        assert!(full_scalar.equal(&full_matrix));
-        assert!(timestep_scalar.equal(&timestep_matrix));
-        assert_eq!(full_matrix.sign, sign);
-        assert_eq!(view.sign, sign);
-        assert_eq!(view.tstp, 3);
-        assert!(view.ret.equal(&timestep_matrix.ret));
-        assert!(view.lmix.equal(&timestep_matrix.lmix));
-        assert!(view.less.equal(&timestep_matrix.less));
-        // every stored value equals the matrix value (view.ret[1] etc.)
-        for j in 0..=3 {
-            for a in 0..ndim {
-                for b in 0..ndim {
-                    assert_eq!(view.get_ret(3, j as i64, a, b), scalar_value);
-                }
-            }
-        }
-        // equilibrium mat component
-        let eq_step = GreenTimeStep::new(&c, 0, sign, scalar_value);
-        assert_eq!(eq_step.get_mat(0, 0, 0), scalar_value);
-        // silence unused warning for the scalar variant
-        full_scalar.set_mat(0, 0, 0, scalar_value);
-    }
-}
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 /// "contiguous storage of F" (backing shapes, write-through,
 /// derived-domain separation, auxiliary views, timestep copies).

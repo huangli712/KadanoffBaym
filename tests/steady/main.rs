@@ -3,6 +3,8 @@
 // Purpose : steady-state solvers and reference comparisons
 //
 
+#[path = "../util/mod.rs"]
+mod tutil;
 #[path = "../../util/mod.rs"]
 mod util;
 

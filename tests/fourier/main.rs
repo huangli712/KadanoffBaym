@@ -3,8 +3,8 @@
 // Purpose : FFT engine, transforms, Matsubara DFT, spectral functions
 //
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod tutil;
 
 mod fft;
 mod integrals;

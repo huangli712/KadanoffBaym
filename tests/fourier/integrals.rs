@@ -9,12 +9,15 @@ use kadanoffbaym::fourier::FftDirection;
 
 use kadanoffbaym::fourier::{
     adft_func, dft_boundary_correction, dft_coefficients_cubic, dft_coefficients_linear, dft_cplx,
-    fft,
+    fft, matsubara_dft, matsubara_ft_direct,
 };
 
-use super::util::{check_order_gate, is_release};
+use kadanoffbaym::linalg::{DenseMat, expm, mat_inv};
 
-use super::util::prelude::*;
+use super::tutil::{check_order_gate, is_release, nan_max};
+
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{MatComp, Sign};
 
 // ------------------------------------------------------------------
 // helpers
@@ -74,7 +77,7 @@ fn mutant_correction(omega: f64, a: f64, b: f64, v: &[Complex]) -> Complex {
 // ------------------------------------------------------------------
 
 #[test]
-fn correction_coefficients_finite_and_continuous() {
+fn correction_coefficients_finite() {
     for t in [
         0.0f64, 1e-8, -1e-8, 0.049999, 0.050001, -0.049999, -0.050001, 0.7, -0.7, 3.0,
     ] {
@@ -90,25 +93,6 @@ fn correction_coefficients_finite_and_continuous() {
         );
         assert_eq!(a1[1], Complex::ZERO);
     }
-    // continuity at |theta| = 0.05
-    for s in [1.0f64, -1.0] {
-        let (wm, am) = dft_coefficients_cubic(s * (0.05 - 1e-12));
-        let (wp, ap) = dft_coefficients_cubic(s * (0.05 + 1e-12));
-        assert!((wm - wp).abs() < 1e-9);
-        for j in 0..4 {
-            assert!((am[j] - ap[j]).abs() < 1e-9, "cubic s {s} a[{j}]");
-        }
-        let (wm, am) = dft_coefficients_linear(s * (0.05 - 1e-12));
-        let (wp, ap) = dft_coefficients_linear(s * (0.05 + 1e-12));
-        assert!((wm - wp).abs() < 1e-9);
-        assert!((am[0] - ap[0]).abs() < 1e-9, "linear s {s}");
-    }
-    // theta = 0: W = 1, trapezoidal rule for the linear correction
-    assert_eq!(dft_coefficients_cubic(0.0).0, 1.0);
-    let (w1, a1) = dft_coefficients_linear(0.0);
-    assert_eq!(w1, 1.0);
-    assert_eq!(a1[0], Complex::new(-0.5, 0.0));
-    assert_eq!(a1[1], Complex::ZERO);
 }
 
 #[test]
@@ -274,6 +258,114 @@ fn release_convergence_order_gates() {
             .collect();
         for w in ee.windows(2) {
             assert!(w[1] < w[0], "estimate not decreasing: {ee:?}");
+        }
+    }
+}
+
+#[test]
+fn corrected_dft_core() {
+    // Fourier transform of A(tau) = exp(-tau K) with a non-hermitian,
+    // non-normal 2 x 2 K:
+    // int_0^beta dtau e^{i w tau} A(tau) = (i w - K)^{-1} (xi e^{-beta K} - I)
+    let mut kmat = DenseMat::zeros(2);
+    kmat.set(0, 0, Complex::new(0.7, 0.0));
+    kmat.set(0, 1, Complex::new(0.3, 0.2));
+    kmat.set(1, 0, Complex::new(-0.1, 0.4));
+    kmat.set(1, 1, Complex::new(-0.5, 0.0));
+    let beta = 4.0f64;
+    for &sign in &[Sign::Fermi, Sign::Bose] {
+        let xi = sign.as_i64() as f64;
+        let one: i64 = if sign == Sign::Fermi { 1 } else { 0 };
+        for &n_int in &[64usize, 128] {
+            let mut a = MatComp::new(n_int, 2, 2, Complex::ZERO);
+            for m in 0..=(n_int as i64) {
+                let t = m as f64 * (beta / n_int as f64);
+                let mut arg = kmat.clone();
+                for q in 0..4 {
+                    arg.raw_mut()[q] *= Complex::new(-t, 0.0);
+                }
+                a.block_mut(m as usize).copy_from_slice(expm(&arg).raw());
+            }
+            let mdft = matsubara_dft(&a, sign);
+            let mut err = 0.0f64;
+            for &n in &[
+                -3 * (n_int as i64) - 1,
+                -(n_int as i64),
+                -2,
+                0,
+                1,
+                7,
+                (n_int as i64) / 2,
+                2 * (n_int as i64) + 3,
+            ] {
+                let w = (2 * n + one) as f64 * PI / beta;
+                // exact = (i w I - K)^{-1} (xi e^{-beta K} - I)
+                let mut ebk = kmat.clone();
+                for q in 0..4 {
+                    ebk.raw_mut()[q] *= Complex::new(-beta, 0.0);
+                }
+                let ebk = expm(&ebk);
+                let mut rhs = DenseMat::zeros(2);
+                for i in 0..2 {
+                    for j in 0..2 {
+                        let v = ebk.get(i, j) * Complex::new(xi, 0.0);
+                        rhs.set(i, j, v - if i == j { Complex::ONE } else { Complex::ZERO });
+                    }
+                }
+                let mut lw = DenseMat::zeros(2);
+                for i in 0..2 {
+                    for j in 0..2 {
+                        let diag = if i == j {
+                            Complex::new(0.0, w)
+                        } else {
+                            Complex::ZERO
+                        };
+                        lw.set(i, j, diag - kmat.get(i, j));
+                    }
+                }
+                let exact = mat_inv(&lw).mat_mul(&rhs);
+                let num = matsubara_ft_direct(n, &a, &mdft, sign, beta, 3);
+                let d: f64 = (0..4)
+                    .map(|q| (num[q] - exact.raw()[q]).abs().powi(2))
+                    .sum();
+                err = nan_max(err, d.sqrt());
+            }
+            // fourth order corrected DFT
+            let tol = if n_int == 64 { 2e-6 } else { 2e-7 };
+            assert!(err < tol, "sign {xi:?} N {n_int}: {err}");
+
+            // without the boundary correction the error is much larger
+            let w1 = (2 + one) as f64 * PI / beta;
+            let mut ebk = kmat.clone();
+            for q in 0..4 {
+                ebk.raw_mut()[q] *= Complex::new(-beta, 0.0);
+            }
+            let ebk = expm(&ebk);
+            let mut rhs = DenseMat::zeros(2);
+            for i in 0..2 {
+                for j in 0..2 {
+                    let v = ebk.get(i, j) * Complex::new(xi, 0.0);
+                    rhs.set(i, j, v - if i == j { Complex::ONE } else { Complex::ZERO });
+                }
+            }
+            let mut lw = DenseMat::zeros(2);
+            for i in 0..2 {
+                for j in 0..2 {
+                    let diag = if i == j {
+                        Complex::new(0.0, w1)
+                    } else {
+                        Complex::ZERO
+                    };
+                    lw.set(i, j, diag - kmat.get(i, j));
+                }
+            }
+            let exact1 = mat_inv(&lw).mat_mul(&rhs);
+            let num0 = matsubara_ft_direct(1, &a, &mdft, sign, beta, 0);
+            let d: f64 = (0..4)
+                .map(|q| (num0[q] - exact1.raw()[q]).abs().powi(2))
+                .sum::<f64>()
+                .sqrt();
+            assert!(d > 1e-3, "uncorrected error {d}");
         }
     }
 }

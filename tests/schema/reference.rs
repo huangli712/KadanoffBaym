@@ -5,13 +5,11 @@
 
 use std::collections::BTreeSet;
 
-use std::fs::remove_dir_all;
-
 use super::support::*;
 
 #[test]
 fn reference_fourier_schema() {
-    let dir = tempdir_path("p7f");
+    let dir = tempdir("p7f");
     let fmeta = [
         ("generator", "fourier_ref"),
         ("case_set", "selftest"),
@@ -66,7 +64,7 @@ fn reference_fourier_schema() {
         v(7.0).re,
         v(7.0).im,
     ));
-    let d = roundtrip_with_extra_column(&dir, "ok_fourier.dat", "fourier", &fmeta, &frows);
+    let d = roundtrip(&dir, "ok_fourier.dat", "fourier", &fmeta, &frows);
     let comps: BTreeSet<&str> = d.rows.iter().map(|r| r.component.as_str()).collect();
     assert_eq!(
         comps,
@@ -85,10 +83,24 @@ fn reference_fourier_schema() {
         .collect()
     );
     // Bad inputs
-    expect_rejected(&dir, "fourier_kind.dat", "fft", &fmeta, &frows);
+    expect_rejected(
+        &dir,
+        "fourier_kind.dat",
+        "fft",
+        &fmeta,
+        &frows,
+        "unknown data_kind `fft`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("fft", 3, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_comp.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_comp.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "unknown component `fft`",
+    );
     expect_rejected_after_edit(
         &dir,
         "fourier_ncol.dat",
@@ -96,46 +108,125 @@ fn reference_fourier_schema() {
         &fmeta,
         &frows,
         Some(with_seventh_column),
+        "expected 7 columns, got 8",
     );
     let mut r = frows.clone();
     r.push(reference_row("vie2_pcf10", 0, 8, 0, 0, f64::INFINITY, 0.0));
-    expect_rejected(&dir, "fourier_nan.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_nan.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "non-finite value",
+    );
     let mut r = frows.clone();
     r.push(reference_row("fft_input", 3, 3, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_fftj.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_fftj.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `fft_input`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("fft_forward", 2, 0, 1, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_ffta.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_ffta.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `fft_forward`",
+    );
     let mut r = frows.clone();
     r.remove(0);
-    expect_rejected(&dir, "fourier_fftinc.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_fftinc.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "incomplete `fft_input` data for N = 3",
+    );
     let mut r = frows.clone();
     r.push(reference_row("dftcorr", 1, 2, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_order.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_order.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `dftcorr`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("dftcorr", 1, 1, 4, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_alpha.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_alpha.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `dftcorr`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("dftcorr", 1, 3, 0, 0, 0.0, 1.0));
-    expect_rejected(&dir, "fourier_theta.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_theta.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `dftcorr`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("adaptive", 3, 0, 1, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_fid.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_fid.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `adaptive`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("matsubara_ft_result", 12, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_ftord.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_ftord.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `matsubara_ft_result`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("vie2_pcf20", 0, 0, 2, 0, 0.0, 0.0));
-    expect_rejected(&dir, "fourier_orb.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_orb.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "index out of range for `vie2_pcf20`",
+    );
     let mut r = frows.clone();
     r.push(frows[frows.len() - 1].clone());
-    expect_rejected(&dir, "fourier_dup.dat", "fourier", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "fourier_dup.dat",
+        "fourier",
+        &fmeta,
+        &r,
+        "duplicated key",
+    );
     expect_rejected(
         &dir,
         "fourier_nosize.dat",
         "fourier",
         &without_key(&fmeta, "size_max"),
         &frows,
+        "missing metadata `size_max`",
     );
     expect_rejected(
         &dir,
@@ -143,13 +234,13 @@ fn reference_fourier_schema() {
         "fourier",
         &without_key(&fmeta, "case_set"),
         &frows,
+        "missing metadata `case_set`",
     );
-    let _ = remove_dir_all(&dir);
 }
 
 #[test]
 fn reference_steady_schema() {
-    let dir = tempdir_path("p7n");
+    let dir = tempdir("p7n");
     let nmeta = [
         ("generator", "steady_ref"),
         ("case_set", "selftest"),
@@ -191,12 +282,19 @@ fn reference_steady_schema() {
         n += 1;
         nrows.push(reference_row(c, 0, 7, 0, 1, v(n as f64).re, v(n as f64).im));
     }
-    let d = roundtrip_with_extra_column(&dir, "ok_steady.dat", "steady", &nmeta, &nrows);
+    let d = roundtrip(&dir, "ok_steady.dat", "steady", &nmeta, &nrows);
     assert_eq!(d.rows.len(), nrows.len());
     // Bad inputs
     let mut r = nrows.clone();
     r.push(reference_row("gtr_time", 0, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "steady_comp.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_comp.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "unknown component `gtr_time`",
+    );
     expect_rejected_after_edit(
         &dir,
         "steady_ncol.dat",
@@ -204,44 +302,101 @@ fn reference_steady_schema() {
         &nmeta,
         &nrows,
         Some(with_seventh_column),
+        "expected 7 columns, got 8",
     );
     let mut r = nrows.clone();
     r.push(reference_row("ret_time", 0, 0, 0, 0, 0.0, f64::NAN));
-    expect_rejected(&dir, "steady_nan.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_nan.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "non-finite value",
+    );
     let mut r = nrows.clone();
     r.push(reference_row("ret_freq", 0, 4, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "steady_mode.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_mode.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "index out of range for `ret_freq`",
+    );
     let mut r = nrows.clone();
     r.push(reference_row("bubble1", 0, 8, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "steady_mode2.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_mode2.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "index out of range for `bubble1`",
+    );
     let mut r = nrows.clone();
     r.push(reference_row("les_time", 0, 0, 0, 2, 0.0, 0.0));
-    expect_rejected(&dir, "steady_orb.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_orb.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "index out of range for `les_time`",
+    );
     let mut r = nrows.clone();
     r.push(reference_row("bath_ret", 4, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "steady_bath.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_bath.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "index out of range for `bath_ret`",
+    );
     let mut r = nrows.clone();
     r.push(reference_row("bath_les", 1, 0, 1, 0, 0.0, 0.0));
-    expect_rejected(&dir, "steady_batho.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_batho.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "index out of range for `bath_les`",
+    );
     let mut r = nrows.clone();
     r.push(reference_row("density", 0, 1, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "steady_dens.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_dens.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "index out of range for `density`",
+    );
     let mut r = nrows.clone();
     r.push(nrows[0].clone());
-    expect_rejected(&dir, "steady_dup.dat", "steady", &nmeta, &r);
+    expect_rejected(
+        &dir,
+        "steady_dup.dat",
+        "steady",
+        &nmeta,
+        &r,
+        "duplicated key",
+    );
     expect_rejected(
         &dir,
         "steady_nonft.dat",
         "steady",
         &without_key(&nmeta, "nft_max"),
         &nrows,
+        "missing metadata `nft_max`",
     );
-    let _ = remove_dir_all(&dir);
 }
 
 #[test]
 fn reference_example_schema() {
-    let dir = tempdir_path("p7e");
+    let dir = tempdir("p7e");
     let emeta2 = |c: &'static str| {
         vec![
             (
@@ -252,7 +407,6 @@ fn reference_example_schema() {
             ("case", c),
         ]
     };
-    let _ = emeta2;
     let siam = vec![
         reference_row("gf_ret_time", 0, 5, 0, 0, 0.1, -0.2),
         reference_row("gf_les_time", 0, 5, 0, 0, 0.0, 0.3),
@@ -280,21 +434,21 @@ fn reference_example_schema() {
         reference_row("iteration_error", 2, 4, 1, 4, 1e-9, 0.0),
         reference_row("iteration_error", 2, 2, 2, 9, 1e-14, 0.0),
     ];
-    roundtrip_with_extra_column(
+    roundtrip(
         &dir,
         "ok_example_siam.dat",
         "example",
         &emeta2("siam"),
         &siam,
     );
-    roundtrip_with_extra_column(
+    roundtrip(
         &dir,
         "ok_example_bethe.dat",
         "example",
         &emeta2("bethe"),
         &bethe,
     );
-    roundtrip_with_extra_column(
+    roundtrip(
         &dir,
         "ok_example_prop.dat",
         "example",
@@ -307,18 +461,46 @@ fn reference_example_schema() {
         ("case_set", "selftest"),
         ("case", "hubbard"),
     ];
-    expect_rejected(&dir, "example_case.dat", "example", &hub, &siam);
+    expect_rejected(
+        &dir,
+        "example_case.dat",
+        "example",
+        &hub,
+        &siam,
+        "missing or bad metadata `case`",
+    );
     let m = [("generator", "examples_siam_ref"), ("case_set", "selftest")];
-    expect_rejected(&dir, "example_nocase.dat", "example", &m, &siam);
+    expect_rejected(
+        &dir,
+        "example_nocase.dat",
+        "example",
+        &m,
+        &siam,
+        "missing or bad metadata `case`",
+    );
     let m = [
         ("generator", "examples_bethe_ref"),
         ("case_set", "selftest"),
         ("case", "bethe"),
     ];
-    expect_rejected(&dir, "example_caseid.dat", "example", &m, &siam);
+    expect_rejected(
+        &dir,
+        "example_caseid.dat",
+        "example",
+        &m,
+        &siam,
+        "index out of range for `gf_ret_time`",
+    );
     let mut r = siam.clone();
     r.push(reference_row("gf_tv", 0, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "example_comp.dat", "example", &emeta2("siam"), &r);
+    expect_rejected(
+        &dir,
+        "example_comp.dat",
+        "example",
+        &emeta2("siam"),
+        &r,
+        "unknown component `gf_tv`",
+    );
     expect_rejected_after_edit(
         &dir,
         "example_ncol.dat",
@@ -326,16 +508,38 @@ fn reference_example_schema() {
         &emeta2("siam"),
         &siam,
         Some(with_seventh_column),
+        "expected 7 columns, got 8",
     );
     let mut r = siam.clone();
     r.push(reference_row("gf_ret_time", 0, 6, 0, 0, f64::NAN, 0.0));
-    expect_rejected(&dir, "example_nan.dat", "example", &emeta2("siam"), &r);
+    expect_rejected(
+        &dir,
+        "example_nan.dat",
+        "example",
+        &emeta2("siam"),
+        &r,
+        "non-finite value",
+    );
     let mut r = bethe.clone();
     r.push(bethe[bethe.len() - 1].clone());
-    expect_rejected(&dir, "example_dup.dat", "example", &emeta2("bethe"), &r);
+    expect_rejected(
+        &dir,
+        "example_dup.dat",
+        "example",
+        &emeta2("bethe"),
+        &r,
+        "duplicated key",
+    );
     let mut r = bethe.clone();
     r.push(reference_row("current", 1, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "example_cur.dat", "example", &emeta2("bethe"), &r);
+    expect_rejected(
+        &dir,
+        "example_cur.dat",
+        "example",
+        &emeta2("bethe"),
+        &r,
+        "index out of range for `current`",
+    );
     let mut r = prop.clone();
     r.push(reference_row("eint", 2, 0, 0, 0, 0.0, 0.0));
     expect_rejected(
@@ -344,6 +548,7 @@ fn reference_example_schema() {
         "example",
         &emeta2("bethe_prop"),
         &r,
+        "index out of range for `eint`",
     );
     let mut r = prop.clone();
     r.push(reference_row("gf_ret_freq", 2, 0, 0, 0, 0.0, 0.0));
@@ -353,13 +558,28 @@ fn reference_example_schema() {
         "example",
         &emeta2("bethe_prop"),
         &r,
+        "index out of range for `gf_ret_freq`",
     );
     let mut r = siam.clone();
     r.push(reference_row("iteration_error", 0, 1, 0, 0, 1.0, 0.0));
-    expect_rejected(&dir, "example_siamit.dat", "example", &emeta2("siam"), &r);
+    expect_rejected(
+        &dir,
+        "example_siamit.dat",
+        "example",
+        &emeta2("siam"),
+        &r,
+        "index out of range for `iteration_error`",
+    );
     let mut r = bethe.clone();
     r.push(reference_row("iteration_error", 1, 0, 0, 0, 1.0, 0.0));
-    expect_rejected(&dir, "example_it0.dat", "example", &emeta2("bethe"), &r);
+    expect_rejected(
+        &dir,
+        "example_it0.dat",
+        "example",
+        &emeta2("bethe"),
+        &r,
+        "index out of range for `iteration_error`",
+    );
     let mut r = prop.clone();
     r.push(reference_row("iteration_error", 2, 0, 3, 0, 1.0, 0.0));
     expect_rejected(
@@ -368,15 +588,36 @@ fn reference_example_schema() {
         "example",
         &emeta2("bethe_prop"),
         &r,
+        "index out of range for `iteration_error`",
     );
     let mut r = bethe.clone();
     r.push(reference_row("iteration_error", 1, 3, 0, 0, 1.0, 1.0));
-    expect_rejected(&dir, "example_itimag.dat", "example", &emeta2("bethe"), &r);
+    expect_rejected(
+        &dir,
+        "example_itimag.dat",
+        "example",
+        &emeta2("bethe"),
+        &r,
+        "index out of range for `iteration_error`",
+    );
     let mut r = siam.clone();
     r.push(reference_row("current", 0, 2, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "example_cur2.dat", "example", &emeta2("siam"), &r);
+    expect_rejected(
+        &dir,
+        "example_cur2.dat",
+        "example",
+        &emeta2("siam"),
+        &r,
+        "index out of range for `current`",
+    );
     let mut r = bethe.clone();
     r.push(reference_row("density", 1, 1, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "example_dens.dat", "example", &emeta2("bethe"), &r);
-    let _ = remove_dir_all(&dir);
+    expect_rejected(
+        &dir,
+        "example_dens.dat",
+        "example",
+        &emeta2("bethe"),
+        &r,
+        "index out of range for `density`",
+    );
 }

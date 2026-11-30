@@ -3,7 +3,7 @@
 // Purpose : text IO: Green's-function component files
 //
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod tutil;
 
 mod serialization;

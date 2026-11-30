@@ -4,15 +4,13 @@
 //           tests
 //
 
-use std::fs::remove_dir_all;
-
 use super::util::observable_class;
 
 use super::support::*;
 
 #[test]
 fn observable_schema() {
-    let dir = tempdir_path("p5o");
+    let dir = tempdir("p5o");
     for m in OBSERVABLE_MODELS {
         let cls = observable_components(m).unwrap();
         let mut comps = cls.clone();
@@ -76,7 +74,7 @@ fn observable_schema() {
                 }
             }
         }
-        let d = roundtrip_with_extra_column(
+        let d = roundtrip(
             &dir,
             &format!("ok_p5o_{m}.dat"),
             "observable",
@@ -94,10 +92,18 @@ fn observable_schema() {
             "observables",
             &ometa,
             &orows,
+            "unknown data_kind `observables`",
         );
         let mut r = orows.clone();
         r.push(reference_row("foo", 0, -1, -1, -1, 0.0, 0.0));
-        expect_rejected(&dir, &format!("p5o_{m}_comp.dat"), "observable", &ometa, &r);
+        expect_rejected(
+            &dir,
+            &format!("p5o_{m}_comp.dat"),
+            "observable",
+            &ometa,
+            &r,
+            "unknown component `foo`",
+        );
         // a component of another model
         let mut cx = "";
         'outer: for other in OBSERVABLE_MODELS {
@@ -120,6 +126,7 @@ fn observable_schema() {
             "observable",
             &ometa,
             &r,
+            &format!("component `{cx}` not allowed for this model"),
         );
         expect_rejected_after_edit(
             &dir,
@@ -128,14 +135,29 @@ fn observable_schema() {
             &ometa,
             &orows,
             Some(with_seventh_column),
+            "expected 7 columns, got 8",
         );
         let mut r = orows.clone();
         r.push(orows[0].clone());
-        expect_rejected(&dir, &format!("p5o_{m}_dup.dat"), "observable", &ometa, &r);
+        expect_rejected(
+            &dir,
+            &format!("p5o_{m}_dup.dat"),
+            "observable",
+            &ometa,
+            &r,
+            "duplicated key",
+        );
         let mut r = orows.clone();
         r.push(reference_row(c0, 3, -1, -1, -1, f64::NAN, 0.0));
         r.remove(0);
-        expect_rejected(&dir, &format!("p5o_{m}_nan.dat"), "observable", &ometa, &r);
+        expect_rejected(
+            &dir,
+            &format!("p5o_{m}_nan.dat"),
+            "observable",
+            &ometa,
+            &r,
+            "non-finite value",
+        );
         let mut r = orows.clone();
         r.remove(0);
         r.push(reference_row(
@@ -147,7 +169,14 @@ fn observable_schema() {
             f64::INFINITY,
             0.0,
         ));
-        expect_rejected(&dir, &format!("p5o_{m}_inf.dat"), "observable", &ometa, &r);
+        expect_rejected(
+            &dir,
+            &format!("p5o_{m}_inf.dat"),
+            "observable",
+            &ometa,
+            &r,
+            "non-finite value",
+        );
         let cases: Vec<(&str, RefRow)> = vec![
             ("tstp", reference_row(c0, 4, -1, -1, -1, 0.0, 0.0)),
             ("tstp2", reference_row(c0, -2, -1, -1, -1, 0.0, 0.0)),
@@ -176,12 +205,20 @@ fn observable_schema() {
                 "observable",
                 &ometa,
                 &r,
+                &format!("index or value out of range for `{c0}`"),
             );
         }
         if comps.contains(&"rho") {
             let mut r = orows.clone();
             r.push(reference_row("rho", 0, -1, size, 0, 0.0, 0.0));
-            expect_rejected(&dir, &format!("p5o_{m}_orb.dat"), "observable", &ometa, &r);
+            expect_rejected(
+                &dir,
+                &format!("p5o_{m}_orb.dat"),
+                "observable",
+                &ometa,
+                &r,
+                "index or value out of range for `rho`",
+            );
         }
         for key in REF_OBSERVABLE_META {
             expect_rejected(
@@ -190,6 +227,7 @@ fn observable_schema() {
                 "observable",
                 &without_key(&ometa, key),
                 &orows,
+                &format!("missing metadata `{key}`"),
             );
         }
         let mut mm = ometa.clone();
@@ -200,6 +238,7 @@ fn observable_schema() {
             "observable",
             &mm,
             &orows,
+            "bad metadata `model`/`approximation`",
         );
         // model/approximation mismatch
         let approx0 = approximations(m).unwrap()[0];
@@ -215,6 +254,7 @@ fn observable_schema() {
             "observable",
             &mm,
             &orows,
+            "bad metadata `model`/`approximation`",
         );
         let mut mm = ometa.clone();
         mm[4] = ("profile", "fast");
@@ -224,14 +264,14 @@ fn observable_schema() {
             "observable",
             &mm,
             &orows,
+            "bad metadata `profile`",
         );
     }
-    let _ = remove_dir_all(&dir);
 }
 
 #[test]
 fn selected_green_schema() {
-    let dir = tempdir_path("p5g");
+    let dir = tempdir("p5g");
     let gmeta = [
         ("generator", "hubbard_chain_text"),
         ("case_set", "hubbard_2b_quick"),
@@ -264,27 +304,62 @@ fn selected_green_schema() {
             )
         })
         .collect();
-    let d = roundtrip_with_extra_column(&dir, "ok_p5g.dat", "selected_green", &gmeta, &grows);
+    let d = roundtrip(&dir, "ok_p5g.dat", "selected_green", &gmeta, &grows);
     assert_eq!(d.rows.len(), 4);
     let mut r = grows.clone();
     r.pop();
     r.push(reference_row("tv", 3, 1, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p5g_key.dat", "selected_green", &gmeta, &r);
+    expect_rejected(
+        &dir,
+        "p5g_key.dat",
+        "selected_green",
+        &gmeta,
+        &r,
+        "bad selected_green key",
+    );
     let mut r = grows.clone();
     r.pop();
     r.push(reference_row("gtr", 3, 2, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p5g_comp.dat", "selected_green", &gmeta, &r);
+    expect_rejected(
+        &dir,
+        "p5g_comp.dat",
+        "selected_green",
+        &gmeta,
+        &r,
+        "unknown component `gtr`",
+    );
     let mut r = grows.clone();
     r.pop();
-    expect_rejected(&dir, "p5g_inc.dat", "selected_green", &gmeta, &r);
+    expect_rejected(
+        &dir,
+        "p5g_inc.dat",
+        "selected_green",
+        &gmeta,
+        &r,
+        "incomplete selected_green data",
+    );
     let mut r = grows.clone();
     r.push(grows[0].clone());
-    expect_rejected(&dir, "p5g_dup.dat", "selected_green", &gmeta, &r);
+    expect_rejected(
+        &dir,
+        "p5g_dup.dat",
+        "selected_green",
+        &gmeta,
+        &r,
+        "duplicated key",
+    );
     let mut r = grows.clone();
     r.pop();
     let k4 = REF_SELECTED_GREEN_KEYS[3];
     r.push(reference_row(k4.0, k4.1, k4.2, k4.3, k4.4, 0.0, f64::NAN));
-    expect_rejected(&dir, "p5g_nan.dat", "selected_green", &gmeta, &r);
+    expect_rejected(
+        &dir,
+        "p5g_nan.dat",
+        "selected_green",
+        &gmeta,
+        &r,
+        "non-finite value",
+    );
     expect_rejected_after_edit(
         &dir,
         "p5g_ncol.dat",
@@ -292,11 +367,19 @@ fn selected_green_schema() {
         &gmeta,
         &grows,
         Some(with_seventh_column),
+        "expected 7 columns, got 8",
     );
     let mut m = gmeta.to_vec();
     m[2] = ("model", "fkm");
     m[3] = ("approximation", "none");
-    expect_rejected(&dir, "p5g_model.dat", "selected_green", &m, &grows);
+    expect_rejected(
+        &dir,
+        "p5g_model.dat",
+        "selected_green",
+        &m,
+        &grows,
+        "selected_green is only defined for hubbard",
+    );
     for key in REF_OBSERVABLE_META {
         expect_rejected(
             &dir,
@@ -304,7 +387,7 @@ fn selected_green_schema() {
             "selected_green",
             &without_key(&gmeta, key),
             &grows,
+            &format!("missing metadata `{key}`"),
         );
     }
-    let _ = remove_dir_all(&dir);
 }

@@ -11,9 +11,10 @@ use kadanoffbaym::dyson::pseudo_dyson;
 use kadanoffbaym::variants::pseudo_timestep;
 use kadanoffbaym::vie2::{pseudo_vie2, pseudo_vie2_mat, pseudo_vie2_start, pseudo_vie2_timestep};
 
-use super::util::{block_norm, c, panics, pseudo_hamiltonian};
+use super::tutil::{block_norm, nan_max, panics_with, pseudo_hamiltonian};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -42,7 +43,7 @@ struct PvSetup {
 // helpers
 // ------------------------------------------------------------------
 
-fn setup(sign: Sign, k: i64, nt_pts: i64, ntau_pts: i64, h: f64, d: usize) -> PvSetup {
+fn pseudo_vie2_setup(sign: Sign, k: i64, nt_pts: i64, ntau_pts: i64, h: f64, d: usize) -> PvSetup {
     let (nt, ntau) = (nt_pts - 1, ntau_pts - 1);
     let cc = Contour::new(nt, ntau, d as i64, d as i64, nt as f64 * h, BETA);
     let ik = Integrator::new(k);
@@ -54,7 +55,11 @@ fn setup(sign: Sign, k: i64, nt_pts: i64, ntau_pts: i64, h: f64, d: usize) -> Pv
         for q in 0..(d * d) {
             let (r0, c0) = (q / d, q % d);
             let base = h0.get(r0, c0);
-            hf.block_mut(i)[q] = if r0 == c0 { base + c(a, 0.0) } else { base };
+            hf.block_mut(i)[q] = if r0 == c0 {
+                base + Complex::new(a, 0.0)
+            } else {
+                base
+            };
         }
     }
     // G0: the free pseudo-particle Dyson solution
@@ -65,7 +70,7 @@ fn setup(sign: Sign, k: i64, nt_pts: i64, ntau_pts: i64, h: f64, d: usize) -> Pv
     let mut sigma = PseudoGreen::new(&cc, sign, Complex::ZERO);
     pseudo_dyson(&mut sigma, 0.2, &hf, &zero, &ik, BETA, h);
     for t in MATSUBARA..=nt {
-        sigma.smul_step(t, c(0.3, 0.0));
+        sigma.smul_step(t, Complex::new(0.3, 0.0));
     }
     // F = -(G0 * Sigma), Fcc = -(Sigma * G0)
     let mut f = PseudoGreen::new(&cc, sign, Complex::ZERO);
@@ -73,8 +78,8 @@ fn setup(sign: Sign, k: i64, nt_pts: i64, ntau_pts: i64, h: f64, d: usize) -> Pv
     pseudo_convolution(&mut f, &g0, &g0, None, &sigma, &sigma, &ik, BETA, h);
     pseudo_convolution(&mut fcc, &sigma, &sigma, None, &g0, &g0, &ik, BETA, h);
     for t in MATSUBARA..=nt {
-        f.smul_step(t, c(-1.0, 0.0));
-        fcc.smul_step(t, c(-1.0, 0.0));
+        f.smul_step(t, Complex::new(-1.0, 0.0));
+        fcc.smul_step(t, Complex::new(-1.0, 0.0));
     }
     PvSetup {
         cc,
@@ -94,13 +99,13 @@ fn setup(sign: Sign, k: i64, nt_pts: i64, ntau_pts: i64, h: f64, d: usize) -> Pv
 fn pseudo_vie2_zero_kernel() {
     for sign in [Sign::Fermi, Sign::Bose] {
         for k in [1i64, 3, 5] {
-            let s = setup(sign, k, 12, 31, 0.01, 2);
+            let s = pseudo_vie2_setup(sign, k, 12, 31, 0.01, 2);
             let z = PseudoGreen::new(&s.cc, sign, Complex::ZERO);
             let mut x = PseudoGreen::new(&s.cc, sign, Complex::ZERO);
             pseudo_vie2(&mut x, &z, &z, &s.g0, &Integrator::new(k), BETA, 0.01);
             let mut dmax = 0.0f64;
             for t in MATSUBARA..=11 {
-                dmax = dmax.max(x.distance_at(&s.g0, t));
+                dmax = nan_max(dmax, x.distance_at(&s.g0, t));
             }
             assert!(dmax < 1e-13, "sign={:?} k={k} dmax {dmax}", sign);
         }
@@ -111,7 +116,7 @@ fn pseudo_vie2_zero_kernel() {
 fn pseudo_vie2_discrete_residuals() {
     for k in [1i64, 3, 5] {
         for d in [1usize, 2] {
-            let s = setup(Sign::Fermi, k, 14, 41, 0.01, d);
+            let s = pseudo_vie2_setup(Sign::Fermi, k, 14, 41, 0.01, d);
             let ik = Integrator::new(k);
             let (nt, ntau) = (13i64, 40i64);
             let mut g = PseudoGreen::new(&s.cc, Sign::Fermi, Complex::ZERO);
@@ -180,11 +185,11 @@ fn pseudo_vie2_discrete_residuals() {
                 // the two forms differ by the discretization error
                 let mut e1 = 0.0f64;
                 for m in 0..=ntau {
-                    e1 = e1.max(block_norm(r.lmix.raw_block_at(k, m)));
+                    e1 = nan_max(e1, block_norm(r.lmix.raw_block_at(k, m)));
                 }
                 let mut e2 = 0.0f64;
                 for m in 0..=ntau {
-                    e2 = e2.max(block_norm(rc.lmix.raw_block_at(nt, m)));
+                    e2 = nan_max(e2, block_norm(rc.lmix.raw_block_at(nt, m)));
                 }
                 assert!(e1 > 1e-10);
                 assert!(e2 > 1e-10);
@@ -198,7 +203,7 @@ fn pseudo_vie2_consistency_with_dyson() {
     for k in [2i64, 3] {
         let mut err = Vec::new();
         for (nt_pts, ntau_pts, h) in [(14i64, 41i64, 0.01f64), (27, 81, 0.005), (53, 161, 0.0025)] {
-            let s = setup(Sign::Fermi, k, nt_pts, ntau_pts, h, 2);
+            let s = pseudo_vie2_setup(Sign::Fermi, k, nt_pts, ntau_pts, h, 2);
             let ik = Integrator::new(k);
             let nt = nt_pts - 1;
             let ntau = ntau_pts - 1;
@@ -209,42 +214,50 @@ fn pseudo_vie2_consistency_with_dyson() {
             // the same physical time (the last row)
             let mut e = 0.0f64;
             for m in 0..=ntau {
-                e = e
-                    .max(block_norm(
-                        &y.mat
-                            .block(m as usize)
-                            .iter()
-                            .zip(g.mat.block(m as usize))
-                            .map(|(a, b)| *a - *b)
-                            .collect::<Vec<_>>(),
-                    ))
-                    .max(block_norm(
-                        &y.lmix
-                            .raw_block_at(nt, m)
-                            .iter()
-                            .zip(g.lmix.raw_block_at(nt, m))
-                            .map(|(a, b)| *a - *b)
-                            .collect::<Vec<_>>(),
-                    ));
+                e = nan_max(
+                    e,
+                    nan_max(
+                        block_norm(
+                            &y.mat
+                                .block(m as usize)
+                                .iter()
+                                .zip(g.mat.block(m as usize))
+                                .map(|(a, b)| *a - *b)
+                                .collect::<Vec<_>>(),
+                        ),
+                        block_norm(
+                            &y.lmix
+                                .raw_block_at(nt, m)
+                                .iter()
+                                .zip(g.lmix.raw_block_at(nt, m))
+                                .map(|(a, b)| *a - *b)
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
+                );
             }
             for j in 0..=nt {
-                e = e
-                    .max(block_norm(
-                        &y.ret
-                            .raw_block_at(nt, j)
-                            .iter()
-                            .zip(g.ret.raw_block_at(nt, j))
-                            .map(|(a, b)| *a - *b)
-                            .collect::<Vec<_>>(),
-                    ))
-                    .max(block_norm(
-                        &y.less
-                            .raw_block_at(j, nt)
-                            .iter()
-                            .zip(g.less.raw_block_at(j, nt))
-                            .map(|(a, b)| *a - *b)
-                            .collect::<Vec<_>>(),
-                    ));
+                e = nan_max(
+                    e,
+                    nan_max(
+                        block_norm(
+                            &y.ret
+                                .raw_block_at(nt, j)
+                                .iter()
+                                .zip(g.ret.raw_block_at(nt, j))
+                                .map(|(a, b)| *a - *b)
+                                .collect::<Vec<_>>(),
+                        ),
+                        block_norm(
+                            &y.less
+                                .raw_block_at(j, nt)
+                                .iter()
+                                .zip(g.less.raw_block_at(j, nt))
+                                .map(|(a, b)| *a - *b)
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
+                );
             }
             err.push(e);
         }
@@ -257,7 +270,7 @@ fn pseudo_vie2_consistency_with_dyson() {
 #[test]
 fn pseudo_vie2_q_unchanged_stepwise_overall() {
     let (k, h) = (4i64, 0.01f64);
-    let s = setup(Sign::Bose, k, 14, 31, h, 2);
+    let s = pseudo_vie2_setup(Sign::Bose, k, 14, 31, h, 2);
     let ik = Integrator::new(k);
     let nt = 13i64;
     let q = s.g0.clone();
@@ -288,10 +301,13 @@ fn pseudo_vie2_q_unchanged_stepwise_overall() {
     pseudo_vie2_timestep(nt, &mut x, &s.f, &s.fcc, &q, &ik, BETA, h, None);
     assert_eq!(g.distance_at(&x, nt), 0.0);
     // the start-up time step is rejected
-    assert!(panics(|| {
-        let mut xx = x.clone();
-        pseudo_vie2_timestep(k, &mut xx, &s.f, &s.fcc, &q, &ik, BETA, h, None);
-    }));
+    assert!(panics_with(
+        || {
+            let mut xx = x.clone();
+            pseudo_vie2_timestep(k, &mut xx, &s.f, &s.fcc, &q, &ik, BETA, h, None);
+        },
+        "tstp must be larger than the solve order"
+    ));
 }
 
 #[test]
@@ -300,24 +316,27 @@ fn pseudo_vie2_argument_checks() {
     let mut g = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
     let f_bose = PseudoGreen::new(&cc, Sign::Bose, Complex::ZERO);
     let zero = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
-    assert!(panics(|| {
-        pseudo_vie2(
-            &mut g,
-            &f_bose,
-            &zero,
-            &zero,
-            &Integrator::new(3),
-            BETA,
-            0.01,
-        );
-    }));
-    assert!(panics(|| {
-        pseudo_vie2(&mut g, &zero, &zero, &zero, &Integrator::new(6), BETA, 0.01);
-    }));
+    assert!(panics_with(
+        || {
+            pseudo_vie2(
+                &mut g,
+                &f_bose,
+                &zero,
+                &zero,
+                &Integrator::new(3),
+                BETA,
+                0.01,
+            );
+        },
+        "all the Green's functions must have the same statistics"
+    ));
     // a different imaginary-time grid is rejected
     let cc2 = Contour::new(9, 20, 2, 2, 0.1, BETA);
     let f2 = PseudoGreen::new(&cc2, Sign::Fermi, Complex::ZERO);
-    assert!(panics(|| {
-        pseudo_vie2(&mut g, &f2, &zero, &zero, &Integrator::new(3), BETA, 0.01);
-    }));
+    assert!(panics_with(
+        || {
+            pseudo_vie2(&mut g, &f2, &zero, &zero, &Integrator::new(3), BETA, 0.01);
+        },
+        "all the Green's functions must have the same imaginary time grid"
+    ));
 }

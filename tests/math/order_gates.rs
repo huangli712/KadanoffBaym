@@ -13,9 +13,11 @@ use kadanoffbaym::math::{
     deriv1_element, deriv1_matsubara, deriv2_element, extrapolate_timestep_cf, interpolation,
 };
 
-use super::util::{assert_order_gate, check_order_gate, is_release};
+use super::tutil::{check_order_gate, is_release, nan_max, negative_adjoint};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -63,18 +65,6 @@ fn matrix_z() -> DenseMat {
     z.set(1, 0, Complex::new(0.0, -0.2));
     z.set(1, 1, Complex::new(0.4, 0.0));
     z
-}
-
-/// -(block)† for square blocks.
-fn negative_adjoint(blk: &[Complex]) -> Vec<Complex> {
-    let n = (blk.len() as f64).sqrt() as usize;
-    let mut out = vec![Complex::ZERO; blk.len()];
-    for a in 0..n {
-        for b in 0..n {
-            out[b * n + a] = -blk[a * n + b].conj();
-        }
-    }
-    out
 }
 
 /// Reference `sample_function`.
@@ -137,9 +127,19 @@ fn release_extrapolation_interpolation_order_gate() {
     for (k, range) in grids {
         let ns: Vec<i64> = range.clone().map(|m| 1 << m).collect();
         let errs: Vec<f64> = ns.iter().map(|&n| extrap_error(*k, n, *k)).collect();
-        assert_order_gate(&ns, &errs, (k + 1) as f64, 1e-8);
+        let gate = check_order_gate(&ns, &errs, (k + 1) as f64, 1e-8, 1e-13, 0.3);
+        assert!(
+            gate.ok,
+            "order gate failed: {} (observed {})",
+            gate.msg, gate.observed
+        );
         let errs: Vec<f64> = ns.iter().map(|&n| interp_error(*k, n, *k)).collect();
-        assert_order_gate(&ns, &errs, (k + 1) as f64, 1e-8);
+        let gate = check_order_gate(&ns, &errs, (k + 1) as f64, 1e-8, 1e-13, 0.3);
+        assert!(
+            gate.ok,
+            "order gate failed: {} (observed {})",
+            gate.msg, gate.observed
+        );
         let errs: Vec<f64> = ns.iter().map(|&n| extrap_error(*k, n, k - 1)).collect();
         assert!(!check_order_gate(&ns, &errs, (k + 1) as f64, 1e-8, 1e-13, 0.3).ok);
         if *k >= 2 {
@@ -200,7 +200,7 @@ fn release_differentiation_order_gate() {
                     &u(j as f64 * h + 0.3).mat_mul(&u(i as f64 * h + 0.3).adjoint()),
                 );
                 acc.ret_raw_block_mut(i, j)
-                    .copy_from_slice(&negative_adjoint(&vsw));
+                    .copy_from_slice(&negative_adjoint(&vsw, 2));
             }
             for j in i..=nt {
                 let x = matrix_x();
@@ -218,7 +218,7 @@ fn release_differentiation_order_gate() {
                         .mat_mul(&u(i as f64 * h + 0.3).adjoint()),
                 );
                 acc.less_raw_block_mut(i, j)
-                    .copy_from_slice(&negative_adjoint(&vsw));
+                    .copy_from_slice(&negative_adjoint(&vsw, 2));
             }
         }
         for i in 0..=nt {
@@ -246,7 +246,7 @@ fn release_differentiation_order_gate() {
             let got_l = DenseMat::from_vec(2, 2, da.ret_raw_block(i_rust, j).to_vec());
             let want_l = DenseMat::from_vec(2, 2, scale_block(-C64_I, &want_l));
             for q in 0..4 {
-                err = err.max((matrix_at(&got_l, q) - matrix_at(&want_l, q)).abs());
+                err = nan_max(err, (matrix_at(&got_l, q) - matrix_at(&want_l, q)).abs());
             }
             let x = matrix_x();
             let fl = u(s + 0.3).mat_mul(&x).mat_mul(&u(t + 0.3).adjoint());
@@ -254,7 +254,7 @@ fn release_differentiation_order_gate() {
             let want_r = DenseMat::from_vec(2, 2, scale_block(C64_I, &want_r));
             let got_r = DenseMat::from_vec(2, 2, db.less_raw_block(j, i_rust).to_vec());
             for q in 0..4 {
-                err = err.max((matrix_at(&got_r, q) - matrix_at(&want_r, q)).abs());
+                err = nan_max(err, (matrix_at(&got_r, q) - matrix_at(&want_r, q)).abs());
             }
         }
         err
@@ -278,7 +278,7 @@ fn release_differentiation_order_gate() {
         let wantb = block_values(&want);
         got.iter()
             .zip(&wantb)
-            .fold(0.0, |e, (g, w)| e.max((*g - *w).abs()))
+            .fold(0.0, |e, (g, w)| nan_max(e, (*g - *w).abs()))
     };
 
     let grids: Vec<(i64, i64, Range<i64>)> = vec![
@@ -313,7 +313,12 @@ fn release_differentiation_order_gate() {
                 .iter()
                 .map(|&n| deriv_error(k, k, 1.0 / n as f64, 1))
                 .collect();
-            assert_order_gate(&ns, &errs, k as f64, 1e-8);
+            let gate = check_order_gate(&ns, &errs, k as f64, 1e-8, 1e-13, 0.3);
+            assert!(
+                gate.ok,
+                "order gate failed: {} (observed {})",
+                gate.msg, gate.observed
+            );
             let errs: Vec<f64> = ns
                 .iter()
                 .map(|&n| deriv_error(k, k - 1, 1.0 / n as f64, 1))
@@ -332,7 +337,12 @@ fn release_differentiation_order_gate() {
             .iter()
             .map(|&n| deriv_error(k, k, 1.0 / n as f64, k + 2))
             .collect();
-        assert_order_gate(&ns, &errs, (k + 1) as f64, 1e-8);
+        let gate = check_order_gate(&ns, &errs, (k + 1) as f64, 1e-8, 1e-13, 0.3);
+        assert!(
+            gate.ok,
+            "order gate failed: {} (observed {})",
+            gate.msg, gate.observed
+        );
         if k >= 2 {
             let errs: Vec<f64> = ns
                 .iter()
@@ -352,7 +362,12 @@ fn release_differentiation_order_gate() {
             .iter()
             .map(|&n| mat_error(k, k, 1.0 / n as f64))
             .collect();
-        assert_order_gate(&ns, &errs, (k + 1) as f64, 1e-8);
+        let gate = check_order_gate(&ns, &errs, (k + 1) as f64, 1e-8, 1e-13, 0.3);
+        assert!(
+            gate.ok,
+            "order gate failed: {} (observed {})",
+            gate.msg, gate.observed
+        );
         if k >= 2 {
             let errs: Vec<f64> = ns
                 .iter()
@@ -361,4 +376,41 @@ fn release_differentiation_order_gate() {
             assert!(!check_order_gate(&ns, &errs, (k + 1) as f64, 1e-8, 1e-13, 0.3).ok);
         }
     }
+}
+
+/// The order gate itself, on synthetic error series.
+#[test]
+fn config_order_gate_self_test() {
+    let ns = [10, 20, 40, 80];
+    let errs4: Vec<f64> = ns.iter().map(|n| 3.0 * (*n as f64).powi(-4)).collect();
+    let g = check_order_gate(&ns, &errs4, 4.0, 1e-6, 1e-13, 0.3);
+    assert!(g.ok);
+    assert!((g.observed - 4.0).abs() < 1e-10);
+    // plateau at the finest grid is tolerated if 3 points remain
+    let mut errsp = errs4.clone();
+    errsp[3] = 1e-15;
+    assert!(check_order_gate(&ns, &errsp, 4.0, 1e-6, 1e-13, 0.3).ok);
+    // fewer than 4 grids
+    assert!(!check_order_gate(&ns[..3], &errs4[..3], 4.0, 1e-6, 1e-13, 0.3).ok);
+    // fewer than 3 non-plateau points
+    let bad = vec![errs4[0], errs4[1], 1e-15, 1e-16];
+    assert!(!check_order_gate(&ns, &bad, 4.0, 1e-6, 1e-13, 0.3).ok);
+    // finest-grid cap exceeded
+    assert!(!check_order_gate(&ns, &errs4, 4.0, errs4[3] / 2.0, 1e-13, 0.3).ok);
+    // non-increasing grids, bad errors
+    let ni = [10, 20, 20, 40];
+    assert!(!check_order_gate(&ni, &errs4, 4.0, 1e-6, 1e-13, 0.3).ok);
+    let nanerr = vec![errs4[0], errs4[1], errs4[2], f64::NAN];
+    assert!(!check_order_gate(&ns, &nanerr, 4.0, 1e-6, 1e-13, 0.3).ok);
+    let zeroerr = vec![errs4[0], errs4[1], errs4[2], 0.0];
+    assert!(!check_order_gate(&ns, &zeroerr, 4.0, 1e-6, 1e-13, 0.3).ok);
+    // reduced-order mutants must not pass
+    let errs3: Vec<f64> = ns.iter().map(|n| 0.5 * (*n as f64).powi(-3)).collect();
+    assert!(!check_order_gate(&ns, &errs3, 4.0, 1.0, 1e-13, 0.3).ok);
+    let ns5 = [8, 16, 32, 64, 128];
+    let errs1: Vec<f64> = ns5
+        .iter()
+        .map(|n| 0.2 / *n as f64 + 1e-3 / (*n as f64).powi(2))
+        .collect();
+    assert!(!check_order_gate(&ns5, &errs1, 2.0, 1.0, 1e-13, 0.3).ok);
 }

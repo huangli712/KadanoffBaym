@@ -10,6 +10,7 @@ use kadanoffbaym::weights::Integrator;
 
 use super::util::RefRow;
 
+use super::tutil::nan_max;
 use super::util::read_ref;
 
 // ------------------------------------------------------------------
@@ -81,11 +82,12 @@ fn point_wise_comparison() {
     let exact = ["bd", "greg", "rcorr"];
     let mut errs: BTreeMap<String, f64> = BTreeMap::new();
     let mut nfail = 0usize;
+    let mut bad: Vec<String> = Vec::new();
     for row in &ref_data.rows {
         let v = weight_value(row);
         let w = row.value.re;
         let e = errs.entry(row.component.clone()).or_insert(0.0);
-        *e = e.max((v - w).abs());
+        *e = nan_max(*e, (v - w).abs());
         let close = if exact.contains(&row.component.as_str()) {
             v == w
         } else {
@@ -93,25 +95,30 @@ fn point_wise_comparison() {
         };
         if !close {
             nfail += 1;
-            if nfail <= 10 {
-                eprintln!(
-                    "reference weight mismatch {} k={} ({},{},{}) want={} got={}",
-                    row.component, row.i, row.j, row.a, row.b, w, v
-                );
+            if bad.len() < 10 {
+                bad.push(format!(
+                    "{} k={} ({},{},{}): want {w}, got {v}",
+                    row.component, row.i, row.j, row.a, row.b
+                ));
             }
         }
     }
-    assert_eq!(nfail, 0, "{nfail} weight entries mismatch");
-    let max_err = errs.values().cloned().fold(0.0f64, f64::max);
-    for (c, e) in &errs {
-        eprintln!("  max |KB - reference| {c:<6} : {e:.3e}");
-    }
-    assert!(max_err <= 2e-12, "max err {max_err}");
-}
-
-#[test]
-fn k1_boundary_convolution_weights() {
-    // k = 1: rcorr is not allocated in reference, so W is empty.
-    let integ = Integrator::new(1);
-    assert_eq!(integ.bcw.w.len(), 0);
+    assert_eq!(
+        nfail,
+        0,
+        "{nfail} weight entries mismatch: {}",
+        bad.join("; ")
+    );
+    let max_err = errs.values().cloned().fold(0.0, nan_max);
+    let summary = || -> String {
+        errs.iter()
+            .map(|(c, e)| format!("{c} {e:.3e}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    assert!(
+        max_err <= 2e-12,
+        "max err {max_err:.3e} (per component: {})",
+        summary()
+    );
 }

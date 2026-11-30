@@ -10,7 +10,8 @@ use kadanoffbaym::convolution::response_convolution;
 
 use super::reference::{conv_green_grid, conv_middle, data_dir};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{MATSUBARA, TimeFunction};
 
 use super::util::read_ref;
 
@@ -75,7 +76,6 @@ fn convolution_response_reference() {
         (1, 0, 0, 1),
         (1, 1, 1, 1),
     ];
-    let mut worst = 0.0f64;
     let mut orders = std::collections::BTreeSet::new();
     for r in &reference.rows {
         assert_eq!(r.component, "response");
@@ -109,12 +109,7 @@ fn convolution_response_reference() {
             "response: size {size}, k {k}, orb {orb}, tstp {tstp}: got {got}, reference {}",
             r.value
         );
-        worst = worst.max(e);
         orders.insert(k);
     }
     assert_eq!(orders.into_iter().collect::<Vec<i64>>(), [1, 2, 3, 4, 5]);
-    println!(
-        "  response reference: {} values, worst relative error {worst:.2e}",
-        reference.rows.len()
-    );
 }

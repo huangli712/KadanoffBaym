@@ -15,7 +15,7 @@ use kadanoffbaym::types::{MovingGreen, MovingTimeFunction};
 use kadanoffbaym::weights::Integrator;
 
 use kadanoffbaym::convolution::{bubble1_moving_herm, bubble2_moving_herm};
-use kadanoffbaym::dyson::dyson;
+use kadanoffbaym::dyson::{MovingDysonWorkspace, dyson, dyson_moving_timestep};
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::math::extrapolate_timestep_moving;
 use kadanoffbaym::observables::kinetic_energy_trunc;
@@ -23,12 +23,15 @@ use kadanoffbaym::variants::{
     copy_timestep, forward, incr_step, init_from_function, init_from_green_herm, lmul_step,
     rmul_step, smul_step,
 };
+use kadanoffbaym::vie2::{MovingVie2Workspace, vie2_moving_timestep};
 
 use super::util::RefData;
 
-use super::util::{c, dyson_moving_step, read_ref, vie2_moving_step};
+use super::util::read_ref;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // helper types
@@ -52,14 +55,14 @@ struct MovCase {
 fn constant_hamiltonian(size: usize) -> DenseMat {
     if size == 1 {
         let mut m = DenseMat::zeros(1);
-        m.set(0, 0, c(-0.3, 0.0));
+        m.set(0, 0, Complex::new(-0.3, 0.0));
         m
     } else {
         let mut m = DenseMat::zeros(2);
-        m.set(0, 0, c(-0.3, 0.0));
-        m.set(0, 1, c(0.0, 0.2));
-        m.set(1, 0, c(0.0, -0.2));
-        m.set(1, 1, c(0.4, 0.0));
+        m.set(0, 0, Complex::new(-0.3, 0.0));
+        m.set(0, 1, Complex::new(0.0, 0.2));
+        m.set(1, 0, Complex::new(0.0, -0.2));
+        m.set(1, 1, Complex::new(0.4, 0.0));
         m
     }
 }
@@ -73,7 +76,7 @@ fn reference_ok_real(a: f64, b: Complex) -> bool {
 }
 
 fn reference_path(name: &str) -> String {
-    format!("data/test/{name}")
+    format!("{}/data/test/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 /// Inputs of the reference generator (reference `reference_solver_case`;
@@ -88,7 +91,7 @@ fn reference_solver_case(size: usize, k: i64, md: &BTreeMap<String, String>) -> 
     from_ham(&mut sigma, mu, &h0, beta, h);
     for n in 0..=nt {
         for m in 0..=n {
-            let f = c(0.3 * (-(((n - m) as f64) * h).powi(2)).exp(), 0.0);
+            let f = Complex::new(0.3 * (-(((n - m) as f64) * h).powi(2)).exp(), 0.0);
             let blk = sigma.ret.raw_block_at_mut(n, m);
             for z in blk.iter_mut() {
                 *z *= f;
@@ -163,10 +166,10 @@ fn solvers_data_and_algebra() {
     // window of the full G after the four reference operations
     let fm = |m: i64| -> [Complex; 4] {
         [
-            c(1.0 + 0.1 * m as f64 * h, 0.0),
-            c(0.0, 0.2),
-            c(-0.1, 0.0),
-            c(0.8 - 0.05 * m as f64 * h, 0.0),
+            Complex::new(1.0 + 0.1 * m as f64 * h, 0.0),
+            Complex::new(0.0, 0.2),
+            Complex::new(-0.1, 0.0),
+            Complex::new(0.8 - 0.05 * m as f64 * h, 0.0),
         ]
     };
     let mut states: Vec<MovingGreen> = vec![g.clone()];
@@ -200,14 +203,13 @@ fn solvers_data_and_algebra() {
     s.ret.mrow_mut(0).copy_from_slice(&r1r);
     s.less.mrow_mut(0).copy_from_slice(&r1l);
     let mut row = copy_timestep(&g, 0);
-    smul_step(&mut row, c(0.7, 0.0));
+    smul_step(&mut row, Complex::new(0.7, 0.0));
     let s0 = copy_timestep(&s, 0);
-    incr_step(&mut row, &s0, c(0.3, 0.0));
+    incr_step(&mut row, &s0, Complex::new(0.3, 0.0));
     g.ret.mrow_mut(0).copy_from_slice(row.ret.raw());
     g.less.mrow_mut(0).copy_from_slice(row.less.raw());
     states.push(g.clone());
 
-    let mut ok = true;
     let mut used = 0usize;
     for case in 0..=3i64 {
         let d = read_ref(&reference_path(&format!("moving_case{case}.dat"))).unwrap();
@@ -222,11 +224,19 @@ fn solvers_data_and_algebra() {
                 xx.less.mblock(r.i, r.j)
             };
             let v = blk[r.a as usize * 2 + r.b as usize];
-            ok &= reference_ok(v, r.value);
+            assert!(
+                reference_ok(v, r.value),
+                "case {case} {} ({},{},{},{}): got {v}, want {}",
+                r.component,
+                r.i,
+                r.j,
+                r.a,
+                r.b,
+                r.value
+            );
             used += 1;
         }
     }
-    assert!(ok, "reference mismatch");
     assert_eq!(used as i64, 4 * 2 * (x.tc + 1) * (x.tc + 1) * 4);
 }
 
@@ -235,7 +245,6 @@ fn solvers_reference() {
     let d: RefData = read_ref(&reference_path("moving_solver.dat")).unwrap();
     let cases = [(1usize, 1i64), (1, 3), (1, 5), (2, 1), (2, 3), (2, 5)];
     let mut used = 0usize;
-    let mut ok = true;
     for (ci, &(size, k)) in cases.iter().enumerate() {
         let x = reference_solver_case(size, k, &d.metadata);
         let n = x.n;
@@ -258,14 +267,18 @@ fn solvers_reference() {
         // truncated VIE2 G + Sigma * G = G (Q = the window of G), before
         // the Dyson step changes the leading row of x.gm
         let mut gv = x.gm.clone();
-        vie2_moving_step(n, &mut gv, &x.sm, &x.sm, &x.gm, x.h, k);
+        let integ = Integrator::new(k);
+        let mut ws = MovingVie2Workspace::new(k, gv.ret.size1);
+        vie2_moving_timestep(n, &mut gv, &x.sm, &x.sm, &x.gm, x.h, &integ, &mut ws);
         let mut gm = x.gm.clone();
-        dyson_moving_step(n, &mut gm, x.mu, &x.hm, &x.sm, x.h, k);
+        let integ = Integrator::new(k);
+        let mut ws = MovingDysonWorkspace::new(k, gm.ret.size1);
+        dyson_moving_timestep(n, &mut gm, x.mu, &x.hm, &x.sm, x.h, &integ, &mut ws);
         for r in &rows {
             let (a, b) = (r.a as usize, r.b as usize);
             let comp = r.component.as_str();
             let v: Complex = if comp == "kinetic" {
-                c(kin, 0.0)
+                Complex::new(kin, 0.0)
             } else if comp.starts_with("dyson") {
                 let blk = if comp == "dyson_ret" {
                     gm.ret.mblock(0, r.j)
@@ -297,14 +310,18 @@ fn solvers_reference() {
                 };
                 blk[0]
             };
-            if comp == "kinetic" {
-                ok &= reference_ok_real(kin, r.value);
+            let close = if comp == "kinetic" {
+                reference_ok_real(kin, r.value)
             } else {
-                ok &= reference_ok(v, r.value);
-            }
+                reference_ok(v, r.value)
+            };
+            assert!(
+                close,
+                "case {ci} {comp} ({},{},{},{}): got {v}, want {}",
+                r.i, r.j, r.a, r.b, r.value
+            );
             used += 1;
         }
     }
-    assert!(ok, "reference mismatch");
     assert_eq!(used, d.rows.len());
 }

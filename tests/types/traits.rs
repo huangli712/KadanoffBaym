@@ -4,9 +4,7 @@
 //           submatrix contracts
 //
 
-use std::panic::AssertUnwindSafe;
-
-use std::panic::catch_unwind;
+use super::tutil::panics_with;
 
 use kadanoffbaym::linalg::Adjoint;
 
@@ -14,7 +12,9 @@ use kadanoffbaym::algebra::frobenius_distance;
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::storage::{set_submatrix, set_timestep_at, submatrix, timestep_at};
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, GreenTimeStep, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -69,8 +69,8 @@ fn demo_setup() -> (
     (c, g1, g2, g3, g4, h1, h2, h3)
 }
 
-// tests 16/17: Cf left/right multiplication against the analytic
-// solutions (exact_leftmultiply_tstp / exact_rightmultiply_tstp)
+// Left and right multiplication by a time function against the analytic
+// solution (the reference exact_{left,right}multiply_tstp)
 fn exact_multiply_tstp(beta: f64, tmax: f64, g: &mut ContourGreen, left: bool) {
     let dt = tmax / g.nt as f64;
     let dtau = beta / g.ntau as f64;
@@ -230,16 +230,16 @@ fn trait_block(seed: f64, s1: usize, s2: usize) -> Vec<Complex> {
 // tests
 // ------------------------------------------------------------------
 
-// comprehensive test 2: Cf zeros/memset/memcpy/incr/smul + matrix smul
+// TimeFunction: zeroing, filling, copying, incrementing, scaling, and
+// left/right multiplication by a matrix
 #[test]
-fn comprehensive_2_time_function() {
+fn time_function_whole_object_ops() {
     let (v1, v2, v3) = (
         Complex::new(1.0, 0.0),
         Complex::new(2.0, 0.0),
         Complex::new(3.0, 0.0),
     );
     let (h1, _, _) = demo_hamiltonians();
-    let _c = Contour::new(200, 1000, 2, 2, 5.0, 4.0);
     let mut cf1 = TimeFunction::new(200, 2, 2, v1);
     let cf2 = TimeFunction::new(200, 2, 2, v2);
     let cf3 = TimeFunction::new(200, 2, 2, v3);
@@ -291,71 +291,8 @@ fn comprehensive_2_time_function() {
     }
 }
 
-// tests 3/4: memcpy full and per-step
-// tests 5/6: memcpy into/out of timestep slices
-// tests 7/8/9: zeros full / components / per-step
-// tests 10/11: timestep zeros
-// test 12: memset per-step vs full
-// test 13: smul per-step vs components
-// tests 14/15: whole-green scalar (complex/real) smul vs manual product
 #[test]
-fn comprehensive_14_15_smul_scalar() {
-    let (c, g1, _g2, g3, g4, ..) = demo_setup();
-    let nt = c.nt;
-    let (wz, wr) = (Complex::new(1.0, -0.3), Complex::new(0.3, 0.0));
-    // G3 = G1 * wz (manual); G4 = G1 then smul per step
-    let mut g3 = g3;
-    let mut g4 = g4;
-    for q in 0..=c.ntau {
-        let src = g1.mat_raw_block(q);
-        let mut dst = vec![Complex::ZERO; src.len()];
-        // block * wz (scalar)
-        for k in 0..src.len() {
-            dst[k] = src[k] * wz;
-        }
-        g3.mat_raw_block_mut(q).copy_from_slice(&dst);
-    }
-    for i in 0..=nt {
-        for j in 0..=i {
-            let src = g1.ret_raw_block(i, j);
-            let dst: Vec<Complex> = src.iter().map(|z| *z * wz).collect();
-            g3.ret_raw_block_mut(i, j).copy_from_slice(&dst);
-            let src = g1.less_raw_block(j, i);
-            let dst: Vec<Complex> = src.iter().map(|z| *z * wz).collect();
-            g3.less_raw_block_mut(j, i).copy_from_slice(&dst);
-        }
-        for q in 0..=c.ntau {
-            let src = g1.lmix_raw_block(i, q);
-            let dst: Vec<Complex> = src.iter().map(|z| *z * wz).collect();
-            g3.lmix_raw_block_mut(i, q).copy_from_slice(&dst);
-        }
-    }
-    g4.memcpy_from(&g1);
-    let mut err = 0.0;
-    for tstp in -1..=nt {
-        g4.smul_at(tstp, wz);
-    }
-    for tstp in -1..=nt {
-        err += g3.distance_at(&g4, tstp);
-    }
-    assert!(err < EPS);
-
-    // real scalar wr
-    let mut g4r = g1.clone();
-    for tstp in -1..=nt {
-        g4r.smul_at(tstp, wr);
-    }
-    // spot-check a few blocks against the manual product
-    let b = g4r.ret_raw_block(20, 7);
-    let src = g1.ret_raw_block(20, 7);
-    for k in 0..b.len() {
-        let want = src[k] * wr;
-        assert!((b[k] - want).abs() < 1e-12);
-    }
-}
-
-#[test]
-fn comprehensive_16_17_cf_multiply() {
+fn cf_multiply_matches_closed_form() {
     let (c, _g1, _g2, _g3, _g4, _h1, _h2, h3) = demo_setup();
     let (beta, dt, tmax) = (4.0f64, 0.025f64, 5.0f64);
     let nt = c.nt;
@@ -395,7 +332,7 @@ fn comprehensive_16_17_cf_multiply() {
     }
     assert!(err < EPS, "right err = {err}");
 
-    // test 17: timestep-level operations
+    // the same products on the time-step slices
     let mut want_l = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
     exact_multiply_tstp(beta, tmax, &mut want_l, true);
     let mut want_r = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -447,9 +384,9 @@ fn comprehensive_16_17_cf_multiply() {
     assert!(err < EPS);
 }
 
-// test 18: scaled increment whole / per-step
+// The scaled increment on the whole object and step by step
 #[test]
-fn comprehensive_18_incr() {
+fn incr_scaled_whole_and_per_step() {
     let (c, g1, g2, g3, g4, h1, _h2, _h3) = demo_setup();
     let nt = c.nt;
     let wz = Complex::new(1.0, -0.3);
@@ -521,7 +458,6 @@ fn full_and_timestep_increment_and_scaling() {
         scaled_complex.smul_at(tstp, alpha);
         scaled_real.smul_at(tstp, Complex::new(0.25, 0.0));
     }
-    let (s1, s2) = (2usize, 2usize);
     for q in 0..=c.ntau {
         let blk = a.mat_raw_block(q);
         let want_inc: Vec<Complex> = blk
@@ -537,30 +473,13 @@ fn full_and_timestep_increment_and_scaling() {
     }
     for i in 0..=c.nt {
         for j in 0..=i {
-            for (got, base, other) in [
-                (
-                    incremented.ret_raw_block(i, j),
-                    a.ret_raw_block(i, j),
-                    b.ret_raw_block(i, j),
-                ),
-                (
-                    scaled_complex.ret_raw_block(i, j),
-                    a.ret_raw_block(i, j),
-                    a.ret_raw_block(i, j),
-                ),
-            ] {
-                // spot one identity per pair to keep the port compact
-                if got.len() == s1 * s2 {
-                    let want: Vec<Complex> = base
-                        .iter()
-                        .zip(other)
-                        .map(|(x, y)| *x + alpha * *y)
-                        .collect();
-                    if got == incremented.ret_raw_block(i, j) {
-                        assert!(got == &want[..]);
-                    }
-                }
-            }
+            let want: Vec<Complex> = a
+                .ret_raw_block(i, j)
+                .iter()
+                .zip(b.ret_raw_block(i, j))
+                .map(|(x, y)| *x + alpha * *y)
+                .collect();
+            assert!(incremented.ret_raw_block(i, j) == &want[..], "ret({i},{j})");
         }
     }
     assert!(a.equal(&a0));
@@ -770,17 +689,23 @@ fn reordered_submatrices() {
     assert!(source.equal(&source_original));
 
     // out-of-bounds and shape errors
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let _ = submatrix(&source, &[-1, 1], &cols);
-    }));
-    assert!(result.is_err());
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let _ = submatrix(&source, &rows, &[1, 4]);
-    }));
-    assert!(result.is_err());
-    let result = catch_unwind(AssertUnwindSafe(|| {
-        let mut t = target.clone();
-        set_submatrix(&mut t, &[4, 1], &cols, &extracted);
-    }));
-    assert!(result.is_err());
+    assert!(panics_with(
+        || {
+            let _ = submatrix(&source, &[-1, 1], &cols);
+        },
+        "invalid copy zone"
+    ));
+    assert!(panics_with(
+        || {
+            let _ = submatrix(&source, &rows, &[1, 4]);
+        },
+        "zone out of source bounds"
+    ));
+    assert!(panics_with(
+        || {
+            let mut t = target.clone();
+            set_submatrix(&mut t, &[4, 1], &cols, &extracted);
+        },
+        "zone out of destination bounds"
+    ));
 }

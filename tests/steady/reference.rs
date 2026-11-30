@@ -37,9 +37,12 @@ use super::util::RefRow;
 
 use super::util::read_ref;
 
-use super::util::*;
+use super::tutil::*;
 
-use super::util::prelude::*;
+use super::tutil::nan_max;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 /// Integrand of the corrected and adaptive Fourier tests with its limits.
 type TestFunction = (&'static dyn Fn(f64) -> f64, f64, f64);
@@ -47,6 +50,11 @@ type TestFunction = (&'static dyn Fn(f64) -> f64, f64, f64);
 // ------------------------------------------------------------------
 // helpers
 // ------------------------------------------------------------------
+
+/// The path of the reference file `name` under `data/test`.
+fn data_path(name: &str) -> String {
+    format!("{}/data/test/{name}", env!("CARGO_MANIFEST_DIR"))
+}
 
 /// Compare the values with the reference rows; returns the failures.
 fn compare_rows(
@@ -59,7 +67,7 @@ fn compare_rows(
     let mut fails = Vec::new();
     for r in rows {
         let x = kbval(r);
-        let y = c(sgn(r), 0.0) * r.value;
+        let y = Complex::new(sgn(r), 0.0) * r.value;
         let ok = (x - y).abs() <= atol + rtol * y.abs();
         if !ok {
             fails.push(format!(
@@ -98,7 +106,7 @@ fn select_rows(rows: Vec<RefRow>) -> Vec<RefRow> {
 
 #[test]
 fn reference_fourier() {
-    let refdata = read_ref("data/test/fourier.dat").unwrap();
+    let refdata = read_ref(&data_path("fourier.dat")).unwrap();
     let rows = &refdata.rows;
 
     // FFT
@@ -106,7 +114,7 @@ fn reference_fourier() {
     for nn in [2i64, 3, 4, 5, 6, 10, 12, 16, 25, 60, 97, 101] {
         let x: Vec<Complex> = (0..nn)
             .map(|n| {
-                c(
+                Complex::new(
                     (0.3 * n as f64 + 0.1 * nn as f64).cos(),
                     (0.7 * n as f64 * n as f64 / nn as f64).sin(),
                 )
@@ -136,7 +144,7 @@ fn reference_fourier() {
     let dftcorr = |r: &RefRow| -> Complex {
         let th = thetas[r.i as usize];
         if r.a == 0 {
-            return c(th, 0.0);
+            return Complex::new(th, 0.0);
         }
         let (corfac, ec): (f64, Vec<Complex>) = if r.j == 1 {
             let (cf, ec) = dft_coefficients_linear(th);
@@ -146,7 +154,7 @@ fn reference_fourier() {
             (cf, ec.to_vec())
         };
         if r.a == 1 {
-            c(corfac, 0.0)
+            Complex::new(corfac, 0.0)
         } else {
             ec[(r.a - 2) as usize]
         }
@@ -171,11 +179,11 @@ fn reference_fourier() {
         let (f, lo, hi) = funcs[r.i as usize];
         let w = omegas[r.j as usize];
         if r.a == 0 {
-            return c(w, 0.0);
+            return Complex::new(w, 0.0);
         }
         if r.a == 1 {
             let vals: Vec<Complex> = (0..=32)
-                .map(|k| c(f(lo + (hi - lo) * k as f64 / 32.0), 0.0))
+                .map(|k| Complex::new(f(lo + (hi - lo) * k as f64 / 32.0), 0.0))
                 .collect();
             return dft_cplx(w, lo, hi, &vals).0;
         }
@@ -197,10 +205,10 @@ fn reference_fourier() {
     // Matsubara Fourier transforms
     let mats = |tau: f64| -> Vec<Complex> {
         vec![
-            c(-0.6 * (-0.4 * tau).exp(), 0.0),
-            0.2 * (1.3 * tau).cos() + c(0.0, 0.05 * tau),
-            0.2 * (1.3 * tau).cos() + c(0.0, -0.05 * tau),
-            c(-0.3 * (0.25 * tau).exp(), 0.0),
+            Complex::new(-0.6 * (-0.4 * tau).exp(), 0.0),
+            0.2 * (1.3 * tau).cos() + Complex::new(0.0, 0.05 * tau),
+            0.2 * (1.3 * tau).cos() + Complex::new(0.0, -0.05 * tau),
+            Complex::new(-0.3 * (0.25 * tau).exp(), 0.0),
         ]
     };
     let mut mdft: Vec<Vec<Vec<Complex>>> = Vec::new();
@@ -256,18 +264,18 @@ fn reference_fourier() {
     // Fourier Matsubara VIE2, pcf = 20 and pcf = 10
     let vf = |tau: f64| -> Vec<Complex> {
         vec![
-            c(0.4 * (-0.5 * tau).exp(), 0.0),
-            c(0.4 * 0.1, 0.4 * 0.05 * tau),
-            c(0.4 * 0.1, -0.4 * 0.05 * tau),
-            c(0.4 * (-1.2 * tau).exp(), 0.0),
+            Complex::new(0.4 * (-0.5 * tau).exp(), 0.0),
+            Complex::new(0.4 * 0.1, 0.4 * 0.05 * tau),
+            Complex::new(0.4 * 0.1, -0.4 * 0.05 * tau),
+            Complex::new(0.4 * (-1.2 * tau).exp(), 0.0),
         ]
     };
     let vq = |tau: f64| -> Vec<Complex> {
         vec![
-            c(-(-0.3 * tau).exp(), 0.0),
-            c(0.05, 0.0),
-            c(0.05, 0.0),
-            c(-0.5 * (0.2 * tau).exp(), 0.0),
+            Complex::new(-(-0.3 * tau).exp(), 0.0),
+            Complex::new(0.05, 0.0),
+            Complex::new(0.05, 0.0),
+            Complex::new(-0.5 * (0.2 * tau).exp(), 0.0),
         ]
     };
     let mut vie: HashMap<(String, i64), ContourGreen> = HashMap::new();
@@ -307,14 +315,14 @@ fn reference_fourier() {
         let got = vie[&("vie2_pcf10".to_string(), r.i)]
             .mat
             .block(r.j as usize)[(r.a * 2 + r.b) as usize];
-        mx = mx.max((got - r.value).abs());
+        mx = nan_max(mx, (got - r.value).abs());
     }
     assert!(mx > 1e-10);
 }
 
 #[test]
 fn reference_steady() {
-    let refdata = read_ref("data/test/steady.dat").unwrap();
+    let refdata = read_ref(&data_path("steady.dat")).unwrap();
     let rows = &refdata.rows;
     let nftmax: i64 = refdata.metadata["nft_max"].parse().unwrap();
     assert_eq!(nftmax, 512);
@@ -380,9 +388,9 @@ fn reference_steady() {
 
     // Dyson equations
     let mut s = g1.clone();
-    s.smul(c(0.25, 0.0), FftDomain::Time);
+    s.smul(Complex::new(0.25, 0.0), FftDomain::Time);
     let mut h1 = DenseMat::zeros(1);
-    h1.set(0, 0, c(0.2, 0.0));
+    h1.set(0, 0, Complex::new(0.2, 0.0));
     let mut g4 = ng(1);
     dyson_steady(
         &mut g4,
@@ -415,10 +423,10 @@ fn reference_steady() {
         ]);
     }
     let mut h2 = DenseMat::zeros(2);
-    h2.set(0, 0, c(0.3, 0.0));
-    h2.set(0, 1, c(0.0, 0.2));
-    h2.set(1, 0, c(0.0, -0.2));
-    h2.set(1, 1, c(-0.4, 0.0));
+    h2.set(0, 0, Complex::new(0.3, 0.0));
+    h2.set(0, 1, Complex::new(0.0, 0.2));
+    h2.set(1, 0, Complex::new(0.0, -0.2));
+    h2.set(1, 1, Complex::new(-0.4, 0.0));
     let mut g5 = ng(2);
     dyson_steady(
         &mut g5,
@@ -432,7 +440,7 @@ fn reference_steady() {
         0.0,
     );
     let mut h4 = DenseMat::zeros(1);
-    h4.set(0, 0, c(0.4, 0.0));
+    h4.set(0, 0, Complex::new(0.4, 0.0));
     let mut g6 = ng(1);
     dyson_steady(
         &mut g6,
@@ -649,33 +657,4 @@ fn reference_steady() {
     };
     let fails = compare_rows(&sel, &timeval, 1e-10, 1e-10, &sgn);
     assert!(fails.is_empty(), "{}", fails.join("\n"));
-}
-
-#[test]
-fn reference_release_profile() {
-    if is_release() {
-        // the testsets above consumed all records in release
-        let rs = vec![
-            RefRow {
-                component: "x".into(),
-                i: 0,
-                j: 5,
-                a: 0,
-                b: 0,
-                value: Complex::ZERO,
-            },
-            RefRow {
-                component: "x".into(),
-                i: 0,
-                j: 6,
-                a: 0,
-                b: 0,
-                value: Complex::ZERO,
-            },
-        ];
-        let sel = select_rows(rs.clone());
-        assert_eq!(sel.len(), rs.len());
-    }
-    // (the quick-profile branch of the reference checks the profile
-    // string, which the Rust common module guarantees)
 }

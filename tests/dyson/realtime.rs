@@ -18,12 +18,14 @@ use kadanoffbaym::dyson::{
 };
 use kadanoffbaym::equilibrium::from_ham;
 
-use super::util::{
-    block_norm, c, constant_time_function, embedded_hamiltonian, test_hamiltonian_a,
-    test_hamiltonian_b, test_interaction,
+use super::tutil::{
+    block_norm, constant_time_function, embed_block, embed_sigma, embedded_hamiltonian, nan_max,
+    test_hamiltonian_a, test_hamiltonian_b, test_interaction,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, GreenTimeStep, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -73,85 +75,6 @@ fn axpy_block(dst: &mut [Complex], src: &[Complex], w: Complex) {
     }
 }
 
-/// Copy the upper-left `d x d` block of the full contour function `gf`
-/// into `gs` .
-fn embed_block(gs: &mut ContourGreen, gf: &ContourGreen, d: usize) {
-    let (nt, ntau) = (gs.nt, gs.ntau);
-    let dfull = gf.size1;
-    for m in 0..=ntau {
-        for i in 0..d {
-            for j in 0..d {
-                gs.mat.block_mut(m)[i * d + j] = gf.mat.block(m)[i * dfull + j];
-            }
-        }
-    }
-    for i in 0..=nt {
-        for m in 0..=ntau {
-            for a in 0..d {
-                for b in 0..d {
-                    gs.lmix.raw_block_at_mut(i as i64, m as i64)[a * d + b] =
-                        gf.lmix.raw_block_at(i as i64, m as i64)[a * dfull + b];
-                }
-            }
-        }
-        for j in 0..=i {
-            for a in 0..d {
-                for b in 0..d {
-                    gs.ret.raw_block_at_mut(i as i64, j as i64)[a * d + b] =
-                        gf.ret.raw_block_at(i as i64, j as i64)[a * dfull + b];
-                    gs.less.raw_block_at_mut(j as i64, i as i64)[a * d + b] =
-                        gf.less.raw_block_at(j as i64, i as i64)[a * dfull + b];
-                }
-            }
-        }
-    }
-}
-
-/// `Sigma = V gb V'` where gb is the free Green's function of `hb`
-/// .
-fn embed_sigma(
-    contour: &Contour,
-    hb: &DenseMat,
-    v: &DenseMat,
-    mu: f64,
-    beta: f64,
-    h: f64,
-    sign: Sign,
-) -> ContourGreen {
-    let (nt, ntau) = (contour.nt, contour.ntau);
-    let db = hb.nrows();
-    let cb = Contour::new(nt, ntau, db as i64, db as i64, contour.tmax(), beta);
-    let mut gb = ContourGreen::new(&cb, sign, Complex::ZERO);
-    from_ham(&mut gb, mu, hb, beta, h);
-
-    let vadj = v.adjoint();
-    let mut sigma = ContourGreen::new(contour, sign, Complex::ZERO);
-    let put = |blk: &[Complex], out: &mut [Complex]| {
-        let src = DenseMat::from_vec(db, db, blk.to_vec());
-        let s2 = v.mat_mul(&src).mat_mul(&vadj);
-        out.copy_from_slice(s2.raw());
-    };
-    for m in 0..=(ntau as usize) {
-        put(gb.mat.block(m), sigma.mat.block_mut(m));
-    }
-    for i in 0..=nt {
-        for m in 0..=(ntau as usize) {
-            put(
-                gb.lmix.raw_block_at(i, m as i64),
-                sigma.lmix.raw_block_at_mut(i, m as i64),
-            );
-        }
-        for j in 0..=i {
-            put(gb.ret.raw_block_at(i, j), sigma.ret.raw_block_at_mut(i, j));
-            put(
-                gb.less.raw_block_at(j, i),
-                sigma.less.raw_block_at_mut(j, i),
-            );
-        }
-    }
-    sigma
-}
-
 /// Embedding model .
 fn embedding_model(
     nt: i64,
@@ -183,18 +106,20 @@ fn embedding_model(
 fn max_abs(a: &ContourGreen, b: &ContourGreen) -> f64 {
     let mut e = 0.0f64;
     for q in 0..a.mat.raw().len() {
-        e = e.max((a.mat.raw()[q] - b.mat.raw()[q]).abs());
-        e = e.max((a.lmix.raw()[q] - b.lmix.raw()[q]).abs());
+        e = nan_max(e, (a.mat.raw()[q] - b.mat.raw()[q]).abs());
+        e = nan_max(e, (a.lmix.raw()[q] - b.lmix.raw()[q]).abs());
     }
     for i in 0..=(a.nt) {
         for j in 0..=i {
             for q in 0..4 {
-                e = e.max(
+                e = nan_max(
+                    e,
                     (a.ret.raw_block_at(i as i64, j as i64)[q]
                         - b.ret.raw_block_at(i as i64, j as i64)[q])
                         .abs(),
                 );
-                e = e.max(
+                e = nan_max(
+                    e,
                     (a.less.raw_block_at(j as i64, i as i64)[q]
                         - b.less.raw_block_at(j as i64, i as i64)[q])
                         .abs(),
@@ -206,7 +131,7 @@ fn max_abs(a: &ContourGreen, b: &ContourGreen) -> f64 {
 }
 
 fn max_abs_diff(a: &[Complex], b: &[Complex]) -> f64 {
-    (0..4).map(|q| (a[q] - b[q]).abs()).fold(0.0, f64::max)
+    (0..4).map(|q| (a[q] - b[q]).abs()).fold(0.0, nan_max)
 }
 
 /// (mu * Id - H) as a raw 2 x 2 block
@@ -276,10 +201,10 @@ fn dyson_free_model() {
         let (nt, ntau, beta, h) = (50i64, 40, 2.0, 0.005);
         let mu = if sign == Sign::Fermi { 0.2 } else { -1.5 };
         let mut h0 = DenseMat::zeros(2);
-        h0.set(0, 0, c(-0.5, 0.0));
-        h0.set(0, 1, c(0.0, 0.3));
-        h0.set(1, 0, c(0.0, -0.3));
-        h0.set(1, 1, c(0.4, 0.0));
+        h0.set(0, 0, Complex::new(-0.5, 0.0));
+        h0.set(0, 1, Complex::new(0.0, 0.3));
+        h0.set(1, 0, Complex::new(0.0, -0.3));
+        h0.set(1, 1, Complex::new(0.4, 0.0));
         let contour = Contour::new(nt, ntau, 2, 2, nt as f64 * h, beta);
         let mut g_exact = ContourGreen::new(&contour, sign, Complex::ZERO);
         from_ham(&mut g_exact, mu, &h0, beta, h);
@@ -307,10 +232,10 @@ fn matsubara_embedding_reduction() {
     let (eps1, eps2, lam, mu, beta, dt) = (-1.0f64, 1.0, 0.2, -0.1, 10.0, 0.05);
     let (nt, ntau) = (200i64, 400);
     let mut h2x2 = DenseMat::zeros(2);
-    h2x2.set(0, 0, c(eps1, 0.0));
-    h2x2.set(0, 1, c(0.0, lam));
-    h2x2.set(1, 0, c(0.0, -lam));
-    h2x2.set(1, 1, c(eps2, 0.0));
+    h2x2.set(0, 0, Complex::new(eps1, 0.0));
+    h2x2.set(0, 1, Complex::new(0.0, lam));
+    h2x2.set(1, 0, Complex::new(0.0, -lam));
+    h2x2.set(1, 1, Complex::new(eps2, 0.0));
     let c2 = Contour::new(nt, ntau, 2, 2, nt as f64 * dt, beta);
     let c1 = Contour::new(nt, ntau, 1, 1, nt as f64 * dt, beta);
     let mut g2x2 = ContourGreen::new(&c2, Sign::Fermi, Complex::ZERO);
@@ -318,12 +243,12 @@ fn matsubara_embedding_reduction() {
     let mut g_exact = ContourGreen::new(&c1, Sign::Fermi, Complex::ZERO);
     embed_block(&mut g_exact, &g2x2, 1);
     let mut h1b = DenseMat::zeros(1);
-    h1b.set(0, 0, c(eps2, 0.0));
+    h1b.set(0, 0, Complex::new(eps2, 0.0));
     let mut v1 = DenseMat::zeros(1);
-    v1.set(0, 0, c(lam, 0.0));
+    v1.set(0, 0, Complex::new(lam, 0.0));
     let sigma = embed_sigma(&c1, &h1b, &v1, mu, beta, dt, Sign::Fermi);
     let mut h1a = DenseMat::zeros(1);
-    h1a.set(0, 0, c(eps1, 0.0));
+    h1a.set(0, 0, Complex::new(eps1, 0.0));
     let h = constant_time_function(nt, &h1a);
 
     let mut g = ContourGreen::new(&c1, Sign::Fermi, Complex::ZERO);
@@ -344,8 +269,6 @@ fn matsubara_embedding_reduction() {
         dyson_timestep(tstp, &mut g, mu, &h, &sigma, beta, dt, 5);
     }
     let err: f64 = (0..=nt).map(|n| g_exact.distance_at(&g, n)).sum();
-    assert!((err / nt as f64) < 1e-3, "{err}");
-    // the actual accuracy is much better
     assert!((err / nt as f64) < 1e-5, "{err}");
 }
 
@@ -462,8 +385,10 @@ fn dyson_start_timestep_and_full() {
             // lmix(0, m) = i * sign * mat(N - m)
             let mut dm = 0.0f64;
             for q in 0..4 {
-                let want = I * c(sign.as_i64() as f64, 0.0) * g.mat.block((ntau - m) as usize)[q];
-                dm = dm.max((g.lmix.raw_block_at(0, m)[q] - want).abs());
+                let want = I
+                    * Complex::new(sign.as_i64() as f64, 0.0)
+                    * g.mat.block((ntau - m) as usize)[q];
+                dm = nan_max(dm, (g.lmix.raw_block_at(0, m)[q] - want).abs());
             }
             assert!(dm < 1e-13, "KMS lmix at m = {m}: {dm}");
         }
@@ -526,7 +451,12 @@ fn dyson_directed_regressions() {
     let (beta, h, sign) = (2.0, 0.05, Sign::Fermi);
     let (contour, mu, ham, mut sigma, _) = embedding_model(nt, ntau, beta, h, sign);
     // non-hermitian perturbation of all the stored blocks
-    let p = [c(0.02, 0.0), c(0.0, 0.05), c(-0.03, 0.0), c(0.01, 0.04)];
+    let p = [
+        Complex::new(0.02, 0.0),
+        Complex::new(0.0, 0.05),
+        Complex::new(-0.03, 0.0),
+        Complex::new(0.01, 0.04),
+    ];
     let padj = adjoint_block(&p);
     let padd = |blk: &mut [Complex], fac: Complex, m: &[Complex; 4]| {
         for q in 0..4 {
@@ -534,15 +464,27 @@ fn dyson_directed_regressions() {
         }
     };
     for m in 0..=(ntau as usize) {
-        padd(sigma.mat.block_mut(m), c(0.1, 0.0), &p);
+        padd(sigma.mat.block_mut(m), Complex::new(0.1, 0.0), &p);
     }
     for i in 0..=nt {
         for m in 0..=(ntau as usize) {
-            padd(sigma.lmix.raw_block_at_mut(i, m as i64), c(0.1, 0.01), &p);
+            padd(
+                sigma.lmix.raw_block_at_mut(i, m as i64),
+                Complex::new(0.1, 0.01),
+                &p,
+            );
         }
         for j in 0..=i {
-            padd(sigma.ret.raw_block_at_mut(i, j), c(0.05, 0.0), &p);
-            padd(sigma.less.raw_block_at_mut(j, i), c(0.0, 0.05), &padj);
+            padd(
+                sigma.ret.raw_block_at_mut(i, j),
+                Complex::new(0.05, 0.0),
+                &p,
+            );
+            padd(
+                sigma.less.raw_block_at_mut(j, i),
+                Complex::new(0.0, 0.05),
+                &padj,
+            );
         }
     }
     let mut g0 = ContourGreen::new(&contour, sign, Complex::ZERO);
@@ -567,7 +509,7 @@ fn dyson_directed_regressions() {
     let mut gs = g0.clone();
     for i in 0..=k {
         for j in 0..=i {
-            gs.less.raw_block_at_mut(j, i).fill(c(7.0, 3.0));
+            gs.less.raw_block_at_mut(j, i).fill(Complex::new(7.0, 3.0));
         }
     }
     dyson_start(&mut gs, mu, &ham, &sigma, beta, h, k);
@@ -580,12 +522,14 @@ fn dyson_directed_regressions() {
         let mut gs = g.clone();
         dyson_timestep(tstp, &mut g, mu, &ham, &sigma, beta, h, k);
         for j in 0..=tstp {
-            gs.less.raw_block_at_mut(j, tstp).fill(c(-5.0, 2.0));
+            gs.less
+                .raw_block_at_mut(j, tstp)
+                .fill(Complex::new(-5.0, 2.0));
         }
         let rowlen = (ntau as usize + 1) * 4;
         let off = tstp as usize * rowlen;
         for q in 0..rowlen {
-            gs.lmix.raw_mut()[off + q] = c(3.0, -1.0);
+            gs.lmix.raw_mut()[off + q] = Complex::new(3.0, -1.0);
         }
         dyson_timestep(tstp, &mut gs, mu, &ham, &sigma, beta, h, k);
         assert_eq!(gs.mat.raw(), g.mat.raw());
@@ -607,20 +551,21 @@ fn dyson_directed_regressions() {
                 let mut rr = [Complex::ZERO; 4];
                 axpy_block(&mut rr, jg.lmix.raw_block_at(n, m), -cc);
                 for j in 0..=k {
-                    let w1 = I / c(h, 0.0) * c(i4.pdw.at(n as usize, j as usize), 0.0);
+                    let w1 = I / Complex::new(h, 0.0)
+                        * Complex::new(i4.pdw.at(n as usize, j as usize), 0.0);
                     axpy_block(&mut rr, g.lmix.raw_block_at(j, m), w1);
-                    let w2 = c(h * i4.giw.at(n as usize, j as usize), 0.0);
+                    let w2 = Complex::new(h * i4.giw.at(n as usize, j as usize), 0.0);
                     let sfb = sigma_ret_row(&sigma, n, j);
                     add_weighted_matrix_matrix(&mut rr, &sfb, -w2, g.lmix.raw_block_at(j, m));
                 }
                 let mh = mu_minus_hamiltonian(mu, ham.block(n));
                 add_matrix_matrix(&mut rr, &mh, g.lmix.raw_block_at(n, m));
-                r = r.max(block_norm(&rr));
+                r = nan_max(r, block_norm(&rr));
             }
         }
         r
     };
-    assert!(res_start_lmix(c(1.0, 0.0)) < 1e-10);
+    assert!(res_start_lmix(Complex::new(1.0, 0.0)) < 1e-10);
     assert!(res_start_lmix(I) > 1e-3);
     assert!(res_start_lmix(-I) > 1e-3);
 
@@ -640,7 +585,7 @@ fn dyson_directed_regressions() {
             FOp::None,
             &g.lmix,
             &i4,
-            c(h, 0.0),
+            Complex::new(h, 0.0),
             &mut ws,
             (0, ntau),
         );
@@ -650,16 +595,16 @@ fn dyson_directed_regressions() {
             axpy_block(&mut rr, tn.lmix.raw_block_at(nkb, m), -Complex::ONE);
             axpy_block(&mut rr, jn.lmix.raw_block_at(nkb, m), -cc);
             for pp in 0..=(k + 1) as usize {
-                let w = I / c(h, 0.0) * c(i4.bdw.at(pp), 0.0);
+                let w = I / Complex::new(h, 0.0) * Complex::new(i4.bdw.at(pp), 0.0);
                 axpy_block(&mut rr, g.lmix.raw_block_at(nkb - pp as i64, m), w);
             }
             let mh = mu_minus_hamiltonian(mu, ham.block(nkb));
             add_matrix_matrix(&mut rr, &mh, g.lmix.raw_block_at(nkb, m));
-            r = r.max(block_norm(&rr));
+            r = nan_max(r, block_norm(&rr));
         }
         r
     };
-    assert!(res_step_lmix(nt, c(1.0, 0.0)) < 1e-10);
+    assert!(res_step_lmix(nt, Complex::new(1.0, 0.0)) < 1e-10);
     assert!(res_step_lmix(nt, I) > 1e-3);
 
     // (c) the blocks j > n of the scratch-target convolutions are
@@ -714,10 +659,10 @@ fn dyson_directed_regressions() {
         dyson_less_core(n, &mut buf, &mut ga, mu, &ham, &sigma, h, &i4, None);
         dyson_less_core(n, &mut tr, &mut gb, mu, &ham, &sigma, h, &i4, None);
         for j in 0..=n {
-            diff = diff.max(max_abs_diff(
-                ga.less.raw_block_at(j, n),
-                gb.less.raw_block_at(j, n),
-            ));
+            diff = nan_max(
+                diff,
+                max_abs_diff(ga.less.raw_block_at(j, n), gb.less.raw_block_at(j, n)),
+            );
         }
     }
     assert!(diff > 1e-6, "truncation must change the result: {diff}");
@@ -744,36 +689,36 @@ fn dyson_directed_regressions() {
         let mut rr = [Complex::ZERO; 4];
         axpy_block(&mut rr, w.less.raw_block_at(j, nt), -Complex::ONE);
         for pp in 0..=(k + 1) as usize {
-            let wgt = I / c(h, 0.0) * c(i4.bdw.at(pp), 0.0);
+            let wgt = I / Complex::new(h, 0.0) * Complex::new(i4.bdw.at(pp), 0.0);
             axpy_block(&mut rr, g.less.raw_block_at(j - pp as i64, nt), wgt);
         }
         let mh = mu_minus_hamiltonian(mu, ham.block(j));
         add_matrix_matrix(&mut rr, &mh, g.less.raw_block_at(j, nt));
-        rmax = rmax.max(block_norm(&rr));
+        rmax = nan_max(rmax, block_norm(&rr));
     }
     assert!(rmax < 1e-10, "BDF residual: {rmax}");
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "dyson_timestep: time step")]
 fn reject_timestep_not_above_order() {
     timestep_short_grid(5, 5);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "dyson_timestep: time step")]
 fn reject_timestep_in_start_region() {
     timestep_short_grid(2, 2);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G must have at least")]
 fn reject_timestep_out_of_range() {
     timestep_short_grid(11, 2);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G must have at least")]
 fn reject_short_grid_start() {
     // 4 points = 3 intervals, solve_order = 5
     let contour = Contour::new(3, 40, 2, 2, 0.15, 2.0);
@@ -784,7 +729,7 @@ fn reject_short_grid_start() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G must have at least")]
 fn reject_short_grid_dyson() {
     let contour = Contour::new(3, 40, 2, 2, 0.15, 2.0);
     let sigma = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
@@ -804,7 +749,7 @@ fn reject_short_grid_dyson() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "H must have at least")]
 fn reject_short_hamiltonian() {
     // H defined on 3 points = 2 intervals only
     let (_c, mu, _ham, sigma) = short_grid_setup();
@@ -814,7 +759,7 @@ fn reject_short_hamiltonian() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "solve_order must be in")]
 fn reject_start_order_zero() {
     let (_c, mu, ham, sigma) = short_grid_setup();
     let mut g = ContourGreen::new(&_c, Sign::Fermi, Complex::ZERO);
@@ -822,7 +767,7 @@ fn reject_start_order_zero() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "solve_order must be in")]
 fn reject_dyson_order_six() {
     let (_c, mu, ham, sigma) = short_grid_setup();
     let mut g = ContourGreen::new(&_c, Sign::Fermi, Complex::ZERO);
@@ -840,18 +785,18 @@ fn reject_dyson_order_six() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "H is not hermitian at time step")]
 fn reject_non_hermitian_hamiltonian_step() {
     let (_c, mu, _ham, sigma) = short_grid_setup();
     let mut g = ContourGreen::new(&_c, Sign::Fermi, Complex::ZERO);
     let mut hn = constant_time_function(10, &test_hamiltonian_a());
-    hn.set(3, 0, 1, c(0.3, 0.0));
-    hn.set(3, 1, 0, c(0.0, 0.0));
+    hn.set(3, 0, 1, Complex::new(0.3, 0.0));
+    hn.set(3, 1, 0, Complex::new(0.0, 0.0));
     dyson_start(&mut g, mu, &hn, &sigma, 2.0, 0.05, 5);
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G and Sigma must have the same statistics")]
 fn reject_statistics_mismatch_start() {
     let (_c, mu, ham, sigma) = short_grid_setup();
     let mut g = ContourGreen::new(&_c, Sign::Bose, Complex::ZERO);
@@ -859,7 +804,7 @@ fn reject_statistics_mismatch_start() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G and Sigma have different sizes")]
 fn reject_dimension_mismatch_start() {
     let (_c, mu, ham, sigma) = short_grid_setup();
     let c1 = Contour::new(10, 40, 1, 1, 0.5, 2.0);
@@ -868,7 +813,7 @@ fn reject_dimension_mismatch_start() {
 }
 
 #[test]
-#[should_panic]
+#[should_panic(expected = "G and Sigma have different real time grids")]
 fn reject_grid_mismatch_start() {
     let (_c, mu, ham, sigma) = short_grid_setup();
     let c3 = Contour::new(11, 40, 2, 2, 0.55, 2.0);

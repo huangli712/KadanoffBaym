@@ -4,8 +4,8 @@
 //           convergence
 //
 
-#[path = "../../util/mod.rs"]
-mod util;
+#[path = "../util/mod.rs"]
+mod tutil;
 
 mod convergence;
 mod matsubara;

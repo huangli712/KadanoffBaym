@@ -6,13 +6,11 @@
 
 use std::f64::consts::PI;
 
-use std::fs::remove_dir_all;
-
 use super::support::*;
 
 #[test]
 fn herm_matrix_and_weights_schema() {
-    let dir = tempdir_path("structure");
+    let dir = tempdir("structure");
     let hmeta = [
         ("case", "selftest"),
         ("nt", "1"),
@@ -60,6 +58,7 @@ fn herm_matrix_and_weights_schema() {
         &hmeta,
         &hrows,
         Some(|s| s.replace("data_kind herm_matrix", "data_kind unknown")),
+        "unknown data_kind `unknown`",
     );
     expect_rejected_after_edit(
         &dir,
@@ -68,6 +67,7 @@ fn herm_matrix_and_weights_schema() {
         &hmeta,
         &hrows,
         Some(|s| s.replace("# ref 1", "# ref 2")),
+        "first line must be `# ref 1`",
     );
     expect_rejected_after_edit(
         &dir,
@@ -76,11 +76,19 @@ fn herm_matrix_and_weights_schema() {
         &hmeta,
         &hrows,
         Some(|s| s.replace("re im", "re im extra")),
+        "bad columns specification",
     );
     let mut r = hrows.clone();
     r.pop();
     r.push(reference_row("gtr", 1, 1, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "comp.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "comp.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "unknown component `gtr`",
+    );
     expect_rejected_after_edit(
         &dir,
         "ncol6.dat",
@@ -102,6 +110,7 @@ fn herm_matrix_and_weights_schema() {
             }
             out
         }),
+        "expected 7 columns, got 6",
     );
     expect_rejected_after_edit(
         &dir,
@@ -110,31 +119,81 @@ fn herm_matrix_and_weights_schema() {
         &hmeta,
         &hrows,
         Some(|s| s.replace("les 1 1 0 0 0.0", "les 1 1 0 0 0.0 0")),
+        "expected 7 columns, got 8",
     );
     let mut r = hrows.clone();
     r.push(reference_row("les", 1, 1, 0, 0, 0.0, 0.3));
-    expect_rejected(&dir, "dup.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(&dir, "dup.dat", "herm_matrix", &hmeta, &r, "duplicated key");
     let mut r = hrows.clone();
     r[2] = reference_row("ret", 0, 1, 0, 0, 0.0, 0.0);
-    expect_rejected(&dir, "ret_upper.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "ret_upper.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "index out of range for `ret`",
+    );
     let mut r = hrows.clone();
     r[11] = reference_row("les", 1, 0, 0, 0, 0.0, 0.0);
-    expect_rejected(&dir, "les_lower.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "les_lower.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "index out of range for `les`",
+    );
     let mut r = hrows.clone();
     r[11] = reference_row("les", 1, 1, 1, 0, 0.0, 0.0);
-    expect_rejected(&dir, "orbital.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "orbital.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "orbital index out of range",
+    );
     let mut r = hrows.clone();
     r[0] = reference_row("mat", 0, 0, 0, 0, 0.0, 0.0);
-    expect_rejected(&dir, "mat_j.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "mat_j.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "index out of range for `mat`",
+    );
     let mut r = hrows.clone();
     r[11] = reference_row("les", 1, 1, 0, 0, f64::NAN, 0.0);
-    expect_rejected(&dir, "nan.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "nan.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "non-finite value",
+    );
     let mut r = hrows.clone();
     r[11] = reference_row("les", 1, 1, 0, 0, 0.0, f64::INFINITY);
-    expect_rejected(&dir, "inf.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "inf.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "non-finite value",
+    );
     let mut r = hrows.clone();
     r.pop();
-    expect_rejected(&dir, "incomplete.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "incomplete.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "incomplete data: 11 rows, expected 12",
+    );
     expect_rejected_after_edit(
         &dir,
         "noheader.dat",
@@ -142,6 +201,7 @@ fn herm_matrix_and_weights_schema() {
         &hmeta,
         &hrows,
         Some(|s| s.replace("# ref 1\n", "")),
+        "first line must be `# ref 1`",
     );
     expect_rejected(
         &dir,
@@ -149,6 +209,7 @@ fn herm_matrix_and_weights_schema() {
         "weights",
         &[("case", "x")],
         &[reference_row("mat", 1, 0, -1, 0, 0.0, 0.0)],
+        "unknown component `mat`",
     );
     expect_rejected(
         &dir,
@@ -156,6 +217,7 @@ fn herm_matrix_and_weights_schema() {
         "weights",
         &[("case", "x")],
         &[reference_row("rcorr", 1, 0, 0, 0, 0.0, 0.0)],
+        "index out of range for `rcorr`",
     );
     expect_rejected(
         &dir,
@@ -163,6 +225,7 @@ fn herm_matrix_and_weights_schema() {
         "weights",
         &[("case", "x")],
         &[reference_row("rcorr", 3, 0, 0, 0, 0.0, 0.0)],
+        "index out of range for `rcorr`",
     );
     expect_rejected(
         &dir,
@@ -170,6 +233,7 @@ fn herm_matrix_and_weights_schema() {
         "weights",
         &[("case", "x")],
         &[reference_row("bd", 6, 0, -1, -1, 1.0, 0.0)],
+        "k = 6 out of range 1:5",
     );
     expect_rejected(
         &dir,
@@ -177,6 +241,7 @@ fn herm_matrix_and_weights_schema() {
         "weights",
         &[("case", "x")],
         &[reference_row("bd", 1, 0, -1, -1, 1.0, 1.0)],
+        "weights must be real",
     );
 
     // Hermitian matrix files must carry a non-negative case_id
@@ -197,16 +262,29 @@ fn herm_matrix_and_weights_schema() {
         read_ref(p.to_str().unwrap()).unwrap().metadata["case_id"],
         "3"
     );
-    expect_rejected(&dir, "herm_nocase.dat", "herm_matrix", &p2meta, &hrows);
+    expect_rejected(
+        &dir,
+        "herm_nocase.dat",
+        "herm_matrix",
+        &p2meta,
+        &hrows,
+        "missing or bad metadata `case_id`",
+    );
     let mut m = p2meta.clone();
     m.push(("case_id", "-1"));
-    expect_rejected(&dir, "herm_negcase.dat", "herm_matrix", &m, &hrows);
-    let _ = remove_dir_all(&dir);
+    expect_rejected(
+        &dir,
+        "herm_negcase.dat",
+        "herm_matrix",
+        &m,
+        &hrows,
+        "missing or bad metadata `case_id`",
+    );
 }
 
 #[test]
 fn tool_scalar_function_element_labels() {
-    let dir = tempdir_path("p2");
+    let dir = tempdir("p2");
     let base = [("generator", "selftest"), ("case_set", "selftest")];
     let srows = vec![
         reference_row("distance_ret", 0, -1, -1, -1, 1.5, 0.0),
@@ -299,30 +377,6 @@ fn tool_scalar_function_element_labels() {
             rows,
         );
     }
-    // Labels joined with cases
-    let lab = read_ref(dir.join("ok_labels.dat").to_str().unwrap()).unwrap();
-    assert!(labels_by_case(&lab, &[0, 1], true, false).is_err());
-    let lab2 = RefData {
-        path: lab.path.clone(),
-        metadata: lab.metadata.clone(),
-        rows: lab.rows[..2].to_vec(),
-    };
-    let m = labels_by_case(&lab2, &[0, 1], true, false).unwrap();
-    assert_eq!(m[&0].order, Some(0));
-    assert_eq!(m[&1].order, Some(5));
-    assert!(m[&0].alpha.is_none());
-    let lab3 = RefData {
-        path: lab.path.clone(),
-        metadata: lab.metadata.clone(),
-        rows: lab.rows[1..3].to_vec(),
-    };
-    let m = labels_by_case(&lab3, &[1], true, true).unwrap();
-    assert_eq!(m[&1].alpha, Some(Complex::new(0.5, -0.25)));
-    assert!(labels_by_case(&lab2, &[0, 1, 2], true, false).is_err());
-    assert!(labels_by_case(&lab2, &[0, 1], true, true).is_err());
-    assert!(labels_by_case(&lab2, &[0], true, false).is_err());
-    assert!(labels_by_case(&lab2, &[0, 1], false, false).is_err());
-
     // Bad inputs
     expect_rejected(
         &dir,
@@ -330,6 +384,7 @@ fn tool_scalar_function_element_labels() {
         "scalar",
         &base,
         &[reference_row("distance", 0, -1, -1, -1, 1.0, 0.0)],
+        "unknown component `distance`",
     );
     expect_rejected(
         &dir,
@@ -337,6 +392,7 @@ fn tool_scalar_function_element_labels() {
         "scalar",
         &base,
         &[reference_row("distance_ret", 0, -1, -1, -1, 1.0, 1.0)],
+        "distance must be real",
     );
     expect_rejected(
         &dir,
@@ -344,6 +400,7 @@ fn tool_scalar_function_element_labels() {
         "scalar",
         &base,
         &[reference_row("response", -1, -1, -1, -1, 1.0, 0.0)],
+        "negative case_id",
     );
     expect_rejected(
         &dir,
@@ -351,16 +408,18 @@ fn tool_scalar_function_element_labels() {
         "scalar",
         &base,
         &[reference_row("response", 0, 0, -1, -1, 1.0, 0.0)],
+        "index out of range for `response`",
     );
     let mut r = srows.clone();
     r.push(reference_row("response", 1, -1, -1, -1, -0.3, 0.7));
-    expect_rejected(&dir, "s_dup.dat", "scalar", &base, &r);
+    expect_rejected(&dir, "s_dup.dat", "scalar", &base, &r, "duplicated key");
     expect_rejected(
         &dir,
         "s_nan.dat",
         "scalar",
         &base,
         &[reference_row("response", 0, -1, -1, -1, f64::NAN, 0.0)],
+        "non-finite value",
     );
     expect_rejected(
         &dir,
@@ -376,6 +435,7 @@ fn tool_scalar_function_element_labels() {
             0.0,
             f64::NEG_INFINITY,
         )],
+        "non-finite value",
     );
     expect_rejected_after_edit(
         &dir,
@@ -384,14 +444,23 @@ fn tool_scalar_function_element_labels() {
         &base,
         &srows,
         Some(|s| s.replace("\nresponse 1 -1 -1 -1 ", "\nresponse 1 -1 -1 -1 1 ")),
+        "expected 7 columns, got 8",
     );
-    expect_rejected(&dir, "s_nogen.dat", "scalar", &[("case_set", "x")], &srows);
+    expect_rejected(
+        &dir,
+        "s_nogen.dat",
+        "scalar",
+        &[("case_set", "x")],
+        &srows,
+        "missing metadata `generator`",
+    );
     expect_rejected(
         &dir,
         "s_nocaseset.dat",
         "scalar",
         &[("generator", "x")],
         &srows,
+        "missing metadata `case_set`",
     );
     expect_rejected(
         &dir,
@@ -399,6 +468,7 @@ fn tool_scalar_function_element_labels() {
         "function",
         &fmeta,
         &[reference_row("extrapolate", 0, 0, 2, 0, 0.0, 0.0)],
+        "orbital index out of range",
     );
     expect_rejected(
         &dir,
@@ -406,6 +476,7 @@ fn tool_scalar_function_element_labels() {
         "function",
         &fmeta,
         &[reference_row("extrapolate", 0, 4, 0, 0, 0.0, 0.0)],
+        "index out of range for `extrapolate`",
     );
     expect_rejected(
         &dir,
@@ -413,6 +484,7 @@ fn tool_scalar_function_element_labels() {
         "function",
         &fmeta,
         &[reference_row("extrapolate", 0, -2, 0, 0, 0.0, 0.0)],
+        "index out of range for `extrapolate`",
     );
     expect_rejected(
         &dir,
@@ -420,14 +492,23 @@ fn tool_scalar_function_element_labels() {
         "function",
         &base,
         &[reference_row("extrapolate", 0, 0, 0, 0, 0.0, 0.0)],
+        "missing metadata `nt`",
     );
-    expect_rejected(&dir, "f_notinter.dat", "function", &fmeta, &irows);
+    expect_rejected(
+        &dir,
+        "f_notinter.dat",
+        "function",
+        &fmeta,
+        &irows,
+        "missing metadata `tinter`",
+    );
     expect_rejected(
         &dir,
         "f_interp_j.dat",
         "function",
         &imeta,
         &[reference_row("interpolate", 0, 0, 0, 0, 0.0, 0.0)],
+        "index out of range for `interpolate`",
     );
     expect_rejected(
         &dir,
@@ -435,6 +516,7 @@ fn tool_scalar_function_element_labels() {
         "function",
         &fmeta,
         &[reference_row("ret", 0, 0, 0, 0, 0.0, 0.0)],
+        "unknown component `ret`",
     );
     expect_rejected(
         &dir,
@@ -442,6 +524,7 @@ fn tool_scalar_function_element_labels() {
         "element",
         &fmeta,
         &[reference_row("density", 0, 0, 0, 0, 0.0, 0.0)],
+        "unknown component `density`",
     );
     expect_rejected(
         &dir,
@@ -449,6 +532,7 @@ fn tool_scalar_function_element_labels() {
         "element",
         &fmeta,
         &[reference_row("les_timediag", 0, 0, 0, 2, 0.0, 0.0)],
+        "orbital index out of range",
     );
     expect_rejected(
         &dir,
@@ -456,16 +540,18 @@ fn tool_scalar_function_element_labels() {
         "element",
         &fmeta,
         &[reference_row("les_timediag", 0, 4, 0, 0, 0.0, 0.0)],
+        "index out of range for `les_timediag`",
     );
     let mut r = erows.clone();
     r.push(erows[0].clone());
-    expect_rejected(&dir, "e_dup.dat", "element", &fmeta, &r);
+    expect_rejected(&dir, "e_dup.dat", "element", &fmeta, &r, "duplicated key");
     expect_rejected(
         &dir,
         "e_startup_neg.dat",
         "element",
         &fmeta,
         &[reference_row("startup_less_adv", 0, -1, 0, 0, 0.0, 0.0)],
+        "index out of range for `startup_less_adv`",
     );
     expect_rejected(
         &dir,
@@ -473,6 +559,7 @@ fn tool_scalar_function_element_labels() {
         "element",
         &fmeta,
         &[reference_row("startup_lmix_rmix", 0, 4, 0, 0, 0.0, 0.0)],
+        "index out of range for `startup_lmix_rmix`",
     );
     expect_rejected(
         &dir,
@@ -480,6 +567,7 @@ fn tool_scalar_function_element_labels() {
         "labels",
         &base,
         &[reference_row("order", 0, -1, -1, -1, 2.5, 0.0)],
+        "bad order label",
     );
     expect_rejected(
         &dir,
@@ -487,6 +575,7 @@ fn tool_scalar_function_element_labels() {
         "labels",
         &base,
         &[reference_row("order", 0, -1, -1, -1, 6.0, 0.0)],
+        "bad order label",
     );
     expect_rejected(
         &dir,
@@ -494,6 +583,7 @@ fn tool_scalar_function_element_labels() {
         "labels",
         &base,
         &[reference_row("order", 0, -1, -1, -1, -1.0, 0.0)],
+        "bad order label",
     );
     expect_rejected(
         &dir,
@@ -501,16 +591,18 @@ fn tool_scalar_function_element_labels() {
         "labels",
         &base,
         &[reference_row("order", 0, -1, -1, -1, 1.0, 1.0)],
+        "bad order label",
     );
     let mut r = lrows.clone();
     r.push(lrows[0].clone());
-    expect_rejected(&dir, "l_dup.dat", "labels", &base, &r);
+    expect_rejected(&dir, "l_dup.dat", "labels", &base, &r, "duplicated key");
     expect_rejected(
         &dir,
         "l_comp.dat",
         "labels",
         &base,
         &[reference_row("beta", 0, -1, -1, -1, 1.0, 0.0)],
+        "unknown component `beta`",
     );
     expect_rejected(
         &dir,
@@ -518,13 +610,13 @@ fn tool_scalar_function_element_labels() {
         "labels",
         &base,
         &[reference_row("order", 0, 0, -1, -1, 1.0, 0.0)],
+        "index out of range for `order`",
     );
-    let _ = remove_dir_all(&dir);
 }
 
 #[test]
 fn iteration_and_single_case_schema() {
-    let dir = tempdir_path("single_case");
+    let dir = tempdir("single_case");
     let fmeta = [
         ("generator", "vie2"),
         ("case_set", "selftest"),
@@ -628,29 +720,53 @@ fn iteration_and_single_case_schema() {
         &fmeta,
         &frows,
         Some(|s| s.replace("data_kind iteration", "data_kind trajectory")),
+        "unknown data_kind `trajectory`",
     );
     let mut r = frows.clone();
     r.push(reference_row("residual", 1, -1, -1, -1, 0.0, 0.0));
-    expect_rejected(&dir, "i_comp.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_comp.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "unknown component `residual`",
+    );
     let mut r = hrows.clone();
     r[3] = reference_row("les_bubble1_ff", 0, 0, 0, 0, 0.0, 0.3);
-    expect_rejected(&dir, "i_casecomp.dat", "herm_matrix", &hmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_casecomp.dat",
+        "herm_matrix",
+        &hmeta,
+        &r,
+        "unknown component `les_bubble1_ff`",
+    );
     expect_rejected(
         &dir,
         "i_densitycomp.dat",
         "element",
         &emeta,
         &[reference_row("density_state", 0, -1, 0, 0, 0.4, 0.0)],
+        "unknown component `density_state`",
     );
     let mut m = hmeta.to_vec();
     m.push(("case", "bubble2_ff_size1"));
-    expect_rejected(&dir, "i_twocases.dat", "herm_matrix", &m, &hrows);
+    expect_rejected(
+        &dir,
+        "i_twocases.dat",
+        "herm_matrix",
+        &m,
+        &hrows,
+        "duplicated metadata `case`",
+    );
     expect_rejected(
         &dir,
         "i_nocase.dat",
         "herm_matrix",
         &without_key(&hmeta, "case"),
         &hrows,
+        "missing metadata `case`",
     );
     expect_rejected(
         &dir,
@@ -658,16 +774,25 @@ fn iteration_and_single_case_schema() {
         "iteration",
         &without_key(&cmeta, "sig"),
         &crows,
+        "missing metadata `sig`",
     );
     let mut m = without_key(&cmeta, "sig");
     m.push(("sig", "0"));
-    expect_rejected(&dir, "i_badsig.dat", "iteration", &m, &crows);
+    expect_rejected(
+        &dir,
+        "i_badsig.dat",
+        "iteration",
+        &m,
+        &crows,
+        "bad metadata `sig`",
+    );
     expect_rejected(
         &dir,
         "i_noalg.dat",
         "iteration",
         &without_key(&cmeta, "algorithm"),
         &crows,
+        "bad metadata `algorithm`",
     );
     expect_rejected_after_edit(
         &dir,
@@ -676,64 +801,155 @@ fn iteration_and_single_case_schema() {
         &fmeta,
         &frows,
         Some(|s| s.replace("\ng 1 1 0 0 ", "\ng 1 1 0 0 1 ")),
+        "expected 7 columns, got 8",
     );
     let mut r = frows.clone();
     r.push(frows[0].clone());
-    expect_rejected(&dir, "i_dup.dat", "iteration", &fmeta, &r);
+    expect_rejected(&dir, "i_dup.dat", "iteration", &fmeta, &r, "duplicated key");
     let mut r = frows.clone();
     r.pop();
     r.push(reference_row("g", 1, 1, 0, 0, f64::NAN, 0.0));
-    expect_rejected(&dir, "i_nan.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_nan.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "non-finite value",
+    );
     let mut r = crows.clone();
     r.pop();
     r.push(reference_row("beta_cg", 2, -1, -1, -1, f64::INFINITY, 0.0));
-    expect_rejected(&dir, "i_inf.dat", "iteration", &cmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_inf.dat",
+        "iteration",
+        &cmeta,
+        &r,
+        "non-finite value",
+    );
     let mut r = frows.clone();
     r.push(reference_row("g", -1, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "i_negiter.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_negiter.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "index out of range for `g`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("g", 2, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "i_bigiter.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_bigiter.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "index out of range for `g`",
+    );
     let mut r = crows.clone();
     r.push(reference_row("g", 0, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "i_cgiter0.dat", "iteration", &cmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_cgiter0.dat",
+        "iteration",
+        &cmeta,
+        &r,
+        "index out of range for `g`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("g", 1, 2, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "i_gtau.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_gtau.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "index out of range for `g`",
+    );
     let mut r = frows.clone();
     r.push(reference_row("g", 1, 0, 1, 0, 0.0, 0.0));
-    expect_rejected(&dir, "i_gorb.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_gorb.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "index out of range for `g`",
+    );
     let mut r = crows.clone();
     r.pop();
     r.push(reference_row("beta_cg", 2, 0, -1, -1, 0.1, 0.0));
-    expect_rejected(&dir, "i_scalar_idx.dat", "iteration", &cmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_scalar_idx.dat",
+        "iteration",
+        &cmeta,
+        &r,
+        "index out of range for `beta_cg`",
+    );
     let mut r = crows.clone();
     r.pop();
     r.push(reference_row("beta_cg", 2, -1, -1, -1, 0.1, 0.1));
-    expect_rejected(&dir, "i_scalar_imag.dat", "iteration", &cmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_scalar_imag.dat",
+        "iteration",
+        &cmeta,
+        &r,
+        "iteration scalar must be real",
+    );
     let mut r = frows.clone();
     r.push(reference_row("alpha", 1, -1, -1, -1, 0.1, 0.0));
-    expect_rejected(&dir, "i_scalar_fix.dat", "iteration", &fmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_scalar_fix.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "scalar `alpha` is only allowed for cg",
+    );
     let r: Vec<RefRow> = crows
         .iter()
         .filter(|x| !(x.component == "c2" && x.i == 2))
         .cloned()
         .collect();
-    expect_rejected(&dir, "i_missing_scalar.dat", "iteration", &cmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_missing_scalar.dat",
+        "iteration",
+        &cmeta,
+        &r,
+        "incomplete iteration data `c2`",
+    );
     let mut r = crows.clone();
     r.push(reference_row("rsnew", 1, -1, -1, -1, 0.5, 0.0));
-    expect_rejected(&dir, "i_dup_scalar.dat", "iteration", &cmeta, &r);
+    expect_rejected(
+        &dir,
+        "i_dup_scalar.dat",
+        "iteration",
+        &cmeta,
+        &r,
+        "duplicated key",
+    );
     let mut r = frows.clone();
     r.pop();
-    expect_rejected(&dir, "i_missing_g.dat", "iteration", &fmeta, &r);
-    let _ = remove_dir_all(&dir);
+    expect_rejected(
+        &dir,
+        "i_missing_g.dat",
+        "iteration",
+        &fmeta,
+        &r,
+        "incomplete iteration data `g`",
+    );
 }
 
 #[test]
 fn pseudo_schema() {
     // NOTE: the `ref_to_pseudo` rebuild assertions need `PseudoGreen`;
     // the schema contract is fully covered here.
-    let dir = tempdir_path("p6");
+    let dir = tempdir("p6");
     let pmeta = [
         ("generator", "pseudo_reference"),
         ("case", "selftest"),
@@ -840,48 +1056,106 @@ fn pseudo_schema() {
         &pmeta,
         &prows,
         Some(|s| s.replace("\nmat 0 -1 0 0 ", "\nmat 0 -1 0 0 1 ")),
+        "expected 7 columns, got 8",
     );
     let mut r = prows.clone();
     r.push(reference_row("ret", 0, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_comp.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_comp.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "unknown component `ret`",
+    );
     let mut r = prows.clone();
     r.push(reference_row("gtr", 0, 1, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_gtr_tri.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_gtr_tri.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "index out of range for `gtr`",
+    );
     let mut r = prows.clone();
     r.push(reference_row("les", 1, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_les_tri.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_les_tri.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "index out of range for `les`",
+    );
     let mut r = prows.clone();
     r.push(reference_row("density", 0, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_dens_j.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_dens_j.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "index out of range for `density`",
+    );
     let mut r = prows.clone();
     r.push(reference_row("les_start_source", 1, 1, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_src_low.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_src_low.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "index out of range for `les_start_source`",
+    );
     let mut r = prows.clone();
     r.push(reference_row("les_start_source", 3, 0, 0, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_src_high.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_src_high.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "index out of range for `les_start_source`",
+    );
     let mut r = prows.clone();
     r.push(reference_row("density", 0, -1, 2, 0, 0.0, 0.0));
-    expect_rejected(&dir, "p_orb.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_orb.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "orbital index out of range",
+    );
     let mut r = prows.clone();
     r.push(prows[0].clone());
-    expect_rejected(&dir, "p_dup.dat", "pseudo", &pmeta, &r);
+    expect_rejected(&dir, "p_dup.dat", "pseudo", &pmeta, &r, "duplicated key");
     let mut r: Vec<RefRow> = prows.clone();
     r.pop();
     r.push(reference_row("les_start_source", 2, 1, 1, 1, f64::NAN, 0.0));
-    expect_rejected(&dir, "p_nan.dat", "pseudo", &pmeta, &r);
+    expect_rejected(&dir, "p_nan.dat", "pseudo", &pmeta, &r, "non-finite value");
     let r: Vec<RefRow> = prows
         .iter()
         .enumerate()
         .filter(|(idx, _)| *idx != 2)
         .map(|(_, x)| x.clone())
         .collect();
-    expect_rejected(&dir, "p_incomplete.dat", "pseudo", &pmeta, &r);
+    expect_rejected(
+        &dir,
+        "p_incomplete.dat",
+        "pseudo",
+        &pmeta,
+        &r,
+        "incomplete pseudo storage",
+    );
     expect_rejected(
         &dir,
         "p_nok.dat",
         "pseudo",
         &without_key(&pmeta, "k"),
         &prows,
+        "missing metadata `k`",
     );
     expect_rejected(
         &dir,
@@ -889,9 +1163,16 @@ fn pseudo_schema() {
         "pseudo",
         &without_key(&pmeta, "case"),
         &prows,
+        "missing metadata `case`",
     );
     let mut m = without_key(&pmeta, "sig");
     m.push(("sig", "0"));
-    expect_rejected(&dir, "p_badsig.dat", "pseudo", &m, &prows);
-    let _ = remove_dir_all(&dir);
+    expect_rejected(
+        &dir,
+        "p_badsig.dat",
+        "pseudo",
+        &m,
+        &prows,
+        "bad metadata `sig`",
+    );
 }

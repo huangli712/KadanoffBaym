@@ -36,7 +36,7 @@ fn singular_step0(s: &VtSetup, k: i64, fs: &TimeFunction, ws: &mut Vie2SingularW
 #[test]
 fn vie2_singular_kernel() {
     let k = 3i64;
-    let s = setup(12, k, Sign::Fermi);
+    let s = vie2_setup(12, k, Sign::Fermi);
     let ik = Integrator::new(k);
     let nt = s.nt;
     let id = DenseMat::identity(2);
@@ -83,19 +83,29 @@ fn vie2_singular_kernel() {
     // constructed problem: D = 1 + Fsing, F' = D F, Fcc' = Fcc D,
     // Q' = D Q + F' Gsing
     let mut dm = DenseMat::zeros(2);
-    dm.set(0, 0, c(1.3, 0.0));
-    dm.set(0, 1, c(0.0, 0.1));
-    dm.set(1, 0, c(0.0, -0.1));
-    dm.set(1, 1, c(0.8, 0.0));
+    dm.set(0, 0, Complex::new(1.3, 0.0));
+    dm.set(0, 1, Complex::new(0.0, 0.1));
+    dm.set(1, 0, Complex::new(0.0, -0.1));
+    dm.set(1, 1, Complex::new(0.8, 0.0));
     let dc = constant_time_function(nt, &dm);
     let mut gsx = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
     for t in MATSUBARA..=nt {
         let ijl = (t + 1) as f64;
-        let fblk = [c(0.5, 0.0), c(0.2, 0.0), c(0.2, 0.0), c(-0.4, 0.0)];
+        let fblk = [
+            Complex::new(0.5, 0.0),
+            Complex::new(0.2, 0.0),
+            Complex::new(0.2, 0.0),
+            Complex::new(-0.4, 0.0),
+        ];
         for a in 0..2usize {
             for b in 0..2usize {
                 fs.set(t, a, b, dm.get(a, b) - id.get(a, b));
-                qs.set(t, a, b, fblk[a * 2 + b] * c(1.0 + 0.1 * ijl, 0.0));
+                qs.set(
+                    t,
+                    a,
+                    b,
+                    fblk[a * 2 + b] * Complex::new(1.0 + 0.1 * ijl, 0.0),
+                );
             }
         }
         // Gsx = D^-1 Qs
@@ -146,23 +156,23 @@ fn vie2_singular_kernel() {
     }
     let mut dmax = 0.0f64;
     for n in MATSUBARA..=nt {
-        dmax = dmax.max(g1.distance_at(&g3, n));
+        dmax = nan_max(dmax, g1.distance_at(&g3, n));
     }
     assert!(dmax < 1e-12, "regular part: {dmax}");
     let mut gerr = 0.0f64;
     for t in MATSUBARA..=nt {
         for q in 0..4 {
-            gerr = gerr.max((gs3.block(t)[q] - gsx.block(t)[q]).abs());
+            gerr = nan_max(gerr, (gs3.block(t)[q] - gsx.block(t)[q]).abs());
         }
     }
     assert!(gerr < 1e-13, "singular part: {gerr}");
 }
 
 #[test]
-#[should_panic(expected = "singular")]
+#[should_panic(expected = "lu_factor: singular matrix")]
 fn vie2_singular_rejects_singular_kernel() {
     let k = 3i64;
-    let s = setup(12, k, Sign::Fermi);
+    let s = vie2_setup(12, k, Sign::Fermi);
     let mut fs = TimeFunction::new(s.nt as usize, 2, 2, Complex::ZERO);
     let id = DenseMat::identity(2);
     for t in MATSUBARA..=s.nt {
@@ -178,16 +188,16 @@ fn vie2_singular_rejects_singular_kernel() {
 }
 
 #[test]
-#[should_panic(expected = "hermitian")]
+#[should_panic(expected = "Fsing is not hermitian")]
 fn vie2_singular_rejects_non_hermitian_kernel() {
     let k = 3i64;
-    let s = setup(12, k, Sign::Fermi);
+    let s = vie2_setup(12, k, Sign::Fermi);
     let mut fs = TimeFunction::new(s.nt as usize, 2, 2, Complex::ZERO);
     for t in MATSUBARA..=s.nt {
-        fs.set(t, 0, 0, c(0.1, 0.0));
-        fs.set(t, 0, 1, c(0.2, 0.0));
-        fs.set(t, 1, 0, c(0.0, 0.0));
-        fs.set(t, 1, 1, c(0.1, 0.0));
+        fs.set(t, 0, 0, Complex::new(0.1, 0.0));
+        fs.set(t, 0, 1, Complex::new(0.2, 0.0));
+        fs.set(t, 1, 0, Complex::new(0.0, 0.0));
+        fs.set(t, 1, 1, Complex::new(0.1, 0.0));
     }
     let own = ContourGreen::new(&s.contour, Sign::Fermi, Complex::ZERO);
     let mut ws = Vie2SingularWorkspace::new(&own);
@@ -271,7 +281,7 @@ fn vie2_singular_kernel_workspace() {
 #[test]
 fn vie2_singular_workspace_reset_and_invalidation() {
     let k = 2i64;
-    let s = setup(10, k, Sign::Fermi);
+    let s = vie2_setup(10, k, Sign::Fermi);
     let nt = s.nt;
     let ik = Integrator::new(k);
     let mut fs = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
@@ -279,12 +289,17 @@ fn vie2_singular_workspace_reset_and_invalidation() {
     for t in MATSUBARA..=nt {
         let ijl = (t + 1) as f64;
         let fblk = [
-            c(0.2 * (1.0 + 0.02 * ijl), 0.0),
-            c(0.0, 0.05),
-            c(0.0, -0.05),
-            c(-0.1 * (1.0 + 0.02 * ijl), 0.0),
+            Complex::new(0.2 * (1.0 + 0.02 * ijl), 0.0),
+            Complex::new(0.0, 0.05),
+            Complex::new(0.0, -0.05),
+            Complex::new(-0.1 * (1.0 + 0.02 * ijl), 0.0),
         ];
-        let qblk = [c(0.4, 0.0), c(0.1, 0.0), c(0.1, 0.0), c(-0.3, 0.0)];
+        let qblk = [
+            Complex::new(0.4, 0.0),
+            Complex::new(0.1, 0.0),
+            Complex::new(0.1, 0.0),
+            Complex::new(-0.3, 0.0),
+        ];
         for a in 0..2usize {
             for b in 0..2usize {
                 fs.set(t, a, b, fblk[a * 2 + b]);
@@ -294,7 +309,7 @@ fn vie2_singular_workspace_reset_and_invalidation() {
     }
     let mut f2 = s.f.clone();
     for t in MATSUBARA..=nt {
-        f2.smul_at(t, c(0.9, 0.0));
+        f2.smul_at(t, Complex::new(0.9, 0.0));
     }
     let mut gr = ContourGreen::new(&s.contour, Sign::Fermi, Complex::ZERO);
     let mut gsr = TimeFunction::new(nt as usize, 2, 2, Complex::ZERO);
@@ -351,11 +366,11 @@ fn vie2_singular_workspace_reset_and_invalidation() {
     for t in t0..=nt {
         for a in 0..2usize {
             for b in 0..2usize {
-                let v = fs.block(t)[a * 2 + b] + c(0.01, 0.0) * id.get(a, b);
+                let v = fs.block(t)[a * 2 + b] + Complex::new(0.01, 0.0) * id.get(a, b);
                 fs.set(t, a, b, v);
             }
         }
-        f2.smul_at(t, c(1.1, 0.0));
+        f2.smul_at(t, Complex::new(1.1, 0.0));
     }
     for tstp in t0..=nt {
         sin_reference(
@@ -410,12 +425,12 @@ fn vie2_singular_workspace_reset_and_invalidation() {
 }
 
 #[test]
-#[should_panic(expected = "workspace")]
+#[should_panic(expected = "the workspace is not compatible with G")]
 fn vie2_singular_rejects_incompatible_workspace() {
     let k = 2i64;
-    let s = setup(10, k, Sign::Fermi);
+    let s = vie2_setup(10, k, Sign::Fermi);
     let fs = TimeFunction::new(s.nt as usize, 2, 2, Complex::ZERO);
-    let s2 = setup(6, k, Sign::Fermi);
+    let s2 = vie2_setup(6, k, Sign::Fermi);
     let mut bad =
         Vie2SingularWorkspace::new(&ContourGreen::new(&s2.contour, Sign::Fermi, Complex::ZERO));
     singular_step0(&s, k, &fs, &mut bad);

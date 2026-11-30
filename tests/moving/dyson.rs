@@ -14,18 +14,22 @@ use kadanoffbaym::base::MatsubaraMethod;
 use kadanoffbaym::types::{MovingGreen, MovingGreenTimeStep, MovingTimeFunction};
 use kadanoffbaym::weights::Integrator;
 
-use kadanoffbaym::dyson::dyson;
+use kadanoffbaym::dyson::{MovingDysonWorkspace, dyson, dyson_moving_timestep};
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::observables::kinetic_energy_trunc;
 use kadanoffbaym::variants::{
     copy_timestep, forward, init_from_function, init_from_green_herm, moving_distance,
 };
 
-use super::util::moving_row_error;
+use super::tutil::moving_row_error;
+use super::tutil::panics_with;
 
-use super::util::*;
+use super::tutil::*;
 
-use super::util::prelude::*;
+use super::tutil::nan_max;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // helpers
@@ -52,10 +56,10 @@ fn full_row(g: &ContourGreen, tc: i64, n: i64) -> MovingGreenTimeStep {
 
 fn hamiltonian0() -> DenseMat {
     let mut m = DenseMat::zeros(2);
-    m.set(0, 0, c(-1.0, 0.0));
-    m.set(0, 1, c(0.0, 0.2));
-    m.set(1, 0, c(0.0, -0.2));
-    m.set(1, 1, c(1.0, 0.0));
+    m.set(0, 0, Complex::new(-1.0, 0.0));
+    m.set(0, 1, Complex::new(0.0, 0.2));
+    m.set(1, 0, Complex::new(0.0, -0.2));
+    m.set(1, 1, Complex::new(1.0, 0.0));
     m
 }
 
@@ -83,7 +87,7 @@ fn moving_from_full(
 /// cosines . `nt_points`/`ntau_points` are the
 /// reference point counts.
 #[allow(clippy::too_many_arguments)]
-fn setup(
+fn full_dyson_solution(
     nt_points: i64,
     ntau_points: i64,
     h: f64,
@@ -108,7 +112,7 @@ fn setup(
         for m in 0..=n {
             let t = n as f64 * h;
             let s = m as f64 * h;
-            let f = c(
+            let f = Complex::new(
                 (-(((t - s) / trange) * ((t - s) / trange))).exp()
                     * (0.2 * t).cos()
                     * (0.2 * s).cos(),
@@ -129,7 +133,7 @@ fn setup(
     }
     if tv {
         for z in sigma.lmix.raw_mut().iter_mut() {
-            *z *= c(0.5, 0.0);
+            *z *= Complex::new(0.5, 0.0);
         }
     } else {
         for z in sigma.lmix.raw_mut().iter_mut() {
@@ -145,7 +149,7 @@ fn setup(
         };
         for a in 0..2usize {
             for b in 0..2usize {
-                hf.set(t, a, b, h0.get(a, b) * c(w, 0.0));
+                hf.set(t, a, b, h0.get(a, b) * Complex::new(w, 0.0));
             }
         }
     }
@@ -181,20 +185,11 @@ fn step(
     hm.forward();
     forward(gm);
     let n = gm.tstp;
-    let d = gm.ret.size1;
-    for j in 0..=sm.tc.min(n) {
-        let r = sigma.ret.raw_block_at(n, n - j);
-        sm.ret.mblock_mut(0, j).copy_from_slice(r);
-        let s = sigma.less.raw_block_at(n - j, n);
-        let blk = sm.less.mblock_mut(0, j);
-        for a in 0..d {
-            for b in 0..d {
-                blk[a * d + b] = -s[b * d + a].conj();
-            }
-        }
-    }
+    fill_row(sm, sigma, sigma);
     hm.fslot_mut(0).copy_from_slice(hf.block(n));
-    dyson_moving_step(n, gm, mu, hm, sm, h, k);
+    let integ = Integrator::new(k);
+    let mut ws = MovingDysonWorkspace::new(k, gm.ret.size1);
+    dyson_moving_timestep(n, gm, mu, hm, sm, h, &integ, &mut ws);
     n
 }
 
@@ -207,10 +202,10 @@ fn dyson_moving_free_propagation() {
     let (beta, mu) = (1.0, -0.1);
     let (d, h, k, tc) = (2usize, 0.01, 5i64, 14i64);
     let mut h0 = DenseMat::zeros(2);
-    h0.set(0, 0, c(-0.7, 0.0));
-    h0.set(0, 1, c(0.3, 0.0));
-    h0.set(1, 0, c(0.3, 0.0));
-    h0.set(1, 1, c(0.4, 0.0));
+    h0.set(0, 0, Complex::new(-0.7, 0.0));
+    h0.set(0, 1, Complex::new(0.3, 0.0));
+    h0.set(1, 0, Complex::new(0.3, 0.0));
+    h0.set(1, 1, Complex::new(0.4, 0.0));
     let nt_points = 40i64;
     let cont = Contour::new(nt_points - 1, 10, 2, 2, (nt_points - 1) as f64 * h, beta);
     let mut g = ContourGreen::new(&cont, Sign::Fermi, Complex::ZERO);
@@ -236,7 +231,7 @@ fn dyson_moving_free_propagation() {
     let mut ah = 0.0f64;
     for a in 0..d {
         for b in 0..d {
-            ah = ah.max((blk[a * d + b] + blk[b * d + a].conj()).abs());
+            ah = nan_max(ah, (blk[a * d + b] + blk[b * d + a].conj()).abs());
         }
     }
     assert!(ah < 1e-12, "{ah}");
@@ -250,18 +245,20 @@ fn dyson_moving_zero_mixing_window_covers_history() {
     let mut ahs = Vec::new();
     for &h in &[0.02f64, 0.01] {
         let nt_points = (tmax / h).round() as i64 + 1;
-        let (g, sigma, hf) = setup(nt_points, 21, h, beta, mu, 5, 1.0, false);
+        let (g, sigma, hf) = full_dyson_solution(nt_points, 21, h, beta, mu, 5, 1.0, false);
         let n = nt_points - 1;
         let (mut gm, sm, hm) = moving_from_full(&g, &sigma, &hf, nt_points - 2, n);
-        dyson_moving_step(n, &mut gm, mu, &hm, &sm, h, 5);
+        let integ = Integrator::new(5);
+        let mut ws = MovingDysonWorkspace::new(5, gm.ret.size1);
+        dyson_moving_timestep(n, &mut gm, mu, &hm, &sm, h, &integ, &mut ws);
         let (er, el) = moving_row_error(&gm, &g, n);
-        errs.push(er.max(el));
+        errs.push(nan_max(er, el));
         let d = 2usize;
         let blk = gm.less.mblock(0, 0);
         let mut ah = 0.0f64;
         for a in 0..d {
             for b in 0..d {
-                ah = ah.max((blk[a * d + b] + blk[b * d + a].conj()).abs());
+                ah = nan_max(ah, (blk[a * d + b] + blk[b * d + a].conj()).abs());
             }
         }
         ahs.push(ah);
@@ -285,7 +282,7 @@ fn dyson_moving_truncated_propagation() {
         (60i64, 21i64, 0.02, 20i64)
     };
     let k = 5i64;
-    let (g, sigma, hf) = setup(
+    let (g, sigma, hf) = full_dyson_solution(
         nt_points,
         ntau_points,
         h,
@@ -308,21 +305,17 @@ fn dyson_moving_truncated_propagation() {
 fn dyson_moving_nonzero_mixing_no_full_equivalence() {
     let (beta, mu) = (1.0, -0.1);
     let (h, nt_points) = (0.01, 41i64);
-    let (_g0, _s0, _h0) = setup(nt_points, 21, h, beta, mu, 5, 1.0, false);
-    let (g1, sigma1, hf1) = setup(nt_points, 21, h, beta, mu, 5, 1.0, true);
-    let lmax = sigma1
-        .lmix
-        .raw()
-        .iter()
-        .map(|z| z.abs())
-        .fold(0.0f64, f64::max);
+    let (g1, sigma1, hf1) = full_dyson_solution(nt_points, 21, h, beta, mu, 5, 1.0, true);
+    let lmax = sigma1.lmix.raw().iter().map(|z| z.abs()).fold(0.0, nan_max);
     assert!(lmax > 0.01, "{lmax}");
     let n = nt_points - 1;
     let (mut gm, sm, hm) = moving_from_full(&g1, &sigma1, &hf1, nt_points - 2, n);
-    dyson_moving_step(n, &mut gm, mu, &hm, &sm, h, 5);
+    let integ = Integrator::new(5);
+    let mut ws = MovingDysonWorkspace::new(5, gm.ret.size1);
+    dyson_moving_timestep(n, &mut gm, mu, &hm, &sm, h, &integ, &mut ws);
     let (er, el) = moving_row_error(&gm, &g1, n);
     // the initial correlations are missing in the moving solver
-    assert!(er.max(el) > 1e-6, "er {er} el {el}");
+    assert!(nan_max(er, el) > 1e-6, "er {er} el {el}");
 }
 
 #[test]
@@ -333,12 +326,14 @@ fn dyson_moving_orders_converge() {
         let mut e = Vec::new();
         for &h in &[0.02f64, 0.01] {
             let nt_points = (tmax / h).round() as i64 + 1;
-            let (g, sigma, hf) = setup(nt_points, 11, h, beta, mu, k, 1.0, false);
+            let (g, sigma, hf) = full_dyson_solution(nt_points, 11, h, beta, mu, k, 1.0, false);
             let n = nt_points - 1;
             let (mut gm, sm, hm) = moving_from_full(&g, &sigma, &hf, nt_points - 2, n);
-            dyson_moving_step(n, &mut gm, mu, &hm, &sm, h, k);
+            let integ = Integrator::new(k);
+            let mut ws = MovingDysonWorkspace::new(k, gm.ret.size1);
+            dyson_moving_timestep(n, &mut gm, mu, &hm, &sm, h, &integ, &mut ws);
             let (er, el) = moving_row_error(&gm, &g, n);
-            e.push(er.max(el));
+            e.push(nan_max(er, el));
         }
         assert!(
             e[0] / e[1] > 2f64.powi(k as i32) / 2f64.sqrt(),
@@ -351,7 +346,7 @@ fn dyson_moving_orders_converge() {
 fn dyson_moving_kinetic_energy() {
     let (beta, mu) = (1.0, -0.1);
     let (h, nt_points, k, tc) = (0.02, 30i64, 3i64, 12i64);
-    let (g, sigma, hf) = setup(nt_points, 11, h, beta, mu, k, 1.0, false);
+    let (g, sigma, hf) = full_dyson_solution(nt_points, 11, h, beta, mu, k, 1.0, false);
     let n = nt_points - 1;
     let (gm, sm, _hm) = moving_from_full(&g, &sigma, &hf, tc, n);
     let integ = Integrator::new(k);
@@ -385,7 +380,7 @@ fn dyson_moving_kinetic_energy() {
         let p1 = gr.adjoint().mat_mul(&dl);
         let p2 = gl.adjoint().mat_mul(&dr);
         for q in 0..(d * d) {
-            let v = c(h * w, 0.0) * (p1.raw()[q] - p2.raw()[q]);
+            let v = Complex::new(h * w, 0.0) * (p1.raw()[q] - p2.raw()[q]);
             *s.raw_mut().get_mut(q).unwrap() += v;
         }
     }
@@ -398,39 +393,61 @@ fn dyson_moving_kinetic_energy() {
     // tc >= 2k + 2 is required
     let (gs, ss, _hs) = moving_from_full(&g, &sigma, &hf, 11, n);
     let i5 = Integrator::new(5);
-    assert!(panics(move || kinetic_energy_trunc(n, &gs, &ss, &i5, h)));
+    assert!(panics_with(
+        move || kinetic_energy_trunc(n, &gs, &ss, &i5, h),
+        "the truncated solver of order"
+    ));
 }
 
 #[test]
 fn dyson_moving_failure_paths() {
     let (beta, mu) = (1.0, -0.1);
     let (h, nt_points) = (0.02, 30i64);
-    let (g, sigma, hf) = setup(nt_points, 11, h, beta, mu, 3, 1.0, false);
+    let (g, sigma, hf) = full_dyson_solution(nt_points, 11, h, beta, mu, 3, 1.0, false);
     let (mut gm, sm, hm) = moving_from_full(&g, &sigma, &hf, 9, 19);
     // tc >= 2k + 2
-    assert!(panics(|| dyson_moving_step(
-        19, &mut gm, mu, &hm, &sm, h, 4
-    )));
-    assert!(panics(|| dyson_moving_step(
-        19, &mut gm, mu, &hm, &sm, h, 6
-    )));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(4);
+            let mut ws = MovingDysonWorkspace::new(4, gm.ret.size1);
+            dyson_moving_timestep(19, &mut gm, mu, &hm, &sm, h, &integ, &mut ws)
+        },
+        "the truncated solver of order"
+    ));
     // wrong leading time step
-    assert!(panics(|| dyson_moving_step(
-        20, &mut gm, mu, &hm, &sm, h, 3
-    )));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(3);
+            let mut ws = MovingDysonWorkspace::new(3, gm.ret.size1);
+            dyson_moving_timestep(20, &mut gm, mu, &hm, &sm, h, &integ, &mut ws)
+        },
+        "is not the leading time step"
+    ));
     // uninitialized G
     let mut gun = MovingGreen::new(9, 2, Sign::Fermi);
-    assert!(panics(|| dyson_moving_step(
-        19, &mut gun, mu, &hm, &sm, h, 3
-    )));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(3);
+            let mut ws = MovingDysonWorkspace::new(3, gun.ret.size1);
+            dyson_moving_timestep(19, &mut gun, mu, &hm, &sm, h, &integ, &mut ws)
+        },
+        "the moving object is not initialized"
+    ));
     // uninitialized H
     let hun = MovingTimeFunction::new(9, 2);
-    assert!(panics(|| dyson_moving_step(
-        19, &mut gm, mu, &hun, &sm, h, 3
-    )));
+    assert!(panics_with(
+        || {
+            let integ = Integrator::new(3);
+            let mut ws = MovingDysonWorkspace::new(3, gm.ret.size1);
+            dyson_moving_timestep(19, &mut gm, mu, &hun, &sm, h, &integ, &mut ws)
+        },
+        "the moving object is not initialized"
+    ));
     // (the alias check Sigma === G is subsumed by the borrow checker)
     // the history rows are not changed
     let before = gm.ret.mblock(1, 3).to_vec();
-    dyson_moving_step(19, &mut gm, mu, &hm, &sm, h, 3);
+    let integ = Integrator::new(3);
+    let mut ws = MovingDysonWorkspace::new(3, gm.ret.size1);
+    dyson_moving_timestep(19, &mut gm, mu, &hm, &sm, h, &integ, &mut ws);
     assert_eq!(gm.ret.mblock(1, 3), before);
 }

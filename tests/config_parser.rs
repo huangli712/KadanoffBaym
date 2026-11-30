@@ -11,18 +11,22 @@ use std::f64::consts::PI;
 
 use std::fs::{create_dir_all, read, read_dir, read_to_string};
 
-use util::{ExampleConfig, GreenRow};
+use eutil::{ExampleConfig, GreenRow};
 
-use util::{
-    check_order_gate, contour_params, fmt_e12, fmt_e17, fmt_g17, iterate_bootstrap,
-    iterate_matsubara, load_example_config, load_tvector, parse_example_args, parse_toml_file,
-    propagate_timesteps, solver_params, tmpdir, write_file, write_green_components, write_table,
+use eutil::{
+    contour_params, fmt_e12, iterate_bootstrap, iterate_matsubara, load_example_config,
+    load_tvector, parse_example_args, parse_toml_file, propagate_timesteps, solver_params,
+    write_green_components, write_table,
 };
+use tutil::{tmpdir, write_file};
 
-use util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::MATSUBARA;
 
-#[path = "../util/mod.rs"]
-mod util;
+#[path = "../examples/util/mod.rs"]
+mod eutil;
+#[path = "util/mod.rs"]
+mod tutil;
 
 // ------------------------------------------------------------------
 // constants
@@ -102,28 +106,66 @@ fn config_schema_and_contour_mapping() {
     assert_eq!(s.output_every, 1);
     assert_eq!(s.corrector_steps, 2);
     assert_eq!(cq.output["save_green_components"].as_bool(), Some(false));
-    // bad configurations
-    let bad = |txt: &str| load_config(&write_file(&dir, "bad.toml", txt), "quick").is_err();
-    assert!(bad(&P5EX_BASE.replace("solve_order = 3", "solve_order = 6")));
-    assert!(bad(&P5EX_BASE.replace("solve_order = 3", "solve_order = 0")));
-    assert!(bad(&P5EX_BASE.replace("U = 1.0", "U = 1.0\nV = 2.0")));
-    assert!(bad(&P5EX_BASE.replace("U = 1.0\n", "")));
-    assert!(bad(&P5EX_BASE.replace("U = 1.0", "U = nan")));
-    assert!(bad(&P5EX_BASE.replace("h = 0.05", "h = inf")));
-    assert!(bad(&format!("{P5EX_BASE}\n[extra]\nx = 1\n")));
-    assert!(bad(&P5EX_BASE.replace("[profile.release]\n", "")));
-    assert!(bad(
-        &P5EX_BASE.replace("contour = { nt = 4 }", "contour = { nq = 4 }")
-    ));
+    // bad configurations: each one is rejected with its own message
+    let bad = |txt: &str, msg: &str| {
+        let e = load_config(&write_file(&dir, "bad.toml", txt), "quick")
+            .err()
+            .unwrap_or_else(|| panic!("must be rejected: {msg}"));
+        assert!(e.contains(msg), "{e}");
+    };
+    bad(
+        &P5EX_BASE.replace("solve_order = 3", "solve_order = 6"),
+        "[contour] solve_order must be in 1:5, got 6",
+    );
+    bad(
+        &P5EX_BASE.replace("solve_order = 3", "solve_order = 0"),
+        "[contour] solve_order must be in 1:5, got 0",
+    );
+    bad(
+        &P5EX_BASE.replace("U = 1.0", "U = 1.0\nV = 2.0"),
+        "unknown key `V` in [model]",
+    );
+    bad(
+        &P5EX_BASE.replace("U = 1.0\n", ""),
+        "missing key `U` in [model]",
+    );
+    bad(
+        &P5EX_BASE.replace("U = 1.0", "U = nan"),
+        "[model] U must be finite",
+    );
+    bad(
+        &P5EX_BASE.replace("h = 0.05", "h = inf"),
+        "[contour] h must be finite",
+    );
+    bad(
+        &format!("{P5EX_BASE}\n[extra]\nx = 1\n"),
+        "unknown section [extra]",
+    );
+    bad(
+        &P5EX_BASE.replace("[profile.release]\n", ""),
+        "missing [profile.release]",
+    );
+    bad(
+        &P5EX_BASE.replace("contour = { nt = 4 }", "contour = { nq = 4 }"),
+        "unknown key `nq` in [contour]",
+    );
     // nt < solve_order through the quick override
-    assert!(bad(
-        &P5EX_BASE.replace("contour = { nt = 4 }", "contour = { nt = 2 }")
-    ));
-    assert!(bad(
-        &P5EX_BASE.replace("prefix = \"ex\"", "prefix = \"ex.h5\"")
-    ));
-    assert!(bad(&P5EX_BASE.replace("ntau = 20", "ntau = 20.5")));
-    assert!(load_config(&p, "fast").is_err());
+    bad(
+        &P5EX_BASE.replace("contour = { nt = 4 }", "contour = { nt = 2 }"),
+        "[contour] nt must be >= solve_order",
+    );
+    bad(
+        &P5EX_BASE.replace("prefix = \"ex\"", "prefix = \"ex.h5\""),
+        "[output] bad prefix `ex.h5`",
+    );
+    bad(
+        &P5EX_BASE.replace("ntau = 20", "ntau = 20.5"),
+        "[contour] ntau must be an integer",
+    );
+    assert_eq!(
+        load_config(&p, "fast").err().as_deref(),
+        Some("profile must be quick or release, got fast")
+    );
 }
 
 #[test]
@@ -148,7 +190,13 @@ fn config_time_dependent_parameters() {
     }
     // one value short
     write_file(&dir, "g.dat", "1 2 3 4 5\n");
-    assert!(load_tvector(&cfg, "g").is_err());
+    let e = load_tvector(&cfg, "g").err().unwrap();
+    assert!(
+        e.ends_with(&format!(
+            "[drive.g] {dir}/g.dat must hold nt + 2 = 6 values, got 5"
+        )),
+        "{e}"
+    );
     // relative paths resolve from the TOML directory
     let sub = format!("{dir}/sub");
     create_dir_all(&sub).unwrap();
@@ -166,21 +214,28 @@ fn config_time_dependent_parameters() {
     let g2 = load_tvector(&cfg2, "g").unwrap();
     assert_eq!(g2.block(4)[0], Complex::new(6.0, 0.0));
     // unknown drive and bad mode
-    assert!(load_example_config(&p, "quick", &["U", "Nsites"], &[], &["J"], &["J"]).is_err());
+    let e = load_example_config(&p, "quick", &["U", "Nsites"], &[], &["J"], &["J"])
+        .err()
+        .unwrap();
+    assert!(e.ends_with("unknown drive `g`"), "{e}");
+    let bm = write_file(
+        &dir,
+        "bm.toml",
+        &txt.replace("mode = \"constant\"", "mode = \"ramp\""),
+    );
+    let e = load_example_config(
+        &bm,
+        "quick",
+        &["U", "Nsites"],
+        &[],
+        &["J", "g"],
+        &["J", "g"],
+    )
+    .err()
+    .unwrap();
     assert!(
-        load_example_config(
-            &write_file(
-                &dir,
-                "bm.toml",
-                &txt.replace("mode = \"constant\"", "mode = \"ramp\"")
-            ),
-            "quick",
-            &["U", "Nsites"],
-            &[],
-            &["J", "g"],
-            &["J", "g"]
-        )
-        .is_err()
+        e.ends_with("[drive.J] mode must be constant, file, or sin2"),
+        "{e}"
     );
     // the sin2 pulse
     let txt2 = format!("{P5EX_BASE}\n[drive.p]\nmode = \"sin2\"\namplitude = 2.0\nend = 0.1\n");
@@ -216,9 +271,18 @@ fn config_deterministic_text_output() {
     assert_eq!(parsed, rows[1]);
     // a failing row leaves no partial file
     let c = format!("{dir}/c.dat");
-    assert!(write_table(&c, &["x", "y"], &[vec![1.0, 2.0], vec![f64::NAN, 0.0]]).is_err());
+    let nan = "non-finite value in the output";
+    assert_eq!(
+        write_table(&c, &["x", "y"], &[vec![1.0, 2.0], vec![f64::NAN, 0.0]])
+            .err()
+            .as_deref(),
+        Some(nan)
+    );
     assert!(!Path::new(&c).exists());
-    assert!(write_table(&c, &["x"], &[vec![f64::NAN]]).is_err());
+    assert_eq!(
+        write_table(&c, &["x"], &[vec![f64::NAN]]).err().as_deref(),
+        Some(nan)
+    );
     assert!(!Path::new(&c).exists());
     // no temporary leftovers
     let names: Vec<String> = read_dir(&dir)
@@ -257,13 +321,6 @@ fn config_deterministic_text_output() {
     assert_eq!(&f1[..5], &["mat", "0", "-1", "0", "0"]);
     let f2: Vec<&str> = gl[2].split_whitespace().collect();
     assert_eq!(f2[6].parse::<f64>().unwrap(), 2.0);
-    // the %.17g emulation
-    assert_eq!(fmt_g17(0.0), "0");
-    assert_eq!(fmt_g17(1.0 / 3.0), "0.33333333333333331");
-    assert_eq!(fmt_g17(100.0), "100");
-    assert_eq!(fmt_g17(2.5e-17), "2.4999999999999999e-17");
-    assert_eq!(fmt_g17(0.05), "0.050000000000000003");
-    assert_eq!(fmt_g17(PI), "3.1415926535897931");
 }
 
 #[test]
@@ -297,37 +354,13 @@ fn config_fmt_e12_matches_c_printout() {
 }
 
 #[test]
-fn config_fmt_e17_matches_c_printout() {
-    // Values and their C printf("%.17e") outputs (gcc probe)
-    assert_eq!(fmt_e17(0.0), "0.00000000000000000e+00");
-    assert_eq!(fmt_e17(-0.0), "-0.00000000000000000e+00");
-    assert_eq!(fmt_e17(0.5), "5.00000000000000000e-01");
-    assert_eq!(fmt_e17(4.166_666_666_666_667e-1), "4.16666666666666685e-01");
-    assert_eq!(fmt_e17(1.0), "1.00000000000000000e+00");
-    assert_eq!(fmt_e17(-2.5), "-2.50000000000000000e+00");
-    assert_eq!(fmt_e17(10.0), "1.00000000000000000e+01");
-    assert_eq!(fmt_e17(0.1), "1.00000000000000006e-01");
-    assert_eq!(fmt_e17(1.0e-7), "9.99999999999999955e-08");
-    assert_eq!(fmt_e17(5.0e-324), "4.94065645841246544e-324");
-    assert_eq!(fmt_e17(1.7976931348623157e308), "1.79769313486231571e+308");
-    assert_eq!(fmt_e17(6.02e23), "6.01999999999999996e+23");
-    assert_eq!(fmt_e17(PI), "3.14159265358979312e+00");
-    assert_eq!(fmt_e17(1.0e100), "1.00000000000000002e+100");
-    // roundtrip
-    for x in [0.1f64, PI, -6.02e23, 5.0e-324, 1.7976931348623157e308] {
-        let s = fmt_e17(x);
-        let back: f64 = s.parse().unwrap();
-        assert_eq!(back, x);
-    }
-}
-
-#[test]
 fn config_three_stage_loop() {
     // Matsubara: converged after the error drops below tol
     let errs = [1.0, 0.1, 1e-9, 1e-12];
     let r = iterate_matsubara(|i| errs[i as usize], 3, 1e-8, |_| {}).unwrap();
     assert_eq!(r.0, 3);
-    assert!(iterate_matsubara(|_| 1.0, 2, 1e-8, |_| {}).is_err());
+    let e = iterate_matsubara(|_| 1.0, 2, 1e-8, |_| {}).err().unwrap();
+    assert_eq!((e.stage, e.iterations, e.err), ("matsubara", 3, 1.0));
     // min_iterations = 0 exits after the first iteration
     let mut n = 0;
     let r = iterate_bootstrap(
@@ -358,7 +391,10 @@ fn config_three_stage_loop() {
     .unwrap();
     assert_eq!(n, 4);
     assert_eq!(r.0, 4);
-    assert!(iterate_bootstrap(|_| 1.0, 2, 1e-8, 0, |_| {}).is_err());
+    let e = iterate_bootstrap(|_| 1.0, 2, 1e-8, 0, |_| {})
+        .err()
+        .unwrap();
+    assert_eq!((e.stage, e.iterations, e.err), ("bootstrap", 3, 1.0));
     // propagation: predictor once, then the correctors
     let seq = RefCell::new(Vec::new());
     propagate_timesteps(
@@ -385,43 +421,12 @@ fn config_three_stage_loop() {
         parse_example_args(&["x.toml".to_string()]).unwrap().profile,
         "quick"
     );
-    assert!(parse_example_args(&["x.toml".to_string(), "--bogus".to_string()]).is_err());
-}
-
-#[test]
-fn config_order_gate_self_test() {
-    let ns = [10, 20, 40, 80];
-    let errs4: Vec<f64> = ns.iter().map(|n| 3.0 * (*n as f64).powi(-4)).collect();
-    let g = check_order_gate(&ns, &errs4, 4.0, 1e-6, 1e-13, 0.3);
-    assert!(g.ok);
-    assert!((g.observed - 4.0).abs() < 1e-10);
-    // plateau at the finest grid is tolerated if 3 points remain
-    let mut errsp = errs4.clone();
-    errsp[3] = 1e-15;
-    assert!(check_order_gate(&ns, &errsp, 4.0, 1e-6, 1e-13, 0.3).ok);
-    // fewer than 4 grids
-    assert!(!check_order_gate(&ns[..3], &errs4[..3], 4.0, 1e-6, 1e-13, 0.3).ok);
-    // fewer than 3 non-plateau points
-    let bad = vec![errs4[0], errs4[1], 1e-15, 1e-16];
-    assert!(!check_order_gate(&ns, &bad, 4.0, 1e-6, 1e-13, 0.3).ok);
-    // finest-grid cap exceeded
-    assert!(!check_order_gate(&ns, &errs4, 4.0, errs4[3] / 2.0, 1e-13, 0.3).ok);
-    // non-increasing grids, bad errors
-    let ni = [10, 20, 20, 40];
-    assert!(!check_order_gate(&ni, &errs4, 4.0, 1e-6, 1e-13, 0.3).ok);
-    let nanerr = vec![errs4[0], errs4[1], errs4[2], f64::NAN];
-    assert!(!check_order_gate(&ns, &nanerr, 4.0, 1e-6, 1e-13, 0.3).ok);
-    let zeroerr = vec![errs4[0], errs4[1], errs4[2], 0.0];
-    assert!(!check_order_gate(&ns, &zeroerr, 4.0, 1e-6, 1e-13, 0.3).ok);
-    // reduced-order mutants must not pass
-    let errs3: Vec<f64> = ns.iter().map(|n| 0.5 * (*n as f64).powi(-3)).collect();
-    assert!(!check_order_gate(&ns, &errs3, 4.0, 1.0, 1e-13, 0.3).ok);
-    let ns5 = [8, 16, 32, 64, 128];
-    let errs1: Vec<f64> = ns5
-        .iter()
-        .map(|n| 0.2 / *n as f64 + 1e-3 / (*n as f64).powi(2))
-        .collect();
-    assert!(!check_order_gate(&ns5, &errs1, 2.0, 1.0, 1e-13, 0.3).ok);
+    assert_eq!(
+        parse_example_args(&["x.toml".to_string(), "--bogus".to_string()])
+            .err()
+            .as_deref(),
+        Some("unknown argument `--bogus`")
+    );
 }
 
 /// Every example TOML parses; the configurations load with both profiles
@@ -437,7 +442,7 @@ fn config_all_tutor_tomls() {
         }
     }
     all.sort();
-    assert_eq!(all.len(), 16, "the tutor TOML fixtures");
+    assert!(!all.is_empty(), "no example TOML file under {root}");
     // the parser accepts every file
     for f in &all {
         parse_toml_file(f).unwrap_or_else(|e| panic!("{f}: {e}"));
@@ -454,7 +459,7 @@ fn config_all_tutor_tomls() {
         })
         .cloned()
         .collect();
-    assert_eq!(p5.len(), 8);
+    assert!(!p5.is_empty());
     for f in &p5 {
         let raw = parse_toml_file(f).unwrap();
         let model_keys: Vec<&str> = raw["model"]

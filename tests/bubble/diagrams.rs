@@ -8,9 +8,12 @@ use kadanoffbaym::convolution::{bubble1, bubble1_herm, bubble2, bubble2_herm};
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::linalg::eigh;
 
-use super::util::is_release;
+use super::tutil::is_release;
 
-use super::util::prelude::*;
+use super::tutil::nan_max;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign};
 
 // ------------------------------------------------------------------
 // helper types
@@ -167,17 +170,20 @@ where
     let dtau = beta / ntau as f64;
     let mut err = 0.0f64;
     for m in 0..=ntau {
-        err = err.max((c.get_mat(m, c1, c2) - emat(m as f64 * dtau)).abs());
+        err = nan_max(err, (c.get_mat(m, c1, c2) - emat(m as f64 * dtau)).abs());
     }
     for i in 0..=nt {
         let t = i as f64 * h;
         for j in 0..=i {
             let tp = j as f64 * h;
-            err = err.max((c.get_ret(i, j, c1, c2) - eret(t, tp)).abs());
-            err = err.max((c.get_less(j, i, c1, c2) - eles(tp, t)).abs());
+            err = nan_max(err, (c.get_ret(i, j, c1, c2) - eret(t, tp)).abs());
+            err = nan_max(err, (c.get_less(j, i, c1, c2) - eles(tp, t)).abs());
         }
         for m in 0..=ntau {
-            err = err.max((c.get_lmix(i, m, c1, c2) - etv(t, m as f64 * dtau)).abs());
+            err = nan_max(
+                err,
+                (c.get_lmix(i, m, c1, c2) - etv(t, m as f64 * dtau)).abs(),
+            );
         }
     }
     err
@@ -319,7 +325,7 @@ fn run_bubble(
                                 * element(&gb.vt(tau, t), b2, b1)
                         },
                     );
-                    errmax = errmax.max(e);
+                    errmax = nan_max(errmax, e);
                     // Bubble2: C(t,t') = i A_{a1a2}(t,t') B_{b1b2}(t,t')
                     let mut c2g = ContourGreen::new(&c, sign_of_matrix(xa * xb), Complex::ZERO);
                     bubble2(
@@ -353,7 +359,7 @@ fn run_bubble(
                                 * element(&gb.tv(t, tau), b1, b2)
                         },
                     );
-                    errmax = errmax.max(e);
+                    errmax = nan_max(errmax, e);
                 }
             }
         }
@@ -393,9 +399,9 @@ fn closed_forms_vs_from_ham() {
         let gx = free_green(&c, &BbFreeGf::new(&h0, mu, beta, xi), Complex::ONE, h, beta);
         let mut dmax = 0.0f64;
         for n in 0..=nt {
-            dmax = dmax.max(g.distance_at(&gx, n));
+            dmax = nan_max(dmax, g.distance_at(&gx, n));
         }
-        dmax = dmax.max(g.distance_at(&gx, MATSUBARA));
+        dmax = nan_max(dmax, g.distance_at(&gx, MATSUBARA));
         assert!(dmax < 1e-10, "xi {xi}: {dmax}");
     }
 }
@@ -465,24 +471,24 @@ fn overload_equivalence_and_untouched_elements() {
 }
 
 #[test]
-#[should_panic]
-fn error_path_sign_mismatch1() {
+#[should_panic(expected = "assertion `left == right` failed")]
+fn bubble1_herm_rejects_sign_mismatch() {
     let (c, a) = bubble_contour();
     let mut x = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
     bubble1_herm(1, &mut x, 0, 0, &a, 0, 0, &a, 0, 0);
 }
 
 #[test]
-#[should_panic]
-fn error_path_sign_mismatch2() {
+#[should_panic(expected = "assertion `left == right` failed")]
+fn bubble2_herm_rejects_sign_mismatch() {
     let (c, a) = bubble_contour();
     let mut x = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
     bubble2_herm(1, &mut x, 0, 0, &a, 0, 0, &a, 0, 0);
 }
 
 #[test]
-#[should_panic]
-fn error_path_partner_stats_mismatch() {
+#[should_panic(expected = "assertion failed: acc.sign == a.sign")]
+fn bubble1_rejects_partner_stats_mismatch() {
     let (c, a) = bubble_contour();
     let ab = ContourGreen::new(&c, Sign::Bose, Complex::ONE);
     let mut x = ContourGreen::new(&c, Sign::Bose, Complex::ZERO);
@@ -490,16 +496,16 @@ fn error_path_partner_stats_mismatch() {
 }
 
 #[test]
-#[should_panic]
-fn error_path_orbital_out_of_bounds() {
+#[should_panic(expected = "is out of bounds (the block has")]
+fn bubble1_herm_rejects_orbital_out_of_bounds() {
     let (c, a) = bubble_contour();
     let mut x = ContourGreen::new(&c, Sign::Bose, Complex::ZERO);
     bubble1_herm(1, &mut x, 3, 0, &a, 0, 0, &a, 0, 0);
 }
 
 #[test]
-#[should_panic]
-fn error_path_tstp_out_of_bounds() {
+#[should_panic(expected = "assertion failed: tstp == MATSUBARA")]
+fn bubble2_herm_rejects_tstp_out_of_range() {
     let (c, a) = bubble_contour();
     let mut x = ContourGreen::new(&c, Sign::Bose, Complex::ZERO);
     bubble2_herm(c.nt + 1, &mut x, 0, 0, &a, 0, 0, &a, 0, 0);

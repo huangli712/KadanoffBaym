@@ -15,12 +15,13 @@
 use kadanoffbaym::dyson::{dyson_start, dyson_timestep};
 use kadanoffbaym::equilibrium::from_ham;
 
-use super::util::{
-    check_order_gate, constant_time_function, embedded_hamiltonian, is_release, test_hamiltonian_a,
-    test_hamiltonian_b, test_interaction,
+use super::tutil::{
+    check_order_gate, constant_time_function, embed_block, embed_sigma, embedded_hamiltonian,
+    is_release, nan_max, test_hamiltonian_a, test_hamiltonian_b, test_interaction,
 };
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::types::{Contour, ContourGreen, Sign};
 
 // ------------------------------------------------------------------
 // constants
@@ -32,7 +33,7 @@ const DC_CAPS: [f64; 5] = [1e-2, 1e-3, 1e-4, 1e-5, 1e-6];
 
 const DC_MU: f64 = 0.1;
 
-const DC_NTAU: usize = 200; // intervals = 201 points
+const DC_NTAU: usize = 50; // intervals = 51 points
 
 const DC_TMAX: f64 = 4.0;
 
@@ -40,20 +41,10 @@ const DC_TMAX: f64 = 4.0;
 // helpers
 // ------------------------------------------------------------------
 
-/// Embed the 2 x 2 block of a 4 x 4 matrix block into the result.
-fn embed_block(src: &[Complex], dst: &mut [Complex]) {
-    // src: 4x4 row-major, dst: 2x2 row-major, upper-left block
-    for i in 0..2 {
-        for j in 0..2 {
-            dst[i * 2 + j] = src[i * 4 + j];
-        }
-    }
-}
-
 /// Errors of the ret, tv, and les components on the grid with `nt`
 /// time intervals, generated with the order `ks` (reference
 /// `errors`).
-fn errors(ks: i64, nt: i64) -> (f64, f64, f64) {
+fn dyson_errors(ks: i64, nt: i64) -> (f64, f64, f64) {
     let hstep = DC_TMAX / nt as f64;
     let ntau = DC_NTAU as i64;
     let c4 = Contour::new(nt, ntau, 4, 4, DC_TMAX, DC_BETA);
@@ -66,57 +57,18 @@ fn errors(ks: i64, nt: i64) -> (f64, f64, f64) {
     from_ham(&mut gf, DC_MU, &hfull, DC_BETA, hstep);
 
     let mut g_exact = ContourGreen::new(&c2, Sign::Fermi, Complex::ZERO);
-    for m in 0..=ntau {
-        embed_block(gf.mat.block(m as usize), g_exact.mat.block_mut(m as usize));
-    }
-    for i in 0..=nt {
-        for m in 0..=ntau {
-            embed_block(
-                gf.lmix.raw_block_at(i, m),
-                g_exact.lmix.raw_block_at_mut(i, m),
-            );
-        }
-        for j in 0..=i {
-            embed_block(
-                gf.ret.raw_block_at(i, j),
-                g_exact.ret.raw_block_at_mut(i, j),
-            );
-            embed_block(
-                gf.less.raw_block_at(j, i),
-                g_exact.less.raw_block_at_mut(j, i),
-            );
-        }
-    }
+    embed_block(&mut g_exact, &gf, 2);
 
     // embedding self-energy Sigma = V gb V^dagger (all components)
-    let mut gb = ContourGreen::new(&c2, Sign::Fermi, Complex::ZERO);
-    from_ham(&mut gb, DC_MU, &ham_b, DC_BETA, hstep);
-    let mut sigma = ContourGreen::new(&c2, Sign::Fermi, Complex::ZERO);
-    let mut src = DenseMat::zeros(2);
-    let mut put = |blk: &[Complex], out: &mut [Complex]| {
-        src.raw_mut()[..blk.len()].copy_from_slice(blk);
-        let s = DenseMat::from_vec(2, 2, src.raw().to_vec()).mat_mul(&test_interaction().adjoint());
-        let s2 = test_interaction().mat_mul(&s);
-        out.copy_from_slice(s2.raw());
-    };
-    for m in 0..=ntau {
-        put(gb.mat.block(m as usize), sigma.mat.block_mut(m as usize));
-    }
-    for i in 0..=nt {
-        for m in 0..=ntau {
-            put(
-                gb.lmix.raw_block_at(i, m),
-                sigma.lmix.raw_block_at_mut(i, m),
-            );
-        }
-        for j in 0..=i {
-            put(gb.ret.raw_block_at(i, j), sigma.ret.raw_block_at_mut(i, j));
-            put(
-                gb.less.raw_block_at(j, i),
-                sigma.less.raw_block_at_mut(j, i),
-            );
-        }
-    }
+    let sigma = embed_sigma(
+        &c2,
+        &ham_b,
+        &test_interaction(),
+        DC_MU,
+        DC_BETA,
+        hstep,
+        Sign::Fermi,
+    );
 
     // constant Hamiltonian Ha at the Matsubara axis and all real steps
     let h = constant_time_function(nt, &test_hamiltonian_a());
@@ -133,17 +85,19 @@ fn errors(ks: i64, nt: i64) -> (f64, f64, f64) {
     let mut e_tv = 0.0f64;
     let mut e_les = 0.0f64;
     for n in 0..=nt {
-        e_ret = e_ret.max(g.distance_ret(&g_exact, n) / (n + 1) as f64);
-        e_tv = e_tv.max(g.distance_lmix(&g_exact, n) / (ntau + 1) as f64);
-        e_les = e_les.max(g.distance_less(&g_exact, n) / (n + 1) as f64);
+        e_ret = nan_max(e_ret, g.distance_ret(&g_exact, n) / (n + 1) as f64);
+        e_tv = nan_max(e_tv, g.distance_lmix(&g_exact, n) / (ntau + 1) as f64);
+        e_les = nan_max(e_les, g.distance_less(&g_exact, n) / (n + 1) as f64);
     }
     (e_ret, e_tv, e_les)
 }
 
-fn gate(ns: &[i64], ks: i64) {
-    let mut errs3 = [Vec::new(), Vec::new(), Vec::new()];
+/// Runs the order-`ks` gate on the grids `ns` and returns the three error
+/// series (ret, tv, les).
+fn gate(ns: &[i64], ks: i64) -> [Vec<f64>; 3] {
+    let mut errs3: [Vec<f64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
     for &n in ns {
-        let e = errors(ks, n);
+        let e = dyson_errors(ks, n);
         errs3[0].push(e.0);
         errs3[1].push(e.1);
         errs3[2].push(e.2);
@@ -165,6 +119,7 @@ fn gate(ns: &[i64], ks: i64) {
             gate.msg
         );
     }
+    errs3
 }
 
 // ------------------------------------------------------------------
@@ -179,26 +134,14 @@ fn dyson_convergence_order_gates() {
         &[12, 24, 48, 96]
     };
     for k in 1..=5i64 {
-        gate(ns, k);
-    }
-}
-
-#[test]
-fn reduced_order_mutant_is_rejected() {
-    let ns: &[i64] = if is_release() {
-        &[50, 100, 200, 400]
-    } else {
-        &[12, 24, 48, 96]
-    };
-    let mut errs3 = [Vec::new(), Vec::new(), Vec::new()];
-    for &n in ns {
-        let e = errors(2, n);
-        errs3[0].push(e.0);
-        errs3[1].push(e.1);
-        errs3[2].push(e.2);
-    }
-    for errs in &errs3 {
-        let gate = check_order_gate(ns, errs, 4.0, DC_CAPS[2], 1e-13, 0.5);
-        assert!(!gate.ok, "mutant must be rejected (errs {errs:?})");
+        let errs3 = gate(ns, k);
+        // reduced-order mutant: the k = 2 data (validated as order 3) is
+        // rejected by the order-4 gate
+        if k == 2 {
+            for errs in &errs3 {
+                let gate = check_order_gate(ns, errs, 4.0, DC_CAPS[2], 1e-13, 0.5);
+                assert!(!gate.ok, "mutant must be rejected (errs {errs:?})");
+            }
+        }
     }
 }

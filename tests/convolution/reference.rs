@@ -15,7 +15,10 @@ use super::util::RefData;
 
 use super::util::read_ref;
 
-use super::util::prelude::*;
+use super::tutil::nan_max;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -220,7 +223,7 @@ pub(super) fn reference_green(g: &ContourGreen, data: &RefData, atol: f64, rtol:
         };
         let d = (got - r.value).abs();
         let scale = atol + rtol * r.value.abs();
-        errs[slot] = errs[slot].max(d / scale);
+        errs[slot] = nan_max(errs[slot], d / scale);
     }
     errs
 }
@@ -246,10 +249,6 @@ fn run_case(typ: i64, size: usize, k: i64) {
     for (slot, e) in errs.iter().enumerate() {
         assert!(*e < 1.0, "{name}: component {slot} relative error {e:.3e}");
     }
-    println!(
-        "  {name:32} max errs: {:.2e} {:.2e} {:.2e} {:.2e}",
-        errs[0], errs[1], errs[2], errs[3]
-    );
 }
 
 // ------------------------------------------------------------------

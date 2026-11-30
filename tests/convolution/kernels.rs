@@ -9,9 +9,11 @@ use kadanoffbaym::convolution::{convolution, convolution_ab};
 use kadanoffbaym::equilibrium::from_ham;
 use kadanoffbaym::storage::timestep_at;
 
-use super::util::is_release;
+use super::tutil::is_release;
 
-use super::util::prelude::*;
+use kadanoffbaym::complex::Complex;
+use kadanoffbaym::linalg::DenseMat;
+use kadanoffbaym::types::{Contour, ContourGreen, MATSUBARA, Sign, TimeFunction};
 
 // ------------------------------------------------------------------
 // constants
@@ -212,14 +214,6 @@ fn scalar_bose_convergence() {
     }
 }
 
-#[test]
-fn scalar_bose_convergence_release_only_note() {
-    if !is_release() {
-        // the release-only tail (n = 5..7) is exercised by
-        // scalar_bose_convergence under the release profile
-    }
-}
-
 /// 2x2 element-wise decomposition against the direct convolution.
 #[test]
 fn matrix_elements_bose() {
@@ -269,13 +263,15 @@ fn type2_identity_and_scalar_function() {
         }
         f
     };
-    let compare = |a: &ContourGreen, b: &ContourGreen, x: Complex| -> bool {
-        let mut ok = true;
+    let compare = |a: &ContourGreen, b: &ContourGreen, x: Complex, tag: &str| {
         for m in 0..=ntau {
             for q in 0..4usize {
                 let va = a.get_mat(m, q / 2, q % 2);
                 let vb = b.get_mat(m, q / 2, q % 2);
-                ok &= (va - x * vb).abs() <= tol * (1.0 + vb.abs());
+                assert!(
+                    (va - x * vb).abs() <= tol * (1.0 + vb.abs()),
+                    "{tag}: mat ({m},{q}): {va} vs {x} * {vb}"
+                );
             }
         }
         for i in 0..=nt {
@@ -283,25 +279,33 @@ fn type2_identity_and_scalar_function() {
                 for q in 0..4usize {
                     let va = a.get_ret(i, j, q / 2, q % 2);
                     let vb = b.get_ret(i, j, q / 2, q % 2);
-                    ok &= (va - x * vb).abs() <= tol * (1.0 + vb.abs());
+                    assert!(
+                        (va - x * vb).abs() <= tol * (1.0 + vb.abs()),
+                        "{tag}: ret ({i},{j},{q}): {va} vs {x} * {vb}"
+                    );
                 }
             }
             for j in i..=nt {
                 for q in 0..4usize {
                     let va = a.get_less(i, j, q / 2, q % 2);
                     let vb = b.get_less(i, j, q / 2, q % 2);
-                    ok &= (va - x * vb).abs() <= tol * (1.0 + vb.abs());
+                    assert!(
+                        (va - x * vb).abs() <= tol * (1.0 + vb.abs()),
+                        "{tag}: less ({i},{j},{q}): {va} vs {x} * {vb}"
+                    );
                 }
             }
             for m in 0..=ntau {
                 for q in 0..4usize {
                     let va = a.get_lmix(i, m, q / 2, q % 2);
                     let vb = b.get_lmix(i, m, q / 2, q % 2);
-                    ok &= (va - x * vb).abs() <= tol * (1.0 + vb.abs());
+                    assert!(
+                        (va - x * vb).abs() <= tol * (1.0 + vb.abs()),
+                        "{tag}: lmix ({i},{m},{q}): {va} vs {x} * {vb}"
+                    );
                 }
             }
         }
-        ok
     };
     for (sign, order) in [(Sign::Fermi, 1i64), (Sign::Bose, 5i64)] {
         let c = Contour::new(nt, ntau, 2, 2, tmax, beta);
@@ -317,11 +321,11 @@ fn type2_identity_and_scalar_function() {
         let f = ident(Complex::ONE);
         let mut c2 = ContourGreen::new(&c, sign, Complex::ZERO);
         convolution(&mut c2, &a, &a, Some(&f), &b, &b, &integ, beta, dt);
-        assert!(compare(&c2, &c1, Complex::ONE), "f = I, sign {sign:?}");
+        compare(&c2, &c1, Complex::ONE, &format!("f = I, sign {sign:?}"));
         // f = alpha I
         let g = ident(alpha);
         let mut c3 = ContourGreen::new(&c, sign, Complex::ZERO);
         convolution(&mut c3, &a, &a, Some(&g), &b, &b, &integ, beta, dt);
-        assert!(compare(&c3, &c1, alpha), "f = alpha I, sign {sign:?}");
+        compare(&c3, &c1, alpha, &format!("f = alpha I, sign {sign:?}"));
     }
 }
