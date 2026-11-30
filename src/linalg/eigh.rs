@@ -135,6 +135,8 @@ mod tests {
 
     use crate::linalg::eigh;
 
+    use crate::math::rand_c64_scaled;
+
     /// Run `eigh`, check `A V = V diag(w)`, `V^dagger V = I` and ascending
     /// eigenvalues, and return the result.
     fn check_decomposition(a: &DenseMat, tol: f64) -> (Vec<f64>, DenseMat) {
@@ -173,22 +175,14 @@ mod tests {
         (w, v)
     }
 
-    /// Deterministic pseudo-random unitary via a fixed seed (xorshift),
-    /// with orthonormalized columns.
+    /// Deterministic pseudo-random matrix with orthonormalized columns,
+    /// drawn from the generator seeded with `seed`.
     fn unitary_from_seed(n: usize, seed: u64) -> DenseMat {
-        let mut state = seed | 1;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
+        let mut state = seed;
         let mut m = DenseMat::zeros(n);
         for i in 0..n {
             for j in 0..n {
-                let re = (next() % 2001) as f64 / 1000.0 - 1.0;
-                let im = (next() % 2001) as f64 / 1000.0 - 1.0;
-                m.set(i, j, Complex::new(re, im));
+                m.set(i, j, rand_c64_scaled(&mut state, 2.0));
             }
         }
         // Orthonormalize columns via Gram-Schmidt.

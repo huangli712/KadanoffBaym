@@ -153,6 +153,8 @@ mod tests {
 
     use crate::linalg::{eigh, expm};
 
+    use crate::math::rand_c64_scaled;
+
     /// Assert that every element of `a` and `b` differs by at most `tol`.
     fn close(a: &DenseMat, b: &DenseMat, tol: f64, what: &str) {
         for i in 0..a.size() {
@@ -242,11 +244,10 @@ mod tests {
         // Deterministic 4x4, exp(A) exp(-A) = I (tolerances looser than
         // the analytic tests because the product compounds errors).
         let mut a = DenseMat::zeros(4);
+        let mut rng = 0x51A7u64;
         for i in 0..4 {
             for j in 0..4 {
-                let re = ((i * 7 + j * 3) % 11) as f64 / 11.0 - 0.5;
-                let im = ((i * 5 + j * 13) % 7) as f64 / 7.0 - 0.5;
-                a.set(i, j, Complex::new(re, im));
+                a.set(i, j, rand_c64_scaled(&mut rng, 1.0));
             }
         }
         // Hermitize to keep the norm moderate
