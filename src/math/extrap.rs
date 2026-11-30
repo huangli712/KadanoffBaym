@@ -462,14 +462,14 @@ mod tests {
 
     /// An empty fermionic 2 x 2 contour object with `nt` time intervals and 3
     /// imaginary time intervals.
-    fn mk(nt: usize) -> ContourGreen {
+    fn empty_green(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 3, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
 
     /// Deterministic fill of a `2`-component window with pseudo-random
     /// ret/less blocks, so that two copies stay bit-identical.
-    fn seeded(tc: i64, d: usize) -> MovingGreen {
+    fn seeded_moving_green(tc: i64, d: usize) -> MovingGreen {
         let mut g = MovingGreen::new(tc, d, Sign::Fermi);
         g.set_initialized(true);
         g.tstp = tc;
@@ -527,7 +527,7 @@ mod tests {
     /// time-translation diagonals.
     #[test]
     fn zeroth_order_copy_extrapolation() {
-        let mut g = mk(4);
+        let mut g = empty_green(4);
         for j in 0..=2 {
             g.set_ret(2, j, 0, 0, Complex::new(10.0 + j as f64, 0.0));
             g.set_less(j, 2, 0, 0, Complex::new(20.0 + j as f64, 0.0));
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn linear_data_extrapolates_exactly() {
         // ret(i, j) = i - j: linear in both arguments, k >= 1 is exact
-        let mut g = mk(6);
+        let mut g = empty_green(6);
         for i in 0..=4 {
             for j in 0..=i {
                 g.set_ret(i, j, 0, 0, Complex::new((i - j) as f64, 0.0));
@@ -790,10 +790,10 @@ mod tests {
     fn moving_workspace_reuse() {
         let (k, tc, d) = (3i64, 9i64, 2usize);
         let mut sws = MovingStageWorkspace::new(k, tc, d);
-        let mut first = seeded(tc, d);
+        let mut first = seeded_moving_green(tc, d);
         extrapolate_timestep_moving(&mut first, k, &mut sws);
         // different data of the same shape
-        let mut second = seeded(tc, d);
+        let mut second = seeded_moving_green(tc, d);
         for i in 0..=tc {
             for j in 0..=tc {
                 for z in second
@@ -818,7 +818,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "built for (k, tc, d) = (2, 9, 2)")]
     fn rejects_moving_ws_order_mismatch() {
-        let mut g = seeded(9, 2);
+        let mut g = seeded_moving_green(9, 2);
         let mut sws = MovingStageWorkspace::new(2, 9, 2);
         extrapolate_timestep_moving(&mut g, 3, &mut sws);
     }
@@ -827,7 +827,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "built for (k, tc, d) = (3, 9, 1)")]
     fn rejects_moving_ws_dim_mismatch() {
-        let mut g = seeded(9, 2);
+        let mut g = seeded_moving_green(9, 2);
         let mut sws = MovingStageWorkspace::new(3, 9, 1);
         extrapolate_timestep_moving(&mut g, 3, &mut sws);
     }
@@ -836,7 +836,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "built for (k, tc, d) = (3, 8, 2)")]
     fn rejects_moving_ws_tc_mismatch() {
-        let mut g = seeded(9, 2);
+        let mut g = seeded_moving_green(9, 2);
         let mut sws = MovingStageWorkspace::new(3, 8, 2);
         extrapolate_timestep_moving(&mut g, 3, &mut sws);
     }
@@ -846,7 +846,7 @@ mod tests {
     #[should_panic(expected = "built for (tc, d) = (9, 1), the call uses (9, 2)")]
     fn rejects_moving_copy_dim_mismatch() {
         // order 0 ignores the workspace order but not tc/d
-        let mut g = seeded(9, 2);
+        let mut g = seeded_moving_green(9, 2);
         let mut sws = MovingStageWorkspace::new(1, 9, 1);
         extrapolate_timestep_moving(&mut g, 0, &mut sws);
     }
@@ -893,7 +893,7 @@ mod tests {
             let ql = |t: f64, s: f64| q(t + 0.3, s - 0.2);
             // every row i (time t_i) stores Q(t_i, t_i - j h): block j is
             // the fixed relative time j h
-            let mut g = seeded(tc, d);
+            let mut g = seeded_moving_green(tc, d);
             for i in 1..=tc {
                 let t_i = t_row1 - (i - 1) as f64 * h;
                 let row: Vec<Complex> = (0..=tc).flat_map(|j| q(t_i, t_i - j as f64 * h)).collect();

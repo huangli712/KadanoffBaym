@@ -445,7 +445,7 @@ mod tests {
         }
 
         /// Evaluate the polynomial at `(t, s)`.
-        fn f(&self, t: f64, s: f64) -> Vec<Complex> {
+        fn eval(&self, t: f64, s: f64) -> Vec<Complex> {
             let mut out = vec![Complex::ZERO; self.nel];
             for a in 0..=self.deg {
                 for b in 0..=self.deg {
@@ -461,7 +461,7 @@ mod tests {
         }
 
         /// d/dt.
-        fn d1(&self, t: f64, s: f64) -> Vec<Complex> {
+        fn deriv_t(&self, t: f64, s: f64) -> Vec<Complex> {
             let mut out = vec![Complex::ZERO; self.nel];
             for a in 1..=self.deg {
                 for b in 0..=self.deg {
@@ -478,7 +478,7 @@ mod tests {
         }
 
         /// d/ds.
-        fn d2(&self, t: f64, s: f64) -> Vec<Complex> {
+        fn deriv_s(&self, t: f64, s: f64) -> Vec<Complex> {
             let mut out = vec![Complex::ZERO; self.nel];
             for a in 0..=self.deg {
                 for b in 1..=self.deg {
@@ -502,7 +502,7 @@ mod tests {
 
     /// Fill the retarded, lesser and Matsubara components of `a`, and of its
     /// partner `acc`, from the polynomials `fr`, `fl` and `fx` on the grid.
-    fn df_fill(
+    fn fill_from_polynomials(
         a: &mut ContourGreen,
         acc: &mut ContourGreen,
         h: f64,
@@ -515,21 +515,21 @@ mod tests {
         for i in 0..=nt {
             for j in 0..=i {
                 a.ret_raw_block_mut(i, j)
-                    .copy_from_slice(&fr.f(i as f64 * h, j as f64 * h));
+                    .copy_from_slice(&fr.eval(i as f64 * h, j as f64 * h));
                 acc.ret_raw_block_mut(i, j)
-                    .copy_from_slice(&neg_adj(&fr.f(j as f64 * h, i as f64 * h)));
+                    .copy_from_slice(&negative_adjoint(&fr.eval(j as f64 * h, i as f64 * h)));
             }
         }
         for j in 0..=nt {
             for i in 0..=j {
                 a.less_raw_block_mut(i, j)
-                    .copy_from_slice(&fl.f(i as f64 * h, j as f64 * h));
+                    .copy_from_slice(&fl.eval(i as f64 * h, j as f64 * h));
                 acc.less_raw_block_mut(i, j)
-                    .copy_from_slice(&neg_adj(&fl.f(j as f64 * h, i as f64 * h)));
+                    .copy_from_slice(&negative_adjoint(&fl.eval(j as f64 * h, i as f64 * h)));
             }
         }
         for m in 0..=ntau {
-            let v = fx.f(m as f64 * hv, 0.0);
+            let v = fx.eval(m as f64 * hv, 0.0);
             a.mat_raw_block_mut(m).copy_from_slice(&v);
         }
     }
@@ -537,7 +537,7 @@ mod tests {
     /// ret(i, j) = i e^{-i eps (t_i - t_j)}: anti-hermitian (matches the
     /// tilde-G^R continuation G(t,t') = -G(t',t)^dagger) and solves
     /// i d/dt_1 G = eps G. Scalar size 1.
-    fn oscillating(nt: usize, ntau: usize, eps: f64, dt: f64, beta: f64) -> ContourGreen {
+    fn oscillating_green(nt: usize, ntau: usize, eps: f64, dt: f64, beta: f64) -> ContourGreen {
         let c = Contour::new(nt as i64, ntau as i64, 1, 1, nt as f64 * dt, beta);
         let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
         for i in 0..=nt {
@@ -556,7 +556,7 @@ mod tests {
     }
 
     /// -(block)† for square blocks.
-    fn neg_adj(blk: &[Complex]) -> Vec<Complex> {
+    fn negative_adjoint(blk: &[Complex]) -> Vec<Complex> {
         let n = (blk.len() as f64).sqrt() as usize;
         let mut out = vec![Complex::ZERO; blk.len()];
         for a in 0..n {
@@ -568,13 +568,13 @@ mod tests {
     }
 
     /// The element of the flat index `q` of the matrix `m`.
-    fn dm_at(m: &DenseMat, q: usize) -> Complex {
+    fn flat_element(m: &DenseMat, q: usize) -> Complex {
         m.get(q / m.ncols(), q % m.ncols())
     }
 
     /// The largest elementwise error between `got` and `want`, starting from
     /// `err`.
-    fn max_blk_err(err: f64, got: &[Complex], want: &[Complex]) -> f64 {
+    fn max_block_error(err: f64, got: &[Complex], want: &[Complex]) -> f64 {
         got.iter()
             .zip(want)
             .fold(err, |e, (g, w)| nan_max(e, (*g - *w).abs()))
@@ -611,7 +611,7 @@ mod tests {
     fn deriv1_element_ret_of_oscillation() {
         // ret(i, j) = e^{-i eps (t_i - t_j)}: i d/dt_1 A = eps A
         let (nt, eps, dt) = (30usize, 0.5, 0.1);
-        let a = oscillating(nt, 8, eps, dt, 4.0);
+        let a = oscillating_green(nt, 8, eps, dt, 4.0);
         let mut da = a.clone();
         let integ = Integrator::new(3);
         // every column of an interior row: with i >= k + 1 the start-up
@@ -646,7 +646,7 @@ mod tests {
                 let fr = Poly2::new(k as usize, nel, 0x1234 + k as u64);
                 let fl = Poly2::new(k as usize, nel, 0x2345 + k as u64);
                 let fx = Poly2::new(k as usize + 1, nel, 0x4567 + k as u64);
-                df_fill(&mut a, &mut acc, h, &fr, &fl, &fx, hv);
+                fill_from_polynomials(&mut a, &mut acc, h, &fr, &fl, &fx, hv);
 
                 // left derivative of every ret/less element and of the
                 // Matsubara component
@@ -662,26 +662,26 @@ mod tests {
                 for i in 0..=nt {
                     for j in 0..=i {
                         let want = fr
-                            .d1(i as f64 * h, j as f64 * h)
+                            .deriv_t(i as f64 * h, j as f64 * h)
                             .iter()
                             .map(|z| ic * *z)
                             .collect::<Vec<_>>();
-                        err = max_blk_err(err, da.ret_raw_block(i, j), &want);
+                        err = max_block_error(err, da.ret_raw_block(i, j), &want);
                     }
                     for j in i..=nt {
                         let want = fl
-                            .d1(i as f64 * h, j as f64 * h)
+                            .deriv_t(i as f64 * h, j as f64 * h)
                             .iter()
                             .map(|z| ic * *z)
                             .collect::<Vec<_>>();
-                        err = max_blk_err(err, da.less_raw_block(i, j), &want);
+                        err = max_block_error(err, da.less_raw_block(i, j), &want);
                     }
                 }
                 for m in 0..=ntau {
                     // identity: dA.mat + Dx1 == 0  =>  dA.mat = -Dx1
                     let want: Vec<Complex> =
-                        fx.d1(m as f64 * hv, 0.0).iter().map(|z| -*z).collect();
-                    err = max_blk_err(err, da.mat_raw_block(m), &want);
+                        fx.deriv_t(m as f64 * hv, 0.0).iter().map(|z| -*z).collect();
+                    err = max_block_error(err, da.mat_raw_block(m), &want);
                 }
                 assert!(err <= 1e-10, "k={k} nel={nel} left err={err}");
 
@@ -696,19 +696,19 @@ mod tests {
                 for i in 0..=nt {
                     for j in 0..=i {
                         let want = fr
-                            .d2(i as f64 * h, j as f64 * h)
+                            .deriv_s(i as f64 * h, j as f64 * h)
                             .iter()
                             .map(|z| -(ic * *z))
                             .collect::<Vec<_>>();
-                        err = max_blk_err(err, db.ret_raw_block(i, j), &want);
+                        err = max_block_error(err, db.ret_raw_block(i, j), &want);
                     }
                     for j in i..=nt {
                         let want = fl
-                            .d2(i as f64 * h, j as f64 * h)
+                            .deriv_s(i as f64 * h, j as f64 * h)
                             .iter()
                             .map(|z| -(ic * *z))
                             .collect::<Vec<_>>();
-                        err = max_blk_err(err, db.less_raw_block(i, j), &want);
+                        err = max_block_error(err, db.less_raw_block(i, j), &want);
                     }
                 }
                 assert!(err <= 1e-10, "k={k} nel={nel} right err={err}");
@@ -764,8 +764,11 @@ mod tests {
                     let dr = DenseMat::from_vec(2, 2, da.ret_raw_block(i, j).to_vec());
                     let drr = DenseMat::from_vec(2, 2, db.ret_raw_block(i, j).to_vec());
                     for q in 0..4 {
-                        err = nan_max(err, (dm_at(&dr, q) - dm_at(&want_l, q)).abs());
-                        err = nan_max(err, (dm_at(&drr, q) - dm_at(&want_r, q)).abs());
+                        err = nan_max(err, (flat_element(&dr, q) - flat_element(&want_l, q)).abs());
+                        err = nan_max(
+                            err,
+                            (flat_element(&drr, q) - flat_element(&want_r, q)).abs(),
+                        );
                     }
                 }
                 for j in i..=nt {
@@ -775,8 +778,14 @@ mod tests {
                     let dl = DenseMat::from_vec(2, 2, da.less_raw_block(i, j).to_vec());
                     let dlr = DenseMat::from_vec(2, 2, db.less_raw_block(i, j).to_vec());
                     for q in 0..4 {
-                        err = nan_max(err, (dm_at(&dl, q) - dm_at(&want_ll, q)).abs());
-                        err = nan_max(err, (dm_at(&dlr, q) - dm_at(&want_lr, q)).abs());
+                        err = nan_max(
+                            err,
+                            (flat_element(&dl, q) - flat_element(&want_ll, q)).abs(),
+                        );
+                        err = nan_max(
+                            err,
+                            (flat_element(&dlr, q) - flat_element(&want_lr, q)).abs(),
+                        );
                     }
                 }
             }
@@ -801,26 +810,26 @@ mod tests {
         for i in 0..=nt {
             for j in 0..=i {
                 a.ret_raw_block_mut(i, j)
-                    .copy_from_slice(&fr.f(i as f64 * h, j as f64 * h));
+                    .copy_from_slice(&fr.eval(i as f64 * h, j as f64 * h));
                 acc.ret_raw_block_mut(i, j)
-                    .copy_from_slice(&neg_adj(&fr.f(j as f64 * h, i as f64 * h)));
+                    .copy_from_slice(&negative_adjoint(&fr.eval(j as f64 * h, i as f64 * h)));
             }
             for j in i..=nt {
                 a.less_raw_block_mut(i, j)
-                    .copy_from_slice(&fl.f(i as f64 * h, j as f64 * h));
+                    .copy_from_slice(&fl.eval(i as f64 * h, j as f64 * h));
                 acc.less_raw_block_mut(i, j)
-                    .copy_from_slice(&neg_adj(&fl.f(j as f64 * h, i as f64 * h)));
+                    .copy_from_slice(&negative_adjoint(&fl.eval(j as f64 * h, i as f64 * h)));
             }
         }
         for i in 0..=nt {
             for m in 0..=ntau {
-                let v = fm.f(i as f64 * h, 0.1 * (m + 1) as f64);
+                let v = fm.eval(i as f64 * h, 0.1 * (m + 1) as f64);
                 a.lmix_raw_block_mut(i, m).copy_from_slice(&v);
                 acc.lmix_raw_block_mut(i, m).copy_from_slice(&v);
             }
         }
         for m in 0..=ntau {
-            let v = fm.f(0.1 * (m + 1) as f64, 0.0);
+            let v = fm.eval(0.1 * (m + 1) as f64, 0.0);
             a.mat_raw_block_mut(m).copy_from_slice(&v);
             acc.mat_raw_block_mut(m).copy_from_slice(&v);
         }
