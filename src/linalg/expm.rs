@@ -1,14 +1,18 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/linalg/expm.rs
-// Purpose : matrix exponential via scaling-and-squaring with Pade-13
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : matrix exponential by scaling and squaring with the [13/13]
+//           Pade approximant
+//
 
 use crate::complex::Complex;
 use crate::linalg::DenseMat;
 
 use crate::linalg::{lu_factor, lu_solve_mat};
 
-/// Pade-13 coefficients `b_j` of the [13/13] Pade approximant of `exp`
-/// (Higham 2005 table, same values used by the scipy expm backend).
+/// Coefficients `b_j`, `j = 0 ..= 13`, of the [13/13] Pade approximant of
+/// the exponential (Higham 2005).
 const B: [f64; 14] = [
     64764752532480000.0,
     32382376266240000.0,
@@ -137,6 +141,7 @@ pub fn expm(a: &DenseMat) -> DenseMat {
     r
 }
 
+/// Whether the flat index `idx` lies on the diagonal of an `n x n` matrix.
 #[inline]
 fn is_diag(idx: usize, n: usize) -> bool {
     idx.is_multiple_of(n + 1)
@@ -148,6 +153,7 @@ mod tests {
 
     use crate::linalg::{eigh, expm};
 
+    /// Assert that every element of `a` and `b` differs by at most `tol`.
     fn close(a: &DenseMat, b: &DenseMat, tol: f64, what: &str) {
         for i in 0..a.size() {
             for j in 0..a.size() {
@@ -162,6 +168,8 @@ mod tests {
         }
     }
 
+    /// `exp(-i h H)` of a Hermitian `H` equals `V exp(-i h w) V^dagger` from
+    /// the eigendecomposition.
     #[test]
     fn skew_hermitian_matches_eig_analytic() {
         // exp(-i h H) == V exp(-i h w) V^dagger for Hermitian H.
@@ -187,6 +195,7 @@ mod tests {
         close(&got, &want, 1e-12, "skew-hermitian expm");
     }
 
+    /// The exponential of a diagonal matrix is the exponential of its entries.
     #[test]
     fn diagonal_matrix() {
         let mut d = DenseMat::zeros(3);
@@ -201,6 +210,7 @@ mod tests {
         close(&got, &want, 1e-14, "diagonal expm");
     }
 
+    /// A nilpotent matrix: `exp(N) = I + N`.
     #[test]
     fn nilpotent_exact_polynomial() {
         // N = [[0, 1], [0, 0]], N^2 = 0, exp(N) = I + N (any scaling keeps
@@ -213,6 +223,7 @@ mod tests {
         close(&got, &want, 1e-15, "nilpotent expm");
     }
 
+    /// `exp(I) = e I` and `exp(0) = I`.
     #[test]
     fn identity_and_zero() {
         // exp(I) = e * I
@@ -225,6 +236,7 @@ mod tests {
         close(&got, &DenseMat::identity(2), 1e-15, "exp(zero)");
     }
 
+    /// `exp(A) exp(-A) = I` for a Hermitian 4 x 4 matrix.
     #[test]
     fn exp_times_exp_minus_is_identity() {
         // Deterministic 4x4, exp(A) exp(-A) = I (tolerances looser than
@@ -250,6 +262,7 @@ mod tests {
         close(&prod, &DenseMat::identity(4), 1e-11, "exp(A) exp(-A)");
     }
 
+    /// A norm above `theta_13` takes the squaring path: `exp(20 I) = e^20 I`.
     #[test]
     fn large_norm_scales_correctly() {
         // norm > theta_13 forces the squaring path: exp(20 * I) = e^20 I.
@@ -273,6 +286,7 @@ mod tests {
         }
     }
 
+    /// The 1 x 1 fast path returns the exponential of the entry.
     #[test]
     fn scalar_is_exp_of_the_entry() {
         // the 1x1 fast path: exp(z) = e^x (cos y + i sin y)

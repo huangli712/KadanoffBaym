@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/linalg/eigh.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Hermitian eigendecomposition via complex cyclic Jacobi
+//
 
 use crate::complex::Complex;
 use crate::linalg::DenseMat;
@@ -29,6 +32,7 @@ pub fn eigh(a: &DenseMat) -> (Vec<f64>, DenseMat) {
         return (vec![0.0; n], v);
     }
 
+    /// Maximum number of Jacobi sweeps.
     const MAX_SWEEPS: usize = 100;
     let tol = 1e-15 * norm;
     for _sweep in 0..MAX_SWEEPS {
@@ -131,6 +135,8 @@ mod tests {
 
     use crate::linalg::eigh;
 
+    /// Run `eigh`, check `A V = V diag(w)`, `V^dagger V = I` and ascending
+    /// eigenvalues, and return the result.
     fn check_decomposition(a: &DenseMat, tol: f64) -> (Vec<f64>, DenseMat) {
         let (w, v) = eigh(a);
         let n = a.size();
@@ -168,7 +174,7 @@ mod tests {
     }
 
     /// Deterministic pseudo-random unitary via a fixed seed (xorshift),
-    /// no external RNG dependency.
+    /// with orthonormalized columns.
     fn unitary_from_seed(n: usize, seed: u64) -> DenseMat {
         let mut state = seed | 1;
         let mut next = || {
@@ -206,6 +212,7 @@ mod tests {
         m
     }
 
+    /// A 2 x 2 matrix with a known spectrum: the eigenvalues 1 and 3.
     #[test]
     fn analytic_2x2() {
         // [[2, i], [-i, 2]] has eigenvalues 1 and 3.
@@ -219,6 +226,7 @@ mod tests {
         assert!((w[1] - 3.0).abs() < 1e-13);
     }
 
+    /// The identity and a matrix with equal diagonal entries.
     #[test]
     fn identity_and_degenerate() {
         let (w, _) = check_decomposition(&DenseMat::identity(4), 1e-13);
@@ -238,6 +246,8 @@ mod tests {
         assert!((w[1] - (r + e)).abs() < 1e-12);
     }
 
+    /// A Hermitian 3 x 3 matrix with complex off-diagonal entries: trace and
+    /// Frobenius norm are preserved.
     #[test]
     fn complex_offdiagonal_hermitian() {
         let mut a = DenseMat::zeros(3);
@@ -257,6 +267,7 @@ mod tests {
         assert!((f2 - a.fro_norm_sqr()).abs() < 1e-11);
     }
 
+    /// The 1 x 1 case.
     #[test]
     fn one_by_one() {
         let mut a = DenseMat::zeros(1);
@@ -266,6 +277,8 @@ mod tests {
         assert_eq!(v.get(0, 0), Complex::ONE);
     }
 
+    /// A 6 x 6 matrix built from a unitary and a diagonal matrix recovers the
+    /// diagonal entries as its spectrum.
     #[test]
     fn random_6x6_matches_construction() {
         let n = 6;
@@ -291,6 +304,7 @@ mod tests {
         }
     }
 
+    /// A non-Hermitian matrix is rejected.
     #[test]
     #[should_panic(expected = "not Hermitian")]
     fn rejects_non_hermitian() {

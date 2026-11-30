@@ -1,24 +1,17 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/linalg/linsolve.rs
-// Purpose : block linear systems
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : block linear systems with matrix-valued unknowns: the right
+//           and the left action
 //
-// The start-up and time-stepping procedures of the Dyson equation lead
-// to small linear systems whose unknowns are d x d matrices:
-//
-//   right action: sum_q M[p][q] * X[q] = Q[p]
-//   left  action: sum_q X[q] * M[p][q] = Q[p]
-//
-// The right-action system is assembled into an (nd) x (nd) matrix with
-// multiple right-hand sides; the left-action system is transformed into
-// a right one by taking the hermitian conjugate of every block (the
-// block structure itself is not transposed).
 
 //!
 //! *Remarks* : *Block Linear Systems*
 //!
-//! The start-up and time-stepping procedures of the Dyson equation lead to
-//! small linear systems whose unknowns are 𝑑 × 𝑑 matrices. The right action
-//! system reads
+//! The start-up and time-stepping procedures of the Dyson and VIE2
+//! equations lead to small linear systems whose unknowns are 𝑑 × 𝑑 matrices.
+//! The right action system reads
 //!
 //! ```math
 //! \begin{equation}
@@ -52,8 +45,13 @@ use crate::linalg::{lu_factor, lu_solve};
 /// number of columns of the right-hand sides (right action) or rows
 /// (left action).
 pub(crate) struct BlockSolver {
+    /// Number of blocks.
     pub n: usize,
+
+    /// Dimension of one block.
     pub d: usize,
+
+    /// Number of right-hand-side columns (rows for the left action).
     pub m: usize,
 
     /// Assembled matrix (n*d) x (n*d).
@@ -76,7 +74,7 @@ pub(crate) struct BlockSolver {
 }
 
 impl BlockSolver {
-    /// Create the workspace (defaults to `m = d`).
+    /// Create the workspace for `n` blocks of dimension `d`, with `m = d`.
     pub fn new(n: usize, d: usize) -> BlockSolver {
         BlockSolver::new_rect(n, d, d)
     }
@@ -245,8 +243,8 @@ pub(crate) fn solve_block_right(
 
 /// Solve `sum_q X[q] * M[p][q] = Q[p]`;
 /// `X[p]` are m x d blocks, overwritten with the solution. Implemented
-/// via the hermitian conjugate system `sum_q M[p][q]^dagger X[q]^dagger
-/// = Q[p]^dagger`.
+/// via the hermitian conjugate system
+/// `sum_q M[p][q]^dagger X[q]^dagger = Q[p]^dagger`.
 pub(crate) fn solve_block_left(
     x: &mut [DenseMat],
     m: &[Vec<DenseMat>],
@@ -408,6 +406,8 @@ mod tests {
         x
     }
 
+    /// A 3 x 3 system with one and with two right-hand sides reproduces the
+    /// stored reference solution.
     #[test]
     fn solve_matches_nessi_reference() {
         let mut a = DenseMat::zeros(3);
@@ -425,7 +425,7 @@ mod tests {
         for (idx, (re, im)) in av.iter().enumerate() {
             a.set(idx / 3, idx % 3, Complex::new(*re, *im));
         }
-        // complex_sq_solve
+        // one right-hand side
         let b = DenseMat::from_vec(
             3,
             1,
@@ -447,7 +447,7 @@ mod tests {
             dn += (x[0].get(i, 0) - *xe).abs_sqr();
         }
         assert!(dn.sqrt() < 1e-12, "dn = {dn}");
-        // complex_sq_solve_many: two right-hand sides
+        // two right-hand sides
         let b2 = DenseMat::from_vec(
             3,
             2,
@@ -478,6 +478,8 @@ mod tests {
         assert!(dn.sqrt() < 1e-12, "dn = {dn}");
     }
 
+    /// Right and left action systems of up to five blocks are solved for block
+    /// dimensions 1 to 3; the two actions differ for non-commuting blocks.
     #[test]
     fn block_systems_d_1_to_3() {
         for d in 1..=3usize {
@@ -499,6 +501,8 @@ mod tests {
         }
     }
 
+    /// The solution overwrites caller-owned blocks; several right-hand-side
+    /// columns are solved at once.
     #[test]
     fn caller_owned_solution_blocks() {
         // d = 1 follows the same code path as the matrix case
@@ -560,6 +564,7 @@ mod tests {
         solve_block_right(&mut x, &m, &q[..1], &mut ws);
     }
 
+    /// A right-hand-side block of the wrong shape is rejected.
     #[test]
     #[should_panic(expected = "wrong size of Q[1]")]
     fn rejects_wrong_rhs_block_size() {
@@ -568,6 +573,7 @@ mod tests {
         let _ = solve_right(&m, &bad_q);
     }
 
+    /// A matrix block of the wrong shape is rejected by the right action solve.
     #[test]
     #[should_panic(expected = "M[0][1] must be 2 x 2")]
     fn rejects_wrong_matrix_block_size() {
@@ -576,6 +582,7 @@ mod tests {
         let _ = solve_right(&m, &q);
     }
 
+    /// A matrix block of the wrong shape is rejected by the left action solve.
     #[test]
     #[should_panic(expected = "M[0][1] must be 2 x 2")]
     fn rejects_wrong_matrix_block_size_left() {
@@ -584,6 +591,7 @@ mod tests {
         let _ = solve_left(&m, &q);
     }
 
+    /// A singular block system is rejected by the right action solve.
     #[test]
     #[should_panic(expected = "singular matrix")]
     fn rejects_singular_blocks() {
@@ -592,6 +600,7 @@ mod tests {
         let _ = solve_right(&ones, &q);
     }
 
+    /// A singular block system is rejected by the left action solve.
     #[test]
     #[should_panic(expected = "singular matrix")]
     fn rejects_singular_blocks_left() {
@@ -600,6 +609,7 @@ mod tests {
         let _ = solve_left(&ones, &q);
     }
 
+    /// A non-finite matrix block is rejected.
     #[test]
     #[should_panic(expected = "matrix is not finite")]
     fn rejects_non_finite_matrix() {
@@ -608,6 +618,7 @@ mod tests {
         let _ = solve_right(&m, &q);
     }
 
+    /// A non-finite right-hand side is rejected.
     #[test]
     #[should_panic(expected = "right-hand side is not finite")]
     fn rejects_non_finite_rhs() {
