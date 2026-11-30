@@ -1,12 +1,15 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/vie2/full.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : Volterra integral equation of the second kind: the drivers
 //           (the full contour and the single time step)
 //
-// The VIE2 reads `[1 + F] * G = Q` with the hermitian conjugate
-// partner `Fcc` of the kernel. The (unrepresentable) alias checks are
-// omitted; Rust ownership makes them impossible.
 
+//!
+//! The VIE2 reads `[1 + F] * G = Q` with the hermitian conjugate
+//! partner `Fcc` of the kernel. The (unrepresentable) alias checks are
+//! omitted; Rust ownership makes them impossible.
 //!
 //! *Remarks* : *Volterra Integral Equation*
 //!
@@ -26,22 +29,24 @@
 //!
 //! 1. Matsubara component, `vie2_mat`.
 //!
-//! 2. Start-up of the real time components at the first 𝑘 + 1 time steps,
+//! 2. Start-up of the real time components at the first `k + 1` time steps,
 //!    `vie2_start`.
 //!
 //! 3. Time stepping of the real time components, `vie2_timestep`.
 //!
 //! **Matsubara component**: Two methods are supported.
 //!
-//! * `MatsubaraMethod::Fixpoint` -> Start from the frequency-domain solution (`pcf = 5`),
-//!   then apply the preconditioned residual corrections ``R = F*G + G - Q``,
-//!   ``G \to G - P^{-1}R`` for `nfixpoint` (default 6) times.
+//! * `MatsubaraMethod::Fixpoint`: start from the frequency-domain solution
+//!   (`pcf = 5`), then apply the preconditioned residual corrections
+//!   ``R = F*G + G - Q``, ``G \to G - P^{-1}R`` for `nfixpoint` (default 6)
+//!   times.
 //!
-//! * `MatsubaraMethod::Cg` -> Start from the frequency-domain solution (`pcf = 3`), then
-//!   apply the Fletcher-Reeves conjugate gradient method to the hermitian
-//!   operator ``A(X) = X + [F*X + X*F^{cc}]/2``. The inner product is
-//!   ``\langle X,Y \rangle = \sum_r w_r \sum_{ab} \mathrm{Re}[(X^{\dagger}_r Y_r)_{ab}]``,
-//!   where ``w_r`` are the Gregory end weights.
+//! * `MatsubaraMethod::Cg`: start from the frequency-domain solution
+//!   (`pcf = 3`), then apply the Fletcher-Reeves conjugate gradient method
+//!   to the hermitian operator ``A(X) = X + [F*X + X*F^{cc}]/2``. The inner
+//!   product is ``\langle X,Y \rangle = \sum_r w_r \sum_{ab}``
+//!   ``\mathrm{Re}[(X^{\dagger}_r Y_r)_{ab}]``, where ``w_r`` are the Gregory
+//!   end weights.
 //!
 //! The method `MatsubaraMethod::Fourier` solves the equation in the frequency
 //! domain with `pcf = 20` oversampling copies, `Fcc` is not used.
@@ -51,8 +56,9 @@
 //! ``I_{jnl}`` be the polynomial integration weights, ``\Omega_{nl}`` the
 //! Gregory weights, and ``\omega_l`` the Gregory end weights.
 //!
-//! * Retarded component: In the start-up procedure, for each `j = 0, ⋯,
-//!     k - 1`, the unknowns ``G^{R}(n,j)`` (`n = j + 1, ⋯, k`) satisfy
+//! **Retarded component**: In the start-up procedure, for each
+//!   `j = 0, ⋯, k - 1`, the unknowns ``G^{R}(n,j)`` with `n = j + 1, ⋯, k`
+//!   satisfy
 //!
 //! ```math
 //! \begin{equation}
@@ -64,7 +70,7 @@
 //! ``G^{R} + G^{R} * F^{cc,R} = Q^{R}`` is solved by marching backward
 //! in ``t'``. Hence the kernel of the retarded component is ``F^{cc}``.
 //!
-//! * Left-mixing component: For each ``\tau``,
+//! **Left-mixing component**: For each ``\tau``,
 //!
 //! ```math
 //! \begin{equation}
@@ -73,7 +79,7 @@
 //! \end{equation}
 //! ```
 //!
-//! **Lesser component.** The source term is
+//! **Lesser component**: The source term is
 //! ``-[F^{\rceil} \star G^{\lceil} + F^{<} * G^{A}](j,n)``, while the term
 //! ``F^{R} * G^{<}`` belongs to the linear system, which is solved by
 //! marching forward in `j`.
@@ -97,6 +103,11 @@ use crate::vie2::{vie2_mat, vie2_start};
 
 /// Solve the VIE2 `[1 + F] * G = Q` for all the components of `g`:
 /// Matsubara, start-up, and then all the remaining real time steps.
+///
+/// `f` is the kernel `F`, `fcc` the hermitian conjugate partner of `f`, `q` the
+/// source term `Q`, `integ` the integrator (its order `k` is the solver order),
+/// `beta` the inverse temperature, `h` the real time step and `method` the
+/// Matsubara solver.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2(
     g: &mut ContourGreen,
@@ -125,6 +136,11 @@ pub fn vie2(
 ///   steps `0, .., tstp` are (re)calculated
 /// * `tstp >= k + 1` -> the time stepping; the previous time steps must
 ///   be known
+///
+/// `g` is the Green's function solved for, `f` the kernel `F`, `fcc` the
+/// hermitian conjugate partner of `f`, `q` the source term `Q`, `integ` the
+/// integrator (its order `k` is the solver order), `beta` the inverse
+/// temperature, `h` the real time step and `method` the Matsubara solver.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_timestep(
     tstp: i64,
@@ -160,9 +176,13 @@ pub fn vie2_timestep(
 }
 
 /// Workspace-reusing VIE2 time stepping (the `tstp > k` branch of
-/// [`vie2_timestep`]): pass one [`Vie2Workspace`] built before the
+/// `vie2_timestep`): pass one `Vie2Workspace` built before the
 /// time-step loop. Reuse is valid while the kernel `f`/`fcc` pair is
 /// unchanged (the lesser-path convolution cache assumes it).
+///
+/// `g` is the Green's function solved for, `q` the source term `Q`, `integ` the
+/// integrator (its order `k` is the solver order), `beta` the inverse
+/// temperature, `h` the real time step and `ws` the workspace.
 #[allow(clippy::too_many_arguments)]
 pub fn vie2_timestep_ws(
     tstp: i64,
@@ -202,13 +222,11 @@ mod tests {
 
     /// `f64::max` that lets a NaN operand win (an error made of NaN fails).
     fn nan_max(a: f64, b: f64) -> f64 {
-        if b.is_nan() || b > a {
-            b
-        } else {
-            a
-        }
+        if b.is_nan() || b > a { b } else { a }
     }
 
+    /// A contour with 2 x 2 blocks, a constant Hamiltonian as a time function
+    /// and as a matrix, and a self-energy.
     fn setup(nt: usize, ntau: usize) -> (Contour, TimeFunction, DenseMat, ContourGreen) {
         let (beta, hstep, _mu) = (4.0f64, 0.05, 0.0);
         let c = Contour::new(nt as i64, ntau as i64, 2, 2, hstep * nt as f64, beta);
@@ -453,6 +471,8 @@ mod tests {
         assert!(e < 5e-6, "dyson vs vie2 differ by {e}");
     }
 
+    /// The workspace-reusing time step equals the one with a fresh workspace on
+    /// every call.
     #[test]
     fn vie2_timestep_ws_matches_fresh_workspace() {
         // one shared workspace across the loop == fresh convenience
