@@ -1,6 +1,9 @@
-// Project : KadanoffBaym
+//
+// Project : SuDi (苏堤)
 // File    : src/algebra/properties.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : compatibility, equality, and distance measures
+//
 
 //!
 //! *Remarks* : *Distance Between Contour-Ordered Green's Functions*
@@ -32,9 +35,9 @@
 //! ``\sum_m \| A^{M}(\tau_m) - B^{M}(\tau_m) \|`` at the Matsubara axis.
 //! Note that it is not normalized.
 //!
-//! Two metrics are implemented: the formulas above (`frobenius_distance`, applied per
-//! row and per Matsubara block), and the legacy component-pair distance
-//! `sum_k |sum_elements (a_k - b_k)|`.
+//! Two metrics are implemented: the formulas above (`frobenius_distance`,
+//! applied per row and per Matsubara block), and the component metric
+//! `sum_k |sum_elements (a_k - b_k)|` over the blocks.
 //!
 
 use crate::complex::Complex;
@@ -55,6 +58,8 @@ impl ContourGreen {
     }
 
     /// Exact element-wise equality of all components.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &ContourGreen) -> bool {
         self.is_compatible(other)
             && self.mat.equal(&other.mat)
@@ -64,6 +69,8 @@ impl ContourGreen {
     }
 
     /// Frobenius distance of the retarded row at `tstp`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance_ret(&self, other: &ContourGreen, tstp: i64) -> f64 {
         self.check_pair(other, tstp);
         if tstp == MATSUBARA {
@@ -82,6 +89,8 @@ impl ContourGreen {
 
     /// Frobenius distance of the left-mixing row at `tstp`; zero for
     /// `MATSUBARA`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance_lmix(&self, other: &ContourGreen, tstp: i64) -> f64 {
         self.check_pair(other, tstp);
         if tstp == MATSUBARA {
@@ -98,6 +107,8 @@ impl ContourGreen {
     }
 
     /// Frobenius distance of the lesser row at `tstp`; zero for `MATSUBARA`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance_less(&self, other: &ContourGreen, tstp: i64) -> f64 {
         self.check_pair(other, tstp);
         if tstp == MATSUBARA {
@@ -115,6 +126,8 @@ impl ContourGreen {
     }
 
     /// Frobenius distance of the Matsubara component.
+    ///
+    /// `other` is the object compared with.
     pub fn distance_mat(&self, other: &ContourGreen) -> f64 {
         assert!(self.is_compatible(other), "distance: incompatible greens");
         let b = self.size1 * self.size2;
@@ -130,6 +143,8 @@ impl ContourGreen {
 
     /// Total distance at `tstp`: Matsubara for `MATSUBARA`, otherwise
     /// ret + lmix + less rows.
+    ///
+    /// `other` is the object compared with.
     pub fn distance_at(&self, other: &ContourGreen, tstp: i64) -> f64 {
         if tstp == MATSUBARA {
             self.check_pair(other, tstp);
@@ -163,6 +178,8 @@ impl GreenTimeStep {
     }
 
     /// Exact element-wise equality of all components.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &GreenTimeStep) -> bool {
         self.is_compatible(other)
             && self.mat.equal(&other.mat)
@@ -179,11 +196,15 @@ impl TimeFunction {
     }
 
     /// Exact element-wise equality.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &TimeFunction) -> bool {
         self.is_compatible(other) && self.raw() == other.raw()
     }
 
-    /// Legacy distance (per-block abs of the element-sum difference).
+    /// Component distance: `sum_k |sum_elements (a_k - b_k)|` over the blocks.
+    ///
+    /// `other` is the object compared with.
     pub fn distance(&self, other: &TimeFunction) -> f64 {
         assert!(
             self.is_compatible(other),
@@ -202,11 +223,15 @@ impl MatComp {
     }
 
     /// Exact element-wise equality.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &MatComp) -> bool {
         self.is_compatible(other) && self.raw() == other.raw()
     }
 
-    /// Legacy distance `sum_k |sum_elements (a_k - b_k)|`.
+    /// Component distance `sum_k |sum_elements (a_k - b_k)|`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance(&self, other: &MatComp) -> f64 {
         assert!(self.is_compatible(other), "distance: incompatible shapes");
         block_sum_distance(self.raw(), other.raw(), self.size1 * self.size2)
@@ -222,11 +247,15 @@ impl RetComp {
     }
 
     /// Exact element-wise equality.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &RetComp) -> bool {
         self.is_compatible(other) && self.raw() == other.raw()
     }
 
-    /// Legacy distance `sum_k |sum_elements (a_k - b_k)|`.
+    /// Component distance `sum_k |sum_elements (a_k - b_k)|`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance(&self, other: &RetComp) -> f64 {
         assert!(self.is_compatible(other), "distance: incompatible shapes");
         block_sum_distance(self.raw(), other.raw(), self.size1 * self.size2)
@@ -246,11 +275,15 @@ impl LmixComp {
     }
 
     /// Exact element-wise equality.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &LmixComp) -> bool {
         self.is_compatible(other) && self.raw() == other.raw()
     }
 
-    /// Legacy distance `sum_k |sum_elements (a_k - b_k)|`.
+    /// Component distance `sum_k |sum_elements (a_k - b_k)|`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance(&self, other: &LmixComp) -> f64 {
         assert!(self.is_compatible(other), "distance: incompatible shapes");
         block_sum_distance(self.raw(), other.raw(), self.size1 * self.size2)
@@ -266,11 +299,15 @@ impl LessComp {
     }
 
     /// Exact element-wise equality.
+    ///
+    /// `other` is the object compared with.
     pub fn equal(&self, other: &LessComp) -> bool {
         self.is_compatible(other) && self.raw() == other.raw()
     }
 
-    /// Legacy distance `sum_k |sum_elements (a_k - b_k)|`.
+    /// Component distance `sum_k |sum_elements (a_k - b_k)|`.
+    ///
+    /// `other` is the object compared with.
     pub fn distance(&self, other: &LessComp) -> f64 {
         assert!(self.is_compatible(other), "distance: incompatible shapes");
         block_sum_distance(self.raw(), other.raw(), self.size1 * self.size2)
@@ -278,6 +315,8 @@ impl LessComp {
 }
 
 /// Frobenius norm of the block difference.
+///
+/// `a` is the first slice and `b` the second slice.
 #[inline]
 pub fn frobenius_distance(a: &[Complex], b: &[Complex]) -> f64 {
     debug_assert_eq!(a.len(), b.len());
@@ -288,8 +327,8 @@ pub fn frobenius_distance(a: &[Complex], b: &[Complex]) -> f64 {
     s.sqrt()
 }
 
-/// Legacy component metric: `sum_k |sum_elements (a_k - b_k)|`,
-/// where `block` is the number of elements per orbital block.
+/// Component metric `sum_k |sum_elements (a_k - b_k)|` over the blocks, where
+/// `block` is the number of elements of one orbital block.
 fn block_sum_distance(a: &[Complex], b: &[Complex], block: usize) -> f64 {
     let mut err = 0.0;
     for (a_blk, b_blk) in a.chunks(block).zip(b.chunks(block)) {
@@ -308,11 +347,13 @@ mod tests {
 
     use crate::types::{Contour, Sign};
 
+    /// An empty Green's function with `ntau = 2` and 2 x 2 blocks.
     fn mk(nt: usize) -> ContourGreen {
         let c = Contour::new(nt as i64, 2, 2, 2, 1.0, 1.0);
         ContourGreen::new(&c, Sign::Fermi, Complex::ZERO)
     }
 
+    /// Compatibility and equality of two Green's functions.
     #[test]
     fn compat_and_equal() {
         let a = mk(2);
@@ -327,6 +368,7 @@ mod tests {
         assert!(!a.is_compatible(&c));
     }
 
+    /// The Frobenius distances of single-element differences.
     #[test]
     fn frobenius_row_distances() {
         let a = mk(2);
@@ -348,6 +390,8 @@ mod tests {
         assert!((a.distance_less(&b, 2) - 2.0f64.sqrt()).abs() < 1e-15);
     }
 
+    /// The component distance sums the absolute block-wise element-sum
+    /// differences.
     #[test]
     fn legacy_component_distance() {
         let a = mk(1);
@@ -362,6 +406,7 @@ mod tests {
         assert!((d - (13.0f64.sqrt() + 1.0)).abs() < 1e-15);
     }
 
+    /// Equality and distance of single-time functions.
     #[test]
     fn time_function_distance() {
         let a = TimeFunction::new(1, 1, 1, Complex::ZERO);
@@ -372,6 +417,8 @@ mod tests {
         assert!((a.distance(&b) - 1.0).abs() < 1e-15);
     }
 
+    /// The row distances are sums of Frobenius block norms, also for vanishing
+    /// element sums.
     #[test]
     fn distance_block_norms() {
         let c = Contour::new(5, 4, 2, 2, 0.5, 1.0);
@@ -406,6 +453,7 @@ mod tests {
         assert_eq!(a.distance_ret(&b, MATSUBARA), 0.0);
     }
 
+    /// Compatibility of the components with non-square blocks.
     #[test]
     fn component_compat_and_distance() {
         let m1 = MatComp::new(50, 2, 3, Complex::ZERO);
