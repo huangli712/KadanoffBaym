@@ -1,6 +1,7 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/storage/elemcpy.rs
+// Author  : Li Huang (email: huangli at caep.cn)
 // Purpose : orbital sub-block copies driven by zones or index maps
 //
 
@@ -9,6 +10,9 @@ use crate::types::{ContourGreen, LessComp, LmixComp, MatComp, RetComp};
 
 use crate::storage::copyzone::CopyZone;
 
+/// Copy the orbital zone `cz1` of the flat source block `src` (row stride
+/// `src_cols`) into the zone `cz2` of the block `dst` (row stride `dst_cols`);
+/// the zones must have the same shape.
 #[inline]
 fn copy_zone_pair(
     cz1: CopyZone,
@@ -30,8 +34,8 @@ fn copy_zone_pair(
     }
 }
 
-/// Copy the orbital sub-blocks selected by the zones between two
-/// components, iterating the stored time points.
+/// Copy the orbital sub-blocks selected by the zones between two Matsubara
+/// components, for every imaginary time point.
 fn elemcpy_mat(cz1: CopyZone, src: &MatComp, cz2: CopyZone, dst: &mut MatComp) {
     assert!(cz1.is_valid() && cz2.is_valid(), "invalid copy zone");
     assert!(CopyZone::compatible(cz1, cz2), "incompatible copy zones");
@@ -51,8 +55,8 @@ fn elemcpy_mat(cz1: CopyZone, src: &MatComp, cz2: CopyZone, dst: &mut MatComp) {
     }
 }
 
-/// Copy the orbital sub-blocks selected by the zones between two
-/// components, iterating the stored time points.
+/// Copy the orbital sub-blocks selected by the zones between two left-mixing
+/// components, for every stored block.
 fn elemcpy_lmix(cz1: CopyZone, src: &LmixComp, cz2: CopyZone, dst: &mut LmixComp) {
     assert!(cz1.is_valid() && cz2.is_valid(), "invalid copy zone");
     assert!(CopyZone::compatible(cz1, cz2), "incompatible copy zones");
@@ -72,7 +76,7 @@ fn elemcpy_lmix(cz1: CopyZone, src: &LmixComp, cz2: CopyZone, dst: &mut LmixComp
     }
 }
 
-/// ret-component copy restricted to the row `tstp` (columns `0..=tstp`).
+/// Copy the orbital sub-blocks of the retarded row `tstp`, columns `0..=tstp`.
 fn elemcpy_ret_at(tstp: i64, cz1: CopyZone, src: &RetComp, cz2: CopyZone, dst: &mut RetComp) {
     assert!(cz1.is_valid() && cz2.is_valid() && CopyZone::compatible(cz1, cz2));
     assert!(
@@ -93,7 +97,7 @@ fn elemcpy_ret_at(tstp: i64, cz1: CopyZone, src: &RetComp, cz2: CopyZone, dst: &
     }
 }
 
-/// less-component copy restricted to the row `tstp` (columns `0..=tstp`).
+/// Copy the orbital sub-blocks of the lesser column `tstp`, rows `0..=tstp`.
 fn elemcpy_less_at(tstp: i64, cz1: CopyZone, src: &LessComp, cz2: CopyZone, dst: &mut LessComp) {
     assert!(cz1.is_valid() && cz2.is_valid() && CopyZone::compatible(cz1, cz2));
     assert!(
@@ -126,9 +130,9 @@ fn elemcpy_green(cz1: CopyZone, src: &ContourGreen, cz2: CopyZone, dst: &mut Con
     }
 }
 
-/// Copy orbital zones at one time step;
-/// `tstp = MATSUBARA` copies the Matsubara component only, otherwise the
-/// ret/lmix/less rows of `tstp`.
+/// Copy orbital zones at the time step `tstp`: the retarded row and the lesser
+/// column of `tstp` and the whole left-mixing component. `tstp = MATSUBARA`
+/// copies the Matsubara component only.
 #[cfg(test)]
 pub(super) fn elemcpy_green_at(
     tstp: i64,
@@ -171,7 +175,8 @@ pub(super) fn elemcpy_green_map(
     }
 }
 
-/// Copy by orbital index maps at one time step (`MATSUBARA` = Matsubara).
+/// Copy by orbital index maps at the time step `tstp`, as for the whole object.
+/// `tstp = MATSUBARA` copies the Matsubara component only.
 #[cfg(test)]
 pub(super) fn elemcpy_green_map_at(
     tstp: i64,
@@ -204,29 +209,27 @@ mod tests {
     use crate::types::MATSUBARA;
 
     use crate::equilibrium::from_ham;
+    use crate::math::rand_unit;
 
+    /// Deterministic splitmix64 stream of complex values in `[-1, 1)`.
     struct Rng(u64);
 
     impl Rng {
+        /// The next complex value with independent real and imaginary parts.
         fn c64(&mut self) -> Complex {
-            self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = self.0;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^= z >> 31;
-            let unit = |v: u64| (v >> 11) as f64 / (1u64 << 53) as f64;
-            let re = unit(z) * 2.0 - 1.0;
-            // a second mixing step gives an independent imaginary part
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            let im = unit(z) * 2.0 - 1.0;
-            Complex::new(re, im)
+            Complex::new(
+                rand_unit(&mut self.0) * 2.0 - 1.0,
+                rand_unit(&mut self.0) * 2.0 - 1.0,
+            )
         }
 
+        /// A block of `nel` random complex values.
         fn block(&mut self, nel: usize) -> Vec<Complex> {
             (0..nel).map(|_| self.c64()).collect()
         }
     }
 
+    /// A deterministically filled 2 x 2 source object and an empty target.
     fn two_greens() -> (ContourGreen, ContourGreen) {
         let c = Contour::new(2, 2, 2, 2, 1.0, 1.0);
         let mut src = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -255,6 +258,8 @@ mod tests {
         (src, dst)
     }
 
+    /// A single-orbital zone is copied in every component; a zone covering the
+    /// whole block copies everything.
     #[test]
     fn zone_copy_between_greens() {
         let (src, mut dst) = two_greens();
@@ -274,6 +279,9 @@ mod tests {
         assert!(dst.equal(&src));
     }
 
+    /// The copy at one time step touches the retarded row, the lesser column
+    /// and the whole left-mixing component; the Matsubara step copies the
+    /// Matsubara component only.
     #[test]
     fn zone_copy_at_timestep() {
         let (src, mut dst) = two_greens();
@@ -296,6 +304,8 @@ mod tests {
         assert_eq!(dst2.get_ret(1, 1, 0, 0), Complex::ZERO);
     }
 
+    /// Index-map copies between objects of different orbital size, over all
+    /// components, at one time step and at the Matsubara step.
     #[test]
     fn elemcpy_with_index_maps() {
         // 3x3 source, 2x2 destination
@@ -318,7 +328,7 @@ mod tests {
             }
         }
         let sentinel = Complex::new(7.0, -7.0);
-        // non-rectangular map (1-based -> 0-based)
+        // a non-rectangular map of 0-based orbital indices
         let r1 = [2i64, 0, 1];
         let c1 = [0i64, 2, 1];
         let r2 = [0i64, 1, 1];
@@ -380,10 +390,11 @@ mod tests {
                 assert_eq!(d, s, "lmix ({m}) pair {k}");
             }
         }
-        assert!(dst
-            .ret_raw_block(tstp - 1, 0)
-            .iter()
-            .all(|z| *z == sentinel));
+        assert!(
+            dst.ret_raw_block(tstp - 1, 0)
+                .iter()
+                .all(|z| *z == sentinel)
+        );
         assert!(dst.mat_raw_block(0).iter().all(|z| *z == sentinel));
         // Matsubara version
         elemcpy_green_map_at(MATSUBARA, &r1, &c1, &src, &r2, &c2, &mut dst);
@@ -394,6 +405,7 @@ mod tests {
         }
     }
 
+    /// Index maps of different lengths are rejected.
     #[test]
     #[should_panic(expected = "index map length mismatch")]
     fn rejects_map_length_mismatch() {
