@@ -1,16 +1,17 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/storage/timestep.rs
-// Purpose : single-timestep extraction family (green/pseudo)
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : extraction of a single time step of a contour object, and its
+//           write-back
 //
 
 use crate::complex::Complex;
 use crate::types::{Contour, ContourGreen, GreenTimeStep};
 
-/// Extract an owned single-timestep object from a `ContourGreen`:
-/// the mat component is shared by reference
-/// semantics (copied), ret/less hold the rows `0..=tstp`, lmix the row
-/// `tstp`.
+/// Extract an owned single-time-step object from `g` at the time step `tstp`:
+/// the Matsubara component is copied, the retarded and lesser components hold
+/// the triangles up to `tstp`, and the left-mixing component the row `tstp`.
 pub fn timestep_at(g: &ContourGreen, tstp: i64) -> GreenTimeStep {
     assert!(
         (0..=g.nt as i64).contains(&tstp),
@@ -47,9 +48,9 @@ pub fn timestep_at(g: &ContourGreen, tstp: i64) -> GreenTimeStep {
     f
 }
 
-/// Write a single-timestep object back into a `ContourGreen`
-/// : mat, the ret/less triangle prefixes,
-/// and the lmix row of `f` land at `f.tstp` of `g`.
+/// Write the time-step object `f` back into `g`: the Matsubara component, the
+/// retarded and lesser triangles up to `f.tstp`, and the left-mixing row
+/// `f.tstp` are overwritten. `f` and `g` must share `ntau` and the block shape.
 pub fn set_timestep_at(g: &mut ContourGreen, f: &GreenTimeStep) {
     let tstp = f.tstp as i64;
     assert!(

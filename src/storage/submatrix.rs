@@ -1,16 +1,18 @@
 //
-// Project : KadanoffBaym
+// Project : SuDi (苏堤)
 // File    : src/storage/submatrix.rs
-// Purpose : orbital row/column selection into a new green, and back
+// Author  : Li Huang (email: huangli at caep.cn)
+// Purpose : selection of orbital rows and columns of a contour object into a
+//           new one, and its write-back
 //
 
 use crate::complex::Complex;
 use crate::types::{Contour, ContourGreen};
 
-use super::elemcpy::elemcpy_green_map;
+use crate::storage::elemcpy::elemcpy_green_map;
 
-/// Build a new `ContourGreen` containing the selected orbital rows and
-/// columns of `G` : `out[k, l] = G[rows[k], cols[l]]`.
+/// Build a new contour object with the selected orbital rows and columns of
+/// `g`: in every component `out[k, l] = g[rows[k], cols[l]]`.
 pub fn submatrix(g: &ContourGreen, rows: &[i64], cols: &[i64]) -> ContourGreen {
     // The green container keeps no contour metadata (tmax/beta); only the
     // grid sizes are read back by `ContourGreen::new`, so placeholders do.
@@ -43,7 +45,9 @@ pub fn submatrix(g: &ContourGreen, rows: &[i64], cols: &[i64]) -> ContourGreen {
     out
 }
 
-/// Write the selected orbital rows and columns of `X` into `G`.
+/// Write the orbital rows `rows` and the columns `cols` of `x` into `g`: in
+/// every component `g[rows[k], cols[l]] = x[k, l]`. `x` must have `rows.len()`
+/// rows and `cols.len()` columns.
 pub fn set_submatrix(g: &mut ContourGreen, rows: &[i64], cols: &[i64], x: &ContourGreen) {
     assert_eq!(x.size1, rows.len(), "row count mismatch");
     assert_eq!(x.size2, cols.len(), "col count mismatch");
@@ -73,6 +77,7 @@ mod tests {
 
     use crate::types::Sign;
 
+    /// A deterministically filled 2 x 2 source object and an empty target.
     fn two_greens() -> (ContourGreen, ContourGreen) {
         let c = Contour::new(2, 2, 2, 2, 1.0, 1.0);
         let mut src = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
@@ -101,6 +106,8 @@ mod tests {
         (src, dst)
     }
 
+    /// A 1 x 2 selection is extracted and written back with reversed columns;
+    /// the other orbital keeps its values.
     #[test]
     fn submatrix_selection() {
         let (mut src, _) = two_greens();
