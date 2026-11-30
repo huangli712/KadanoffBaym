@@ -160,7 +160,7 @@ mod tests {
     use crate::types::MATSUBARA;
 
     use crate::io::green::green_to_string;
-    use crate::math::rng::rand_c64_scaled;
+    use crate::math::rand_c64_scaled;
 
     /// Removes the file when it goes out of scope, failed assertions
     /// included.
