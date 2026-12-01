@@ -746,7 +746,15 @@ fn conv_lmix_rmix_kernel_d1(
 /// Start-up convention: `diagcc = true` iff `tstp <= 2k + 2` (0-based
 /// `tstp`). In `incr_convolution_less` the diagonal block `A^<(t,t)` of the
 /// term `A^< * f * B^A` is taken as `-Acc^<(t,t)^dagger` up to that time
-/// step. The two choices agree if `Acc` is the adjoint partner of `A`.
+/// step. The two choices agree iff `A^<(t,t) = -Acc^<(t,t)^dagger`; for
+/// `Acc = A` this means that `A^<(t,t)` is anti-hermitian, which a
+/// self-consistently propagated `A` satisfies only up to its truncation
+/// error. Up to that time step the result therefore differs in row `m`
+/// from the sum of the three partial kernels, which the full convolution
+/// and the standard Dyson/VIE2 solvers use, by
+/// `alpha h w(tstp,m) (-Acc^<(m,m)^dagger - A^<(m,m)) f(m)
+/// Bcc^R(tstp,m)^dagger` (`w`: the weights of `integ`). The rule is
+/// inherited from NESSi's `incr_convolution_les`.
 pub(crate) fn incr_less_diagcc(n: i64, integ: &Integrator) -> bool {
     n <= 2 * integ.k + 2
 }
@@ -755,7 +763,8 @@ pub(crate) fn incr_less_diagcc(n: i64, integ: &Integrator) -> bool {
 
 /// Increment `C^<(t', t)` (`t' <= t = tstp`) by
 /// `alpha * [A * f * B]^<`, the sum of the three partial lesser
-/// convolutions.
+/// convolutions, except for the start-up substitution of the diagonal
+/// block `A^<(t,t)` up to `tstp <= 2k + 2` (see `incr_less_diagcc`).
 ///
 /// `c` is the target `C`, `a` the first operand `A`, `acc` the hermitian
 /// conjugate partner of `a`, `b` the second operand `B`, `bcc` the hermitian

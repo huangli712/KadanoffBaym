@@ -23,7 +23,10 @@
 //! is `None`, then `f = 1`.
 //!
 //! The real-time components are calculated by the same kernels as those of the
-//! single time-step driver of the full convolution.
+//! single time-step driver of the full convolution, with one exception: up to
+//! `tstp <= 2k + 2` the lesser component replaces the diagonal block
+//! `A^<(t,t)` by `-Acc^<(t,t)^dagger` (see `incr_less_diagcc`), which the
+//! full convolution does not.
 //!
 
 use crate::complex::Complex;
