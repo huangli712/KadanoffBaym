@@ -33,7 +33,7 @@ under `data/`.
 
 ```
 cargo build --release --examples   # library + all examples
-cargo test                         # quick suite (557 tests)
+cargo test                         # quick suite (559 tests)
 KB_TEST_PROFILE=release cargo test --release   # release suite (order gates)
 ```
 
@@ -45,8 +45,10 @@ cargo build --release --examples
                                             # compares with data/tutor
 ```
 
-The library test suite also compares pointwise with `data/test`
-(reference `ref 1` files) across the whole suite.
+The integration tests also compare pointwise with the remaining
+`data/test` files (reference `ref 1` files of the Fourier,
+steady-state, moving-window and pseudo-particle solvers); the
+convolution kernels are checked against closed forms.
 
 ## Benchmarks
 
