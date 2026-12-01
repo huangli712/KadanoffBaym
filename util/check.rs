@@ -4,14 +4,14 @@
 //           validator per data kind
 //
 
-use super::error::RefError;
-use super::read::{RefData, RefRow};
+use crate::util::error::RefError;
+use crate::util::read::{RefData, RefRow};
 
-use super::schema::{
+use crate::util::schema::{
     REF_REFERENCE_CASES, REF_REFERENCE_KINDS, REF_SELECTED_GREEN_KEYS, REF_TOOL_KINDS,
 };
 
-use super::schema::{observable_class, series_class};
+use crate::util::schema::{observable_class, series_class};
 
 /// Dispatch one parsed row to the validator of its data kind; the
 /// reference kinds and the tool kinds share one validator each.

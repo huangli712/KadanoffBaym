@@ -11,17 +11,17 @@ use std::fs::read_to_string;
 
 use kadanoffbaym::complex::Complex;
 
-use super::error::RefError;
+use crate::util::error::RefError;
 
-use super::schema::{
+use crate::util::schema::{
     REF_CG_SCALARS, REF_COLUMNS, REF_KINDS, REF_MOVING_GENERATORS, REF_MOVING_META,
     REF_OBSERVABLE_META, REF_PSEUDO_META, REF_REFERENCE_CASES, REF_REFERENCE_KINDS,
     REF_SELECTED_GREEN_KEYS, REF_SERIES_CASE_SETS, REF_SERIES_META, REF_SINGLE_CASE_GENERATORS,
     REF_TOOL_GENERATORS, REF_TOOL_KINDS, REF_VERSION,
 };
 
-use super::check::check_row;
-use super::schema::{approximations, known_component, series_class, series_generator};
+use crate::util::check::check_row;
+use crate::util::schema::{approximations, known_component, series_class, series_generator};
 
 // ------------------------------------------------------------------
 // the row and file types

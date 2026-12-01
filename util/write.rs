@@ -7,9 +7,9 @@ use std::fs::File;
 use std::io::Result as IoResult;
 use std::io::Write;
 
-use super::read::RefRow;
+use crate::util::read::RefRow;
 
-use super::schema::REF_COLUMNS;
+use crate::util::schema::REF_COLUMNS;
 
 use kadanoffbaym::io::fmt_e17;
 
