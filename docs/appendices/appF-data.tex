@@ -20,22 +20,22 @@
         \toprule
         位置 & 文件数 & 主题 & 内容 \\
         \midrule
-        顶层 & 23 & 卷积、傅里叶与稳态 &
-            全轮廓卷积、傅里叶 Matsubara VIE2、稳态与移动窗求解器 \\
-        \code{pseudo/} & 12 & 赝粒子 & 赝粒子 Dyson 与 VIE2 \\
+        顶层 & 3 & 傅里叶、稳态与移动窗求解器 &
+            傅里叶 Matsubara VIE2、稳态与移动窗求解器 \\
+        \code{pseudo/} & 11 & 赝粒子 & 赝粒子 Dyson 与 VIE2 \\
         \midrule
-        合计 & 35 & & \\
+        合计 & 14 & & \\
         \bottomrule
     \end{tabularx}
 \end{table}
 
 每个文件以 \code{ref 1} 开头，随后是元数据行与列头。
-常见的 \code{data_kind} 包括 \texttt{herm\_matrix}、\texttt{series}、
-\texttt{fourier}、\texttt{steady} 与 \texttt{pseudo}。
+现存文件的 \code{data_kind} 为 \texttt{series}、\texttt{fourier}、
+\texttt{steady} 与 \texttt{pseudo}。
 
-权重表、线性响应卷积、FFT 与修正傅里叶积分、Matsubara 变换、
-移动窗代数与赝粒子卷积的对照已改为闭式解或精确离散性质的测试，
-不再保留参考数据。
+权重表、全轮廓卷积（含线性响应卷积）与 FFT、修正傅里叶积分、
+Matsubara 变换、移动窗代数和赝粒子卷积的对照已改为闭式解或
+精确离散性质的测试，不再保留参考数据。
 
 \section{算例回归数据}
 \label{sec:data-tutor}
@@ -85,5 +85,6 @@
 测试套件不读取的生成器（\code{utilities}、\code{differentiation}、
 \code{convolution\_utilities}、\code{dyson\_ref}、\code{equilibrium\_ref}、
 \code{vie2}、\code{bubble}、\code{observables}）仍可构建，但
-\code{generate.sh} 不再运行它们。\code{weights}、\code{response} 与
-\code{moving\_ref} 的对照已由闭式解测试取代，同样不再运行。
+\code{generate.sh} 不再运行它们。\code{weights}、\code{response}、
+\code{convolution} 与 \code{moving\_ref} 的对照已由闭式解测试取代，
+同样不再运行。

@@ -237,16 +237,21 @@ Rust 格式化宏的写法（\code{e-2}、\code{e0}），用于库自身的文�
 它的头部以 \texttt{\# ref 1} 开始，随后是若干元数据行：
 \begin{lstlisting}[numbers=none]
 # ref 1
-# data_kind herm_matrix
-# case convolution_type1_size1_k1
-# nt 30
-# ntau 60
-# size1 1
-# size2 1
-# beta 4.00000000000000000e+00
-# h 5.00000000000000028e-02
-# solve_order 1
+# data_kind pseudo
+# generator pseudo_reference
+# case_set pseudodyson_size2_k3_fermi_matrix_atomic
+# case pseudodyson_size2_k3_fermi_matrix_atomic
 # sig -1
+# nt 10
+# ntau 30
+# size1 2
+# size2 2
+# k 3
+# beta 2.00000000000000000e+00
+# h 2.00000000000000004e-02
+# lambda0 5.00000000000000000e-01
+# hpath matrix
+# sigma zero
 \end{lstlisting}
 数据行列头固定为
 \begin{lstlisting}[numbers=none]
