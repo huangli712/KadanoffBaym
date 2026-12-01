@@ -1,12 +1,11 @@
 // Project : KadanoffBaym
 // File    : tests/convolution/nonsquare.rs
-// Purpose : regression tests of the non-square convolution: the
-//           reference inputs padded with zero rows / columns reproduce
-//           the reference data, and every public entry point agrees
-//           with the top-left block of the embedded square problem
+// Purpose : regression tests of the non-square convolution: the inputs
+//           of the square convolution padded with zero rows / columns
+//           reproduce it in the top-left block, and every public entry
+//           point agrees with the top-left block of the embedded square
+//           problem
 //
-
-use std::path::Path;
 
 use kadanoffbaym::weights::Integrator;
 
@@ -15,16 +14,13 @@ use kadanoffbaym::convolution::{
     incr_convolution_mat, incr_convolution_step, incr_less_adv_buf, incr_lmix_rmix_buf,
 };
 
-use super::reference::{
-    CONV_BETA, CONV_H, CONV_NT, CONV_NTAU, conv_green, conv_middle_function, reference_green,
-};
+use kadanoffbaym::linalg::{DenseMat, eigh};
 
 use kadanoffbaym::complex::Complex;
 use kadanoffbaym::math::rand_c64_scaled;
 use kadanoffbaym::types::{Contour, ContourGreen, GreenTimeStep, MATSUBARA, Sign, TimeFunction};
 
 use super::tutil::nan_max;
-use super::util::{RefData, read_ref};
 
 // ------------------------------------------------------------------
 // constants
@@ -40,7 +36,189 @@ const NS_BETA: f64 = 2.0;
 const NS_H: f64 = 0.1;
 
 // ------------------------------------------------------------------
-// helpers: the reference inputs padded into non-square objects
+// constants of the closed-form inputs
+// ------------------------------------------------------------------
+
+/// Inverse temperature and time step of the free Green's functions.
+const CONV_BETA: f64 = 4.0;
+
+const CONV_H: f64 = 0.05;
+
+/// Chemical potential subtracted from the Hamiltonian.
+const CONV_MU: f64 = 0.1;
+
+const CONV_NT: i64 = 30;
+
+const CONV_NTAU: i64 = 60;
+
+// ------------------------------------------------------------------
+// helpers: closed-form inputs of the square problem
+// ------------------------------------------------------------------
+
+/// Free fermionic Green's function `g` for `H(t) = H_0 + a(t) I` on the
+/// grid `(CONV_NT, CONV_NTAU, CONV_BETA, CONV_H)` (closed form, nothing
+/// read from a file).
+fn conv_green(which: usize, size: usize) -> (Contour, ContourGreen) {
+    let c = Contour::new(
+        CONV_NT,
+        CONV_NTAU,
+        size as i64,
+        size as i64,
+        CONV_NT as f64 * CONV_H,
+        CONV_BETA,
+    );
+    let mut g = ContourGreen::new(&c, Sign::Fermi, Complex::ZERO);
+    let ham = conv_hamiltonian(which);
+    // epsilon = H0[0:size,0:size] - mu I
+    let mut eps = DenseMat::zeros(size);
+    for i in 0..size {
+        for j in 0..size {
+            eps.set(i, j, ham.get(i, j));
+        }
+        eps.set(i, i, eps.get(i, i) - Complex::new(CONV_MU, 0.0));
+    }
+    let (vals, v) = eigh(&eps);
+    // Matsubara component
+    for q in 0..=CONV_NTAU {
+        let tau = q as f64 * CONV_BETA / CONV_NTAU as f64;
+        let gv: Vec<Complex> = vals
+            .iter()
+            .map(|&l| {
+                -Complex::new((-l * tau).exp(), 0.0)
+                    / Complex::new(1.0 + (-CONV_BETA * l).exp(), 0.0)
+            })
+            .collect();
+        let m = diagonal_transform(&v, &vals, &gv);
+        for i in 0..size {
+            for j in 0..size {
+                g.set_mat(q, i, j, m.get(i, j));
+            }
+        }
+    }
+    // Evolution and density
+    let mut us = Vec::new();
+    for i in 0..=CONV_NT {
+        let t = i as f64 * CONV_H;
+        let gv: Vec<Complex> = vals
+            .iter()
+            .map(|&l| Complex::from_polar(1.0, -l * t))
+            .collect();
+        let mut u = diagonal_transform(&v, &vals, &gv);
+        let ph = Complex::from_polar(1.0, -phase_factor(which, t));
+        for q in 0..(size * size) {
+            u.raw_mut()[q] = u.raw()[q] * ph;
+        }
+        us.push(u);
+    }
+    let rhov: Vec<Complex> = vals
+        .iter()
+        .map(|&l| Complex::new(1.0 / (1.0 + (CONV_BETA * l).exp()), 0.0))
+        .collect();
+    let rho = diagonal_transform(&v, &vals, &rhov);
+    for i in 0..=CONV_NT {
+        for j in 0..=i {
+            let m = us[i as usize].mat_mul(&us[j as usize].adjoint());
+            for a in 0..size {
+                for b in 0..size {
+                    g.set_ret(i, j, a, b, Complex::new(0.0, -1.0) * m.get(a, b));
+                }
+            }
+        }
+        for j in i..=CONV_NT {
+            let m = us[i as usize]
+                .mat_mul(&rho)
+                .mat_mul(&us[j as usize].adjoint());
+            for a in 0..size {
+                for b in 0..size {
+                    g.set_less(i, j, a, b, Complex::new(0.0, 1.0) * m.get(a, b));
+                }
+            }
+        }
+        for q in 0..=CONV_NTAU {
+            let tau = q as f64 * CONV_BETA / CONV_NTAU as f64;
+            let gv: Vec<Complex> = vals
+                .iter()
+                .map(|&l| {
+                    Complex::new((l * tau).exp(), 0.0)
+                        / Complex::new(1.0 + (CONV_BETA * l).exp(), 0.0)
+                })
+                .collect();
+            let m = diagonal_transform(&v, &vals, &gv);
+            let mm = us[i as usize].mat_mul(&m);
+            for a in 0..size {
+                for b in 0..size {
+                    g.set_lmix(i, q, a, b, Complex::new(0.0, 1.0) * mm.get(a, b));
+                }
+            }
+        }
+    }
+    (c, g)
+}
+
+fn conv_hamiltonian(which: usize) -> DenseMat {
+    let mut m = DenseMat::zeros(2);
+    if which == 0 {
+        m.set(0, 0, Complex::new(-0.5, 0.0));
+        m.set(0, 1, Complex::new(0.2, 0.1));
+        m.set(1, 0, Complex::new(0.2, -0.1));
+        m.set(1, 1, Complex::new(0.4, 0.0));
+    } else {
+        m.set(0, 0, Complex::new(0.3, 0.0));
+        m.set(0, 1, Complex::new(0.25, -0.05));
+        m.set(1, 0, Complex::new(0.25, 0.05));
+        m.set(1, 1, Complex::new(-0.2, 0.0));
+    }
+    m
+}
+
+fn conv_middle(t: f64) -> DenseMat {
+    let mut m = DenseMat::zeros(2);
+    m.set(0, 0, Complex::new(1.0 + 0.2 * t, 0.0));
+    m.set(0, 1, Complex::new(0.1, 0.3 * t));
+    m.set(1, 0, Complex::new(-0.2, 0.05));
+    m.set(1, 1, Complex::new(0.8, 0.0));
+    m
+}
+
+fn conv_middle_function(size: usize) -> TimeFunction {
+    let mut f = TimeFunction::new(CONV_NT as usize, size, size, Complex::ZERO);
+    let m0 = conv_middle(0.0);
+    for a in 0..size {
+        for b in 0..size {
+            f.set(MATSUBARA, a, b, m0.get(a, b));
+        }
+    }
+    for i in 0..=CONV_NT {
+        let m = conv_middle(i as f64 * CONV_H);
+        for a in 0..size {
+            for b in 0..size {
+                f.set(i, a, b, m.get(a, b));
+            }
+        }
+    }
+    f
+}
+
+/// `V diag(g) V^dagger`
+fn diagonal_transform(v: &DenseMat, vals: &[f64], g: &[Complex]) -> DenseMat {
+    let n = vals.len();
+    let mut d = DenseMat::zeros(n);
+    for (i, gi) in g.iter().enumerate() {
+        d.set(i, i, *gi);
+    }
+    v.mat_mul(&d).mat_mul(&v.adjoint())
+}
+
+fn phase_factor(which: usize, t: f64) -> f64 {
+    if which == 0 {
+        0.3 * (1.0 - t.cos())
+    } else {
+        0.1 * (1.0 - (2.0 * t).cos())
+    }
+}
+
+// ------------------------------------------------------------------
+// helpers: the square inputs padded into non-square objects
 // ------------------------------------------------------------------
 
 /// The `d x d` object `g` placed in the top-left block of a zero
@@ -105,40 +283,129 @@ fn embed_middle(f: &TimeFunction, rows: usize, cols: usize, filler: Complex) -> 
     o
 }
 
-/// Relative errors of the reference rows of one time-step object: the
-/// rows of time step `t`, at `MATSUBARA` the Matsubara rows.
-fn reference_step(s: &GreenTimeStep, t: i64, data: &RefData, atol: f64, rtol: f64) -> [f64; 4] {
+/// the largest elementwise deviation of the top-left `d x d` block of a
+/// padded block of width `cols` from the `d x d` block `want`, relative
+/// to the larger scale of the two
+fn top_left(got: &[Complex], cols: usize, want: &[Complex], d: usize) -> f64 {
+    let scale = got
+        .iter()
+        .chain(want)
+        .fold(0.0f64, |m, z| m.max(z.re.abs()).max(z.im.abs()))
+        .max(1.0);
+    let mut worst = 0.0f64;
+    for i in 0..d {
+        for j in 0..d {
+            worst = nan_max(worst, (got[i * cols + j] - want[i * d + j]).abs() / scale);
+        }
+    }
+    worst
+}
+
+/// relative deviations (mat, ret, tv, les) of the top-left block of the
+/// padded object from the square object. The Matsubara component is
+/// skipped unless `with_mat` (the time-step driver leaves it alone).
+fn padded_deviation(padded: &ContourGreen, square: &ContourGreen, with_mat: bool) -> [f64; 4] {
+    let (d, cols) = (square.size1, padded.size2);
     let mut errs = [0.0f64; 4];
-    for r in &data.rows {
-        let (got, slot) = match r.component.as_str() {
-            "mat" => {
-                if t != MATSUBARA {
-                    continue;
-                }
-                (s.get_mat(r.i, r.a as usize, r.b as usize), 0)
-            }
-            "ret" => {
-                if t != r.i {
-                    continue;
-                }
-                (s.get_ret(r.i, r.j, r.a as usize, r.b as usize), 1)
-            }
-            "tv" => {
-                if t != r.i {
-                    continue;
-                }
-                (s.get_lmix(r.i, r.j, r.a as usize, r.b as usize), 2)
-            }
-            "les" => {
-                if t != r.j {
-                    continue;
-                }
-                (s.get_less(r.i, r.j, r.a as usize, r.b as usize), 3)
-            }
-            other => panic!("unexpected component {other}"),
-        };
-        let d = (got - r.value).abs();
-        errs[slot] = nan_max(errs[slot], d / (atol + rtol * r.value.abs()));
+    if with_mat {
+        for tau in 0..=square.ntau as i64 {
+            errs[0] = nan_max(
+                errs[0],
+                top_left(
+                    padded.mat.block(tau as usize),
+                    cols,
+                    square.mat.block(tau as usize),
+                    d,
+                ),
+            );
+        }
+    }
+    for i in 0..=square.nt as i64 {
+        for tau in 0..=square.ntau as i64 {
+            errs[2] = nan_max(
+                errs[2],
+                top_left(
+                    padded.lmix.block(padded.lmix.idx(i, tau)),
+                    cols,
+                    square.lmix.block(square.lmix.idx(i, tau)),
+                    d,
+                ),
+            );
+        }
+        for j in 0..=i {
+            errs[1] = nan_max(
+                errs[1],
+                top_left(
+                    padded.ret.block(padded.ret.idx(i, j)),
+                    cols,
+                    square.ret.block(square.ret.idx(i, j)),
+                    d,
+                ),
+            );
+            errs[3] = nan_max(
+                errs[3],
+                top_left(
+                    padded.less.block(padded.less.idx(j, i)),
+                    cols,
+                    square.less.block(square.less.idx(j, i)),
+                    d,
+                ),
+            );
+        }
+    }
+    errs
+}
+
+/// relative deviations (mat, ret, tv, les) of the rows of the time-step
+/// object `s` of width `cols` from the rows of the square object: the
+/// Matsubara rows at `MATSUBARA`, else the rows of time step `t`
+fn step_deviation(s: &GreenTimeStep, t: i64, square: &ContourGreen) -> [f64; 4] {
+    let (d, cols) = (square.size1, s.size2);
+    let mut errs = [0.0f64; 4];
+    if t == MATSUBARA {
+        for tau in 0..=square.ntau as i64 {
+            errs[0] = nan_max(
+                errs[0],
+                top_left(
+                    s.mat.block(tau as usize),
+                    cols,
+                    square.mat.block(tau as usize),
+                    d,
+                ),
+            );
+        }
+        return errs;
+    }
+    for tau in 0..=square.ntau as i64 {
+        errs[2] = nan_max(
+            errs[2],
+            top_left(
+                s.lmix.block(s.lmix.idx(0, tau)),
+                cols,
+                square.lmix.block(square.lmix.idx(t, tau)),
+                d,
+            ),
+        );
+    }
+    for j in 0..=t {
+        errs[1] = nan_max(
+            errs[1],
+            top_left(
+                s.ret.block(s.ret.idx(t, j)),
+                cols,
+                square.ret.block(square.ret.idx(t, j)),
+                d,
+            ),
+        );
+        errs[3] = nan_max(
+            errs[3],
+            top_left(
+                s.less.block(s.less.idx(j, t)),
+                cols,
+                square.less.block(square.less.idx(j, t)),
+                d,
+            ),
+        );
     }
     errs
 }
@@ -638,16 +905,16 @@ fn check(
 // tests
 // ------------------------------------------------------------------
 
-/// The NESSi reference inputs padded with zero rows / columns into
-/// non-square objects: the padded problem has exactly the reference
-/// solution in its top-left block.
+/// The inputs of the square convolution padded with zero rows / columns
+/// into non-square objects: the padded problem has exactly the square
+/// convolution in its top-left block, at every order and for the full,
+/// the time-step and the incremental drivers, and the filler of the
+/// middle function does not leak into it.
 #[test]
-fn convolution_reference_nonsquare_padded() {
-    let (a, b, middle) = (
-        conv_green(0, 2).1,
-        conv_green(1, 2).1,
-        conv_middle_function(2),
-    );
+fn convolution_nonsquare_padded_matches_square() {
+    let (square_contour, a) = conv_green(0, 2);
+    let (_, b) = conv_green(1, 2);
+    let middle = conv_middle_function(2);
     // (rows of A, columns of A = rows of f, columns of f = rows of B,
     // columns of B)
     let shapes = [
@@ -659,9 +926,6 @@ fn convolution_reference_nonsquare_padded() {
         (2, 2, 3, 2),
     ];
     let filler = Complex::new(7.0, -3.0);
-    let data = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("data")
-        .join("test");
     for &(ra, inner, fc, cb) in &shapes {
         // the partner of a padded object is the padded partner
         let (pa, pb) = (embed(&a, ra, inner), embed(&b, fc, cb));
@@ -680,26 +944,39 @@ fn convolution_reference_nonsquare_padded() {
                 continue;
             }
             for k in 1..=5i64 {
-                let name = format!("convolution_type{typ}_size2_k{k}");
-                let path = data.join(format!("{name}.dat"));
-                let reference = read_ref(path.to_str().unwrap()).expect("read ref");
-                assert_eq!(reference.metadata["case"], name);
+                let tag = format!(
+                    "Type-{typ}, k {k}, padded to A {ra}x{inner}, f {inner}x{fc}, B {fc}x{cb}"
+                );
                 let integ = Integrator::new(k);
-                let f = (typ == 2).then(|| embed_middle(&middle, inner, fc, filler));
+                let f = (typ == 2).then(|| conv_middle_function(2));
+                let fe = (typ == 2).then(|| embed_middle(&middle, inner, fc, filler));
+                // the square problem
+                let mut square = ContourGreen::new(&square_contour, Sign::Fermi, Complex::ZERO);
+                convolution(
+                    &mut square,
+                    &a,
+                    &a,
+                    f.as_ref(),
+                    &b,
+                    &b,
+                    &integ,
+                    CONV_BETA,
+                    CONV_H,
+                );
                 // the full driver, at every order
                 let mut c = ContourGreen::new(&contour, Sign::Fermi, Complex::ZERO);
                 convolution(
                     &mut c,
                     &pa,
                     &pacc,
-                    f.as_ref(),
+                    fe.as_ref(),
                     &pb,
                     &pbcc,
                     &integ,
                     CONV_BETA,
                     CONV_H,
                 );
-                let full = reference_green(&c, &reference, 1e-10, 1e-10);
+                let full = padded_deviation(&c, &square, true);
                 // the time-step driver and the incremental step kernels (they
                 // share the step kernels), at two orders
                 let (mut step, mut incr) = ([0.0f64; 4], [0.0f64; 4]);
@@ -711,7 +988,7 @@ fn convolution_reference_nonsquare_padded() {
                             &mut c,
                             &pa,
                             &pacc,
-                            f.as_ref(),
+                            fe.as_ref(),
                             &pb,
                             &pbcc,
                             &integ,
@@ -721,8 +998,7 @@ fn convolution_reference_nonsquare_padded() {
                         );
                     }
                     // the Matsubara component is left alone
-                    step = reference_green(&c, &reference, 1e-10, 1e-10);
-                    step[0] = 0.0;
+                    step = padded_deviation(&c, &square, false);
                     for t in MATSUBARA..=CONV_NT {
                         let mut s =
                             GreenTimeStep::new(&contour, t.max(0), Sign::Fermi, Complex::ZERO);
@@ -731,7 +1007,7 @@ fn convolution_reference_nonsquare_padded() {
                             &mut s,
                             &pa,
                             &pacc,
-                            f.as_ref(),
+                            fe.as_ref(),
                             &pb,
                             &pbcc,
                             &integ,
@@ -739,7 +1015,7 @@ fn convolution_reference_nonsquare_padded() {
                             CONV_H,
                             Complex::ONE,
                         );
-                        let e = reference_step(&s, t, &reference, 1e-10, 1e-10);
+                        let e = step_deviation(&s, t, &square);
                         for q in 0..4 {
                             incr[q] = nan_max(incr[q], e[q]);
                         }
@@ -748,8 +1024,8 @@ fn convolution_reference_nonsquare_padded() {
                 for (driver, errs) in [("full", full), ("time step", step), ("incremental", incr)] {
                     for (slot, e) in errs.iter().enumerate() {
                         assert!(
-                            *e < 1.0,
-                            "{name} padded to A {ra}x{inner}, f {inner}x{fc}, B {fc}x{cb}, {driver} driver: component {slot} relative error {e:.3e}"
+                            *e < 1e-12,
+                            "{tag}, {driver} driver: component {slot} relative error {e:.3e}"
                         );
                     }
                 }

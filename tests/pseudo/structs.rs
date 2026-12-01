@@ -136,6 +136,37 @@ fn pseudo_greater_convention() {
     assert_eq!(x.ret.raw_block_at(2, 2), gc.ret.raw_block_at(2, 2));
 }
 
+/// The derived left-mixing view obeys
+/// `G^ceil(tau, t) = -xi G^](t, beta - tau)^dagger`.
+#[test]
+fn pseudo_rmix_convention() {
+    let cc = pseudo_structs_contour();
+    let mut state = 7u64;
+    let mut g = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
+    // distinct entries inside every left-mixing block
+    for i in 0..=g.nt as i64 {
+        for q in 0..=g.ntau as i64 {
+            for z in g.lmix.raw_block_at_mut(i, q) {
+                *z = rand_c64_scaled(&mut state, 4.0);
+            }
+        }
+    }
+    let gc = g.to_contour();
+    let xi = g.sign.as_i64() as f64;
+    for q in 0..=g.ntau as i64 {
+        for i in 0..=g.nt as i64 {
+            let xb = gc.rmix_block(q, i);
+            let x = xb.raw();
+            let y = g.lmix.raw_block_at(i, g.ntau as i64 - q);
+            for a in 0..2usize {
+                for b in 0..2usize {
+                    let want = Complex::new(-xi, 0.0) * y[b * 2 + a].conj();
+                    assert!((x[a * 2 + b] - want).abs() < 1e-12);
+                }
+            }
+        }
+    }
+}
 #[test]
 fn pseudo_traits() {
     let cc = pseudo_structs_contour();

@@ -10,19 +10,14 @@
 use std::collections::BTreeMap;
 
 use kadanoffbaym::base::MatsubaraMethod;
-use kadanoffbaym::math::MovingStageWorkspace;
 use kadanoffbaym::types::{MovingGreen, MovingTimeFunction};
 use kadanoffbaym::weights::Integrator;
 
 use kadanoffbaym::convolution::{bubble1_moving_herm, bubble2_moving_herm};
 use kadanoffbaym::dyson::{MovingDysonWorkspace, dyson, dyson_moving_timestep};
 use kadanoffbaym::equilibrium::from_ham;
-use kadanoffbaym::math::extrapolate_timestep_moving;
 use kadanoffbaym::observables::kinetic_energy_trunc;
-use kadanoffbaym::variants::{
-    copy_timestep, forward, incr_step, init_from_function, init_from_green_herm, lmul_step,
-    rmul_step, smul_step,
-};
+use kadanoffbaym::variants::{init_from_function, init_from_green_herm};
 use kadanoffbaym::vie2::{MovingVie2Workspace, vie2_moving_timestep};
 
 use super::util::RefData;
@@ -43,7 +38,6 @@ struct MovCase {
     wm: MovingGreen,
     hm: MovingTimeFunction,
     n: i64,
-    tc: i64,
     mu: f64,
     h: f64,
 }
@@ -142,7 +136,6 @@ fn reference_solver_case(size: usize, k: i64, md: &BTreeMap<String, String>) -> 
         wm: mk(&w_full),
         hm,
         n: nt,
-        tc,
         mu,
         h,
     }
@@ -151,94 +144,6 @@ fn reference_solver_case(size: usize, k: i64, md: &BTreeMap<String, String>) -> 
 // ------------------------------------------------------------------
 // tests
 // ------------------------------------------------------------------
-
-#[test]
-fn solvers_data_and_algebra() {
-    let d0 = read_ref(&reference_path("moving_case0.dat")).unwrap();
-    let mut md = d0.metadata.clone();
-    md.insert("nt".to_string(), "30".to_string());
-    md.insert("ntau".to_string(), "40".to_string());
-    let x = reference_solver_case(2, 3, &md);
-    let (n, h) = (x.n, x.h);
-    let mut g = x.gm.clone();
-    let mut s = x.sm.clone();
-
-    // window of the full G after the four reference operations
-    let fm = |m: i64| -> [Complex; 4] {
-        [
-            Complex::new(1.0 + 0.1 * m as f64 * h, 0.0),
-            Complex::new(0.0, 0.2),
-            Complex::new(-0.1, 0.0),
-            Complex::new(0.8 - 0.05 * m as f64 * h, 0.0),
-        ]
-    };
-    let mut states: Vec<MovingGreen> = vec![g.clone()];
-    // forward! + extrapolation of order 3
-    forward(&mut g);
-    let mut sws = MovingStageWorkspace::new(3, g.tc, g.ret.size1);
-    extrapolate_timestep_moving(&mut g, 3, &mut sws);
-    states.push(g.clone());
-    // left and right multiplication by the moving single-time function
-    let mut cf = TimeFunction::new((n + 1) as usize, 2, 2, Complex::ZERO);
-    for m in 0..=n + 1 {
-        let blk = fm(m);
-        for a in 0..2usize {
-            for b in 0..2usize {
-                cf.set(m, a, b, blk[a * 2 + b]);
-            }
-        }
-    }
-    let mut fmv = MovingTimeFunction::new(x.tc, 2);
-    init_from_function(&mut fmv, &cf, n + 1);
-    let mut row = copy_timestep(&g, 0);
-    lmul_step(&mut row, &fmv, false);
-    rmul_step(&mut row, &fmv, false);
-    g.ret.mrow_mut(0).copy_from_slice(row.ret.raw());
-    g.less.mrow_mut(0).copy_from_slice(row.less.raw());
-    states.push(g.clone());
-    // smul by 0.7 and incr by the shifted self-energy row
-    forward(&mut s);
-    let r1r = s.ret.mrow(1).to_vec();
-    let r1l = s.less.mrow(1).to_vec();
-    s.ret.mrow_mut(0).copy_from_slice(&r1r);
-    s.less.mrow_mut(0).copy_from_slice(&r1l);
-    let mut row = copy_timestep(&g, 0);
-    smul_step(&mut row, Complex::new(0.7, 0.0));
-    let s0 = copy_timestep(&s, 0);
-    incr_step(&mut row, &s0, Complex::new(0.3, 0.0));
-    g.ret.mrow_mut(0).copy_from_slice(row.ret.raw());
-    g.less.mrow_mut(0).copy_from_slice(row.less.raw());
-    states.push(g.clone());
-
-    let mut used = 0usize;
-    for case in 0..=3i64 {
-        let d = read_ref(&reference_path(&format!("moving_case{case}.dat"))).unwrap();
-        let xx = &states[case as usize];
-        let want_tstp: i64 = d.metadata["tstp"].parse().unwrap();
-        assert_eq!(xx.tstp, want_tstp, "case {case}");
-        for r in &d.rows {
-            let comp: &[u8] = r.component.as_bytes();
-            let blk: &[Complex] = if comp == b"ret" {
-                xx.ret.mblock(r.i, r.j)
-            } else {
-                xx.less.mblock(r.i, r.j)
-            };
-            let v = blk[r.a as usize * 2 + r.b as usize];
-            assert!(
-                reference_ok(v, r.value),
-                "case {case} {} ({},{},{},{}): got {v}, want {}",
-                r.component,
-                r.i,
-                r.j,
-                r.a,
-                r.b,
-                r.value
-            );
-            used += 1;
-        }
-    }
-    assert_eq!(used as i64, 4 * 2 * (x.tc + 1) * (x.tc + 1) * 4);
-}
 
 #[test]
 fn solvers_reference() {

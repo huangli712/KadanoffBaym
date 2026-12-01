@@ -201,6 +201,48 @@ fn pseudo_conv_constant_kernels() {
                     .mat_mul(&matrix_of(&ma, d));
                 assert!(block_norm(&block_difference(&block_of(&mfm), &block_of(&other))) > 1e-3);
             }
+            // a separate adjoint partner `Acc != A`: `a` gets a retarded
+            // component `R` that is not anti-hermitian and `acc` its partner
+            // `-R^dagger`. The rows n > k take the greater component from
+            // `a` alone, so the closed form of the left-mixing part keeps
+            // its shape with `rfx` built from the new `R`.
+            let ra = random_matrix(d, &mut state);
+            let mut a2 = a.clone();
+            let mut acc = a.clone();
+            let mut partner = matrix_of(&ra, d).adjoint();
+            partner.scale(-1.0);
+            for i in 0..=NT {
+                for j in 0..=i {
+                    a2.ret.raw_block_at_mut(i, j).copy_from_slice(&ra);
+                    acc.ret
+                        .raw_block_at_mut(i, j)
+                        .copy_from_slice(&block_of(&partner));
+                }
+            }
+            assert!(block_norm(&block_difference(&ra, &block_of(&partner))) > 1e-3);
+            let mut x2 = PseudoGreen::new(&cc, Sign::Fermi, Complex::ZERO);
+            pseudo_convolution(&mut x2, &a2, &acc, Some(&f), &b, &b, &integ, BETA, H);
+            let rfx = matrix_of(&ra, d)
+                .mat_mul(&matrix_of(&f1, d))
+                .mat_mul(&matrix_of(&xb, d));
+            let scale = 1.0
+                + BETA * block_norm(&block_of(&xfm))
+                + time_of(NT) * block_norm(&block_of(&rfx));
+            let mut err = 0.0f64;
+            for n in (k + 1)..=NT {
+                for mi in 0..=NTAU {
+                    let want: Vec<Complex> = block_of(&rfx)
+                        .iter()
+                        .zip(block_of(&xfm))
+                        .map(|(p, q)| *p * time_of(n) + q * (BETA - tau_of(mi)))
+                        .collect();
+                    err = nan_max(
+                        err,
+                        block_norm(&block_difference(x2.lmix.raw_block_at(n, mi), &want)),
+                    );
+                }
+            }
+            assert!(err < 1e-12 * scale, "k={k} d={d} lmix err {err} (Acc != A)");
         }
     }
 }

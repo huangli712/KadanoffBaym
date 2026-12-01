@@ -1,17 +1,14 @@
 // Project : KadanoffBaym
 // File    : tests/convolution/main.rs
-// Purpose : convolution kernels, incremental kernels, and reference
-//           comparisons
+// Purpose : convolution kernels, incremental kernels, polynomial
+//           exactness, response and non-square convolutions
 //
 
-#[path = "../util/mod.rs"]
-mod tutil;
-#[path = "../../util/mod.rs"]
-mod util;
-
+mod exactness;
 mod incremental;
 mod kernels;
 mod nonsquare;
-mod reference;
 mod response;
+#[path = "../util/mod.rs"]
+mod tutil;
 mod workspace;

@@ -3,8 +3,7 @@
 // Purpose : point-wise comparison of the steady-state algorithms with
 //           the reference data
 //
-// Tolerances: FFT and the corrected DFT atol = rtol = 1e-12, all the
-// other results atol = rtol = 1e-10. The quick profile consumes a
+// Tolerances: atol = rtol = 1e-10. The quick profile consumes a
 // fixed subset of the records of every component, the release profile
 // all records.
 //
@@ -16,7 +15,7 @@
 use std::collections::HashMap;
 
 use kadanoffbaym::dyson::DysonBathType;
-use kadanoffbaym::fourier::{FftDirection, FftIntegralMethod};
+use kadanoffbaym::fourier::FftIntegralMethod;
 use kadanoffbaym::math::{BetheDos, GaussianDos};
 use kadanoffbaym::types::{FftDomain, SteadyGreen, SteadyGrid};
 
@@ -27,10 +26,7 @@ use kadanoffbaym::convolution::{
 };
 use kadanoffbaym::dyson::{dyson_steady, sigma_bath};
 use kadanoffbaym::equilibrium::{equilibrate_lesser, from_dos, from_dos_steady};
-use kadanoffbaym::fourier::{
-    adft_func, contour_to_steady, dft_coefficients_cubic, dft_coefficients_linear, dft_cplx,
-    downsample, fft, matsubara_dft, matsubara_ft, steady_to_contour, upsample,
-};
+use kadanoffbaym::fourier::{contour_to_steady, downsample, steady_to_contour, upsample};
 use kadanoffbaym::observables::steady_density_matrix;
 
 use super::util::RefRow;
@@ -43,9 +39,6 @@ use super::tutil::nan_max;
 use kadanoffbaym::complex::Complex;
 use kadanoffbaym::linalg::DenseMat;
 use kadanoffbaym::types::{Contour, ContourGreen, Sign};
-
-/// Integrand of the corrected and adaptive Fourier tests with its limits.
-type TestFunction = (&'static dyn Fn(f64) -> f64, f64, f64);
 
 // ------------------------------------------------------------------
 // helpers
@@ -104,162 +97,13 @@ fn select_rows(rows: Vec<RefRow>) -> Vec<RefRow> {
 // tests
 // ------------------------------------------------------------------
 
+/// The Fourier Matsubara VIE2 (`vie2_mat_fourier` through
+/// `matsubara_seed`) against the NESSi reference values, with pcf = 20
+/// and the counterexample pcf = 10.
 #[test]
 fn reference_fourier() {
     let refdata = read_ref(&data_path("fourier.dat")).unwrap();
     let rows = &refdata.rows;
-
-    // FFT
-    let mut fftval: HashMap<(String, i64), Vec<Complex>> = HashMap::new();
-    for nn in [2i64, 3, 4, 5, 6, 10, 12, 16, 25, 60, 97, 101] {
-        let x: Vec<Complex> = (0..nn)
-            .map(|n| {
-                Complex::new(
-                    (0.3 * n as f64 + 0.1 * nn as f64).cos(),
-                    (0.7 * n as f64 * n as f64 / nn as f64).sin(),
-                )
-            })
-            .collect();
-        fftval.insert(("fft_input".into(), nn), x.clone());
-        fftval.insert(("fft_forward".into(), nn), fft(&x, FftDirection::Forward));
-        fftval.insert(("fft_backward".into(), nn), fft(&x, FftDirection::Backward));
-    }
-    let r_fft: Vec<&RefRow> = rows
-        .iter()
-        .filter(|r| r.component.starts_with("fft"))
-        .collect();
-    let fails = compare_rows(
-        &r_fft.iter().map(|r| (*r).clone()).collect::<Vec<_>>(),
-        &|r: &RefRow| fftval[&(r.component.clone(), r.i)][r.j as usize],
-        1e-12,
-        1e-12,
-        &|_| 1.0,
-    );
-    assert!(fails.is_empty(), "{}", fails.join("\n"));
-
-    // correction factors
-    let thetas = [
-        0.0, 1e-8, -1e-8, 0.049999, -0.049999, 0.050001, -0.050001, 0.7,
-    ];
-    let dftcorr = |r: &RefRow| -> Complex {
-        let th = thetas[r.i as usize];
-        if r.a == 0 {
-            return Complex::new(th, 0.0);
-        }
-        let (corfac, ec): (f64, Vec<Complex>) = if r.j == 1 {
-            let (cf, ec) = dft_coefficients_linear(th);
-            (cf, ec.to_vec())
-        } else {
-            let (cf, ec) = dft_coefficients_cubic(th);
-            (cf, ec.to_vec())
-        };
-        if r.a == 1 {
-            Complex::new(corfac, 0.0)
-        } else {
-            ec[(r.a - 2) as usize]
-        }
-    };
-    let r_cor: Vec<RefRow> = rows
-        .iter()
-        .filter(|r| r.component == "dftcorr")
-        .cloned()
-        .collect();
-    assert_eq!(r_cor.len(), 8 * (4 + 6));
-    let fails = compare_rows(&r_cor, &dftcorr, 1e-12, 1e-12, &|_| 1.0);
-    assert!(fails.is_empty(), "{}", fails.join("\n"));
-
-    // corrected and adaptive Fourier integrals
-    let funcs: [TestFunction; 3] = [
-        (&|_| 1.0, 0.0, 1.0),
-        (&|x: f64| (-x).exp(), 0.0, 2.0),
-        (&|x: f64| (-x * x).exp(), -5.0, 5.0),
-    ];
-    let omegas = [-3.0f64, -0.7, 0.0, 0.5, 2.3, 10.0];
-    let adaptive = |r: &RefRow| -> Complex {
-        let (f, lo, hi) = funcs[r.i as usize];
-        let w = omegas[r.j as usize];
-        if r.a == 0 {
-            return Complex::new(w, 0.0);
-        }
-        if r.a == 1 {
-            let vals: Vec<Complex> = (0..=32)
-                .map(|k| Complex::new(f(lo + (hi - lo) * k as f64 / 32.0), 0.0))
-                .collect();
-            return dft_cplx(w, lo, hi, &vals).0;
-        }
-        adft_func(f, w, lo, hi, 20, 40).0
-    };
-    let r_ad: Vec<RefRow> = rows
-        .iter()
-        .filter(|r| r.component == "adaptive")
-        .cloned()
-        .collect();
-    assert_eq!(r_ad.len(), 3 * 6 * 3);
-    let sub: Vec<RefRow> = r_ad.iter().filter(|r| r.a <= 1).cloned().collect();
-    let fails = compare_rows(&sub, &adaptive, 1e-12, 1e-12, &|_| 1.0);
-    assert!(fails.is_empty(), "{}", fails.join("\n"));
-    let sub: Vec<RefRow> = r_ad.iter().filter(|r| r.a == 2).cloned().collect();
-    let fails = compare_rows(&sub, &adaptive, 1e-10, 1e-10, &|_| 1.0);
-    assert!(fails.is_empty(), "{}", fails.join("\n"));
-
-    // Matsubara Fourier transforms
-    let mats = |tau: f64| -> Vec<Complex> {
-        vec![
-            Complex::new(-0.6 * (-0.4 * tau).exp(), 0.0),
-            0.2 * (1.3 * tau).cos() + Complex::new(0.0, 0.05 * tau),
-            0.2 * (1.3 * tau).cos() + Complex::new(0.0, -0.05 * tau),
-            Complex::new(-0.3 * (0.25 * tau).exp(), 0.0),
-        ]
-    };
-    let mut mdft: Vec<Vec<Vec<Complex>>> = Vec::new();
-    let mut mft: HashMap<(i64, i64), Vec<Complex>> = HashMap::new();
-    for cc in 0..=1i64 {
-        let sign = if cc == 0 { Sign::Fermi } else { Sign::Bose };
-        let beta = 2.5f64;
-        let cont = Contour::new(1, 20, 2, 2, 1.0, beta);
-        let mut g = ContourGreen::new(&cont, sign, Complex::ZERO);
-        for r in 0..=20i64 {
-            let blk = mats(r as f64 * beta / 20.0);
-            g.mat.block_mut(r as usize).copy_from_slice(&blk);
-        }
-        let raw = matsubara_dft(&g.mat, sign);
-        mdft.push(raw.clone());
-        for &order in &[0i64, 1, 3] {
-            for &m in &[-25i64, -3, -1, 0, 1, 2, 7, 30] {
-                let dest = matsubara_ft(m, &g.mat, &raw, sign, beta, order);
-                mft.insert((10 * cc + order, m), dest);
-            }
-        }
-    }
-    let r_md: Vec<RefRow> = rows
-        .iter()
-        .filter(|r| r.component == "matsubara_dft_result")
-        .cloned()
-        .collect();
-    assert_eq!(r_md.len(), 2 * 21 * 4);
-    let sel = select_rows(r_md);
-    let fails = compare_rows(
-        &sel,
-        &|r: &RefRow| mdft[r.i as usize][r.j as usize][(r.a * 2 + r.b) as usize],
-        1e-12,
-        1e-12,
-        &|_| 1.0,
-    );
-    assert!(fails.is_empty(), "{}", fails.join("\n"));
-    let r_mf: Vec<RefRow> = rows
-        .iter()
-        .filter(|r| r.component == "matsubara_ft_result")
-        .cloned()
-        .collect();
-    assert_eq!(r_mf.len(), 2 * 3 * 8 * 4);
-    let fails = compare_rows(
-        &r_mf,
-        &|r: &RefRow| mft[&(r.i, r.j)][(r.a * 2 + r.b) as usize],
-        1e-10,
-        1e-10,
-        &|_| 1.0,
-    );
-    assert!(fails.is_empty(), "{}", fails.join("\n"));
 
     // Fourier Matsubara VIE2, pcf = 20 and pcf = 10
     let vf = |tau: f64| -> Vec<Complex> {

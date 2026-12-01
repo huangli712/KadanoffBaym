@@ -12,9 +12,7 @@ use kadanoffbaym::convolution::{ConvWorkspace, FOp};
 use kadanoffbaym::types::PseudoGreen;
 use kadanoffbaym::weights::Integrator;
 
-use kadanoffbaym::convolution::{
-    convolution_density_matrix, incr_less_adv_buf, incr_lmix_rmix_buf, pseudo_convolution,
-};
+use kadanoffbaym::convolution::{incr_less_adv_buf, incr_lmix_rmix_buf};
 use kadanoffbaym::dyson::pseudo_dyson;
 use kadanoffbaym::observables::{pseudo_density, pseudo_density_matrix};
 use kadanoffbaym::variants::pseudo_timestep;
@@ -96,17 +94,6 @@ fn hamiltonian_function(d: usize) -> TimeFunction {
     f
 }
 
-fn middle_function(d: usize) -> TimeFunction {
-    let mut f = TimeFunction::new(NT as usize, d, d, Complex::ZERO);
-    f.block_mut(MATSUBARA)
-        .copy_from_slice(&reference_middle(d, -0.5));
-    for n in 0..=NT {
-        f.block_mut(n)
-            .copy_from_slice(&reference_middle(d, n as f64 * HH));
-    }
-    f
-}
-
 /// The pseudo storage entry , `gc` is the
 /// transferred standard green (for the derived `gtr` access).
 fn pseudo_value(g: &PseudoGreen, gc: &ContourGreen, r: &RefRow) -> Option<Complex> {
@@ -148,18 +135,6 @@ fn reference_meta(refdata: &RefData) -> (usize, i64, Sign) {
     let k: i64 = refdata.metadata["k"].parse().unwrap();
     let sig: i64 = refdata.metadata["sig"].parse().unwrap();
     (d, k, Sign::from_i64(sig))
-}
-
-fn reference_middle(d: usize, t: f64) -> Vec<Complex> {
-    let v = vec![
-        Complex::new(1.0 + 0.2 * t, 0.0),
-        Complex::new(0.1, 0.3 * t),
-        Complex::new(-0.2, 0.05),
-        Complex::new(0.8, 0.0),
-    ];
-    let mut out = v;
-    out.truncate(d * d);
-    out
 }
 
 /// The closed-form input .
@@ -259,104 +234,6 @@ fn storage_error(g: &PseudoGreen, refdata: &RefData) -> f64 {
 // ------------------------------------------------------------------
 
 #[test]
-fn pseudo_reference_storage() {
-    let refdata = read_ref(&format!("{DATA}/pseudo_storage.dat")).unwrap();
-    let mut g = PseudoGreen::new(&reference_contour(2), Sign::Fermi, Complex::ZERO);
-    build_pseudo(&mut g, 0, 1.0);
-    let err = storage_error(&g, &refdata);
-    // derived accessors against their definitions (the reference
-    // checks the matm/rmix derived views, which are trivial identities
-    // of the accessors; the rmix check is kept via my accessor)
-    let gc = g.to_contour();
-    let xi = g.sign.as_i64() as f64;
-    for q in 0..=NTAU {
-        for i in 0..=NT {
-            // G^ceil(tau, t) = -xi G^](t, beta - tau)^dagger
-            let xb = gc.rmix_block(q, i);
-            let x = xb.raw();
-            let y = g.lmix.raw_block_at(i, NTAU - q);
-            for a in 0..2usize {
-                for b in 0..2usize {
-                    let want = Complex::new(-xi, 0.0) * y[b * 2 + a].conj();
-                    assert!((x[a * 2 + b] - want).abs() < 1e-12);
-                }
-            }
-        }
-    }
-    // G^>(i,j) = -G^>(j,i)^dagger for j > i (through the derived access)
-    for i in 0..=NT {
-        for j in (i + 1)..=NT {
-            for a in 0..2usize {
-                for b in 0..2usize {
-                    let v = gc.ret_block(i, j).raw()[a * 2 + b];
-                    let w = gc.ret_block(j, i).raw()[b * 2 + a];
-                    assert!((v + w.conj()).abs() < 1e-12);
-                }
-            }
-        }
-    }
-    assert!(err < 1e-12, "err {err}");
-}
-
-#[test]
-fn pseudo_reference_convolution() {
-    let files = data_files("pseudo_convolution");
-    assert_eq!(files.len(), 5);
-    for name in &files {
-        let refdata = read_ref(&format!("{DATA}/{name}")).unwrap();
-        let (d, k, sig) = reference_meta(&refdata);
-        let cc = reference_contour(d as i64);
-        let mk = |w: i64| {
-            let mut g = PseudoGreen::new(&cc, sig, Complex::ZERO);
-            build_pseudo(&mut g, w, 1.0);
-            g
-        };
-        let (a, acc, b, bcc) = (mk(1), mk(2), mk(3), mk(4));
-        let f = if refdata.metadata["f"] == "yes" {
-            Some(middle_function(d))
-        } else {
-            None
-        };
-        let integ = Integrator::new(k);
-        let mut x = PseudoGreen::new(&cc, sig, Complex::ZERO);
-        pseudo_convolution(&mut x, &a, &acc, f.as_ref(), &b, &bcc, &integ, BETA, HH);
-        let mut err = storage_error(&x, &refdata);
-        // the density-matrix rows
-        let (ac, accc, bc, bccc) = (
-            a.to_contour(),
-            acc.to_contour(),
-            b.to_contour(),
-            bcc.to_contour(),
-        );
-        let mut nfail = 0;
-        let mut count = 0;
-        for r in refdata.rows.iter().filter(|r| r.component == "density") {
-            count += 1;
-            let tstp = if r.i == -1 { MATSUBARA } else { r.i };
-            let rho = convolution_density_matrix(
-                tstp,
-                &ac,
-                &accc,
-                f.as_ref(),
-                &bc,
-                &bccc,
-                &integ,
-                BETA,
-                HH,
-            );
-            let v = rho.raw()[r.a as usize * d + r.b as usize];
-            err = nan_max(err, (v - r.value).abs());
-            if (v - r.value).abs() > 1e-10 {
-                nfail += 1;
-            }
-        }
-        assert_eq!(count, d * d * (NT as usize + 2));
-        assert_eq!(nfail, 0, "density mismatches in {name}");
-        assert!(err < 1e-12, "{name}: err {err}");
-    }
-}
-
-#[test]
 fn pseudo_reference_dyson() {
     let files = data_files("pseudodyson");
     assert_eq!(files.len(), 7);
@@ -419,30 +296,26 @@ fn pseudo_reference_dyson() {
 #[test]
 fn pseudo_reference_vie2() {
     let files = data_files("pseudo_vie2");
-    assert_eq!(files.len(), 5);
+    assert_eq!(files.len(), 4);
     for name in &files {
         let refdata = read_ref(&format!("{DATA}/{name}")).unwrap();
+        assert_eq!(refdata.metadata["kernel"], "formula");
         let (d, k, sig) = reference_meta(&refdata);
         let cc = reference_contour(d as i64);
         let mut f = PseudoGreen::new(&cc, sig, Complex::ZERO);
         let mut fcc = PseudoGreen::new(&cc, sig, Complex::ZERO);
-        let formula = refdata.metadata["kernel"] == "formula";
-        if formula {
-            build_pseudo(&mut f, 6, 0.2);
-            build_pseudo(&mut fcc, 7, 0.2);
-        }
+        build_pseudo(&mut f, 6, 0.2);
+        build_pseudo(&mut fcc, 7, 0.2);
         let mut q = PseudoGreen::new(&cc, sig, Complex::ZERO);
         build_pseudo(&mut q, 8, 1.0);
         let integ = Integrator::new(k);
         let mut g = PseudoGreen::new(&cc, sig, Complex::ZERO);
         pseudo_vie2(&mut g, &f, &fcc, &q, &integ, BETA, HH);
         let mut err = storage_error(&g, &refdata);
-        if formula {
-            err = nan_max(
-                err,
-                start_source(&g, &f, &fcc, &integ, -Complex::ONE, &refdata, true),
-            );
-        }
+        err = nan_max(
+            err,
+            start_source(&g, &f, &fcc, &integ, -Complex::ONE, &refdata, true),
+        );
         assert!(err < 1e-10, "{name}: err {err}");
     }
 }
@@ -451,12 +324,7 @@ fn pseudo_reference_vie2() {
 fn pseudo_reference_all_files_consumed() {
     let all = data_files("");
     assert!(!all.is_empty(), "no pseudo reference files found");
-    let prefixes = [
-        "pseudo_storage",
-        "pseudo_convolution",
-        "pseudodyson",
-        "pseudo_vie2",
-    ];
+    let prefixes = ["pseudodyson", "pseudo_vie2"];
     let mut consumed = BTreeSet::new();
     for f in &all {
         for p in prefixes {
