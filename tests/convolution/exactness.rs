@@ -55,60 +55,6 @@ struct MPoly {
     c: Vec<DenseMat>,
 }
 
-/// polynomial with complex scalar coefficients
-#[derive(Clone)]
-struct CPoly {
-    c: Vec<Complex>,
-}
-
-/// `out += a`
-fn add_into(out: &mut DenseMat, a: &DenseMat) {
-    for i in 0..a.nrows() {
-        for j in 0..a.nrows() {
-            let v = out.get(i, j) + a.get(i, j);
-            out.set(i, j, v);
-        }
-    }
-}
-
-/// `z a`
-fn scaled(a: &DenseMat, z: Complex) -> DenseMat {
-    let mut o = DenseMat::zeros(a.nrows());
-    for i in 0..a.nrows() {
-        for j in 0..a.nrows() {
-            o.set(i, j, a.get(i, j) * z);
-        }
-    }
-    o
-}
-
-/// `a + b`
-fn added(a: &DenseMat, b: &DenseMat) -> DenseMat {
-    let mut o = DenseMat::zeros(a.nrows());
-    add_into(&mut o, a);
-    add_into(&mut o, b);
-    o
-}
-
-/// `c - x`
-fn c_minus_x(c: f64) -> CPoly {
-    CPoly {
-        c: vec![Complex::new(c, 0.0), Complex::new(-1.0, 0.0)],
-    }
-}
-
-/// `x - c`
-fn x_minus_c(c: f64) -> CPoly {
-    CPoly {
-        c: vec![Complex::new(-c, 0.0), Complex::ONE],
-    }
-}
-
-/// the exact integral of `x^n` over `[a, b]`
-fn moment(n: usize, a: f64, b: f64) -> f64 {
-    (b.powi(n as i32 + 1) - a.powi(n as i32 + 1)) / (n as f64 + 1.0)
-}
-
 impl MPoly {
     fn zeros(d: usize, deg: usize) -> MPoly {
         MPoly {
@@ -205,6 +151,12 @@ impl MPoly {
     }
 }
 
+/// polynomial with complex scalar coefficients
+#[derive(Clone)]
+struct CPoly {
+    c: Vec<Complex>,
+}
+
 impl CPoly {
     /// `self(c - x)`
     fn of_c_minus_x(&self, c: f64) -> CPoly {
@@ -253,6 +205,54 @@ impl CPoly {
         }
         acc
     }
+}
+
+/// `out += a`
+fn add_into(out: &mut DenseMat, a: &DenseMat) {
+    for i in 0..a.nrows() {
+        for j in 0..a.nrows() {
+            let v = out.get(i, j) + a.get(i, j);
+            out.set(i, j, v);
+        }
+    }
+}
+
+/// `z a`
+fn scaled(a: &DenseMat, z: Complex) -> DenseMat {
+    let mut o = DenseMat::zeros(a.nrows());
+    for i in 0..a.nrows() {
+        for j in 0..a.nrows() {
+            o.set(i, j, a.get(i, j) * z);
+        }
+    }
+    o
+}
+
+/// `a + b`
+fn added(a: &DenseMat, b: &DenseMat) -> DenseMat {
+    let mut o = DenseMat::zeros(a.nrows());
+    add_into(&mut o, a);
+    add_into(&mut o, b);
+    o
+}
+
+/// `c - x`
+fn c_minus_x(c: f64) -> CPoly {
+    CPoly {
+        c: vec![Complex::new(c, 0.0), Complex::new(-1.0, 0.0)],
+    }
+}
+
+/// `x - c`
+fn x_minus_c(c: f64) -> CPoly {
+    CPoly {
+        c: vec![Complex::new(-c, 0.0), Complex::ONE],
+    }
+}
+
+/// the exact integral of `x^n` over `[a, b]`
+fn moment(n: usize, a: f64, b: f64) -> f64 {
+    (b.powi(n as i32 + 1) - a.powi(n as i32 + 1)) / (n as f64 + 1.0)
 }
 
 // ------------------------------------------------------------------
